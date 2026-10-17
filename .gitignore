@@ -6,3 +6,4 @@ xcuserdata/
 OpenScreen.xcodeproj/
 artifacts/
 Tools/filters/target/
+__pycache__/

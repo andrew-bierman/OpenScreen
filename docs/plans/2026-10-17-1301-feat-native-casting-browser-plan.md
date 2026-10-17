@@ -197,3 +197,15 @@ WebKit does not expose arbitrary HTTP(S) interception, and JS-visible URLs canno
 ## Definition of Done
 
 Every implemented unit has passing relevant verification and an evidence record. The repository contains no abandoned experimental code, private credentials or personal infrastructure. The first Apple milestone is releasable only after physical-device acceptance; absent hardware is reported as an outstanding gate. Full parity remains incomplete until each roadmap family and feature has its required tests.
+
+
+## Execution record
+
+- [x] U1: Shared core and generated Apple project compile; four core contracts pass.
+- [x] U2: Native browser/discovery/filtering implemented; actual production list compiles and block/off/on recovery preserves video. Cached Back and failed-navigation regressions pass.
+- [x] U3: Apple phone player, route UI and encrypted TV receiver implemented. Simulator playback, failure recovery, pairing expiry/rotation and malformed authenticated transport checks pass.
+- [x] U4: Independent audit, license inventory, CI configuration, evidence matrix, local issue briefs and reproducible demo workflow delivered.
+- [ ] Physical Apple acceptance and release qualification remain open. Sender-model integration, post-ready failure and stalled-peer resource tests remain in issue 11.
+- [ ] Full multi-family parity remains open in ROADMAP.md; no non-Apple family is implemented or claimed supported.
+
+Implementation/local verification is complete for these units with the listed exceptions. Release acceptance is incomplete. No remote is configured, so shipping remains local; hosted CI and a PR do not exist. External cross-model review failed with HTTP401; native independent review and fresh validation completed instead. The compounding step adds no separate solution document because the non-obvious lifecycle, resource, filtering and pairing lessons are already captured in tests, architecture, audit and verification records.

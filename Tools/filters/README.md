@@ -4,12 +4,12 @@ The app consumes one combined WebKit JSON bundle from maintained EasyList and
 EasyPrivacy snapshots. Conversion uses Brave's native `content-blocking` API,
 not an OpenScreen ABP implementation. Rust is a build-time dependency only.
 
-With Rust 1.90.0 (rustup honors `rust-toolchain.toml`) and Python 3 available:
+With Rust 1.90.0 installed via rustup and Python 3 available:
 
 ```sh
 python3 Tools/filters/generate.py
 python3 Tools/filters/generate.py --check
-cargo test --locked --manifest-path Tools/filters/Cargo.toml
+cargo +1.90.0 test --locked --manifest-path Tools/filters/Cargo.toml
 ```
 
 The default build uses the checked-in snapshots and verifies their hashes against

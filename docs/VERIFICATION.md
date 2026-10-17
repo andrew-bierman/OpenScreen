@@ -1,0 +1,57 @@
+# Verification record
+
+Environment: Xcode 26.5 (17F42), Swift 6.3.2, iOS/tvOS 26.5 simulators, deployment baseline18. Original synthetic H264/AAC fixtures are served by the local fixture script. No private account, hosted relay or proprietary media is used.
+
+## Evidence by boundary
+
+| Check | Evidence | Meaning / limit |
+|---|---|---|
+| Shared core | Four Swift Testing contracts pass | Candidate URL/identity, queue failure/end, HLS variants/live classification, capability/redaction/command validation |
+| Filter conversion | Three Rust tests pass; byte-identical generation check passes | Ordering, unsupported-scriptlet reporting, deterministic trigger sets; source manifest has exact pins/hashes |
+| Actual production WebKit bundle | 136,151 rules compile on iOS26.5 simulator | Not a claim every upstream ABP feature works or every player is compatible |
+| Browser integration | Actual WebKit tests, final results below | Cross-origin/dynamic discovery, signed identity, srcdoc, desktop, privacy, blocking/recovery paired with video |
+| Native phone player | HLS/MP4 decode/seek/progress and queue-end tests pass | Simulator decoder evidence, not physical AirPlay |
+| Source failure | Broken and expired fixtures fail while preserving queue | No authenticated-source or codec-universal guarantee |
+| Receiver transport | Ten tests pass, including five real-wire malformed/partial packet tests | Actual authenticated network transport on simulator, not cross-device discovery qualification |
+| tvOS host | Nine simulator tests pass | Authenticated expiry/rotation/revocation; queue identity/end/retry/remove; real broken/expired failures and recovery |
+| Native UI flow | Two iPhone UI tests pass | Browser discovery → destination choice → Now Playing, plus private tab controls |
+| Physical iPhone/AirPlay/TV pair | Not run | No connected physical iPhone; physical Apple TV was left undisturbed |
+| Broader TV families | Not implemented/tested | See compatibility matrix and focused issue briefs |
+| Hosted CI | Not run | Workflow exists; new repository has no provisioned remote |
+
+## Failures found and corrected
+
+Runtime checks exposed missing generated-project resource copying, a navigation delegate signature mismatch, an unsafe ready-port assumption (`NWListener.port` was zero before ready), rejected embedded srcdoc navigation and two test-harness lifecycle races. Corrections preserve real media, blocking and authentication assertions; no failing case was skipped or replaced with a mock result. Pairing expiry was corrected to stop new admissions while preserving already authenticated playback. Stale channel callbacks are rejected after rotation/reconnection. Audit regressions also corrected failed-navigation/cached-document discovery identity and the tvOS media ATS policy.
+
+Negative wrong-secret tests deliberately produce system TLS decryption-error diagnostics. These are expected rejection evidence; test status, not log keyword counts, determines pass/fail. App diagnostics never print source URLs, packet contents, pairing secrets or raw underlying errors. System AVFoundation/WebKit diagnostics can include framework details outside app logging control; do not publish captures from private sessions.
+
+## Reproduction
+
+1. `xcodegen generate`.
+2. `python3 scripts/serve-fixtures.py` and keep it running for integration/UI tests.
+3. `swift test --scratch-path .build`.
+4. `cargo +1.90.0 test --locked --manifest-path Tools/filters/Cargo.toml` and `python3 Tools/filters/generate.py --check`.
+5. Run OpenScreen and OpenScreenTV test schemes with explicit simulator destinations and repository-local derived data. See DEMO.md and CI workflow.
+
+The run used separate iOS and tvOS DerivedData paths. Test result bundles/screenshot attachments remain local and are not source artifacts. Screenshots of pairing codes must not be published.
+
+## Physical acceptance still required
+
+Record phone/TV models, OS, source fixture, build revision and route used. Prove visible output, HLS/progressive compatibility, seek/live behavior, natural queue progression, source expiry, network interruption/reconnect, local-network denial and phone lock/background duration. Test AirPlay separately from native receiver ownership. Check VoiceOver, Dynamic Type, iPad split view, private screenshots/restoration and long sessions before release. A passing simulator suite does not close any physical gate.
+
+## Final run results
+
+- Final integrated iOS run: 22 passed, 0 failed, 0 skipped (iOS26.5 simulator). Includes failed-navigation and cached Back discovery, actual production-list block/off/on recovery with video, playback and two UI flows.
+- Final tvOS run: 9 passed, 0 failed, 0 skipped.
+- Additional isolated transport run: 10 passed, 0 failed, 0 skipped, including 5 new malformed/partial-frame tests. Five overlap the full iOS run; total distinct iOS tests evidenced is 27.
+- Shared core: 4 passed. Converter: 3 passed; byte-identical bundle regeneration passed.
+- Across iOS, tvOS, core and converter suites: 43 distinct tests pass. These are simulator/local-tool results only. No hardware or hosted-CI result is claimed.
+- Independent review confirmed two P2 findings; both were fixed and covered by regressions. See AUDIT.md for scope and remaining gaps. The corrected connection-refusal fixture fails on the original browser code and passes with the fix; an initial browser-restricted-port fixture was replaced because it did not reach the intended callback.
+
+## Local result bundle identifiers
+
+- Full iOS: `test_sim_2026-10-17T19-33-39-177Z_pid45551_af0009a8.xcresult`.
+- tvOS: `test_sim_2026-10-17T19-35-56-939Z_pid47366_973b23a1.xcresult`.
+- Isolated transport: `test_sim_2026-10-17T19-36-33-783Z_pid47882_7feb3ae3.xcresult`.
+
+The transport follow-up uses separate DerivedData to avoid stale incremental test enumeration. A prior run enumerated only the original five tests and was not counted as new coverage. Partial-frame cases close the raw authenticated peer after content processing; the receiver must disconnect without delivering a partial packet. They do not prove an indefinite stalled-peer timeout after authentication.
