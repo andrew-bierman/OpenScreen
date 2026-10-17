@@ -10,3 +10,6 @@ User priority: library reuse before extending custom browser code.
 Acceptance: at least one candidate compiles and runs or has a concrete reproducible blocker; adoption/rejection is based on behavior rather than stars. No universal browser or casting parity claim from package availability. Track any required source-reuse notices and asset exclusions.
 
 Reference: [upstream assessment](../../Research/library-reuse.md). Local issue brief; not externally filed.
+
+
+Implemented adoption: generated pinned DuckDuckGo elementHiding with maintained settings/exceptions, Apache/ISC/MIT notices, production resources and per-site recovery. Actual browser test proves collapse, video preservation, delayed restoration and off/on behavior. Existing real video/filter tests remain green. Mozilla remote package does not expose its nested WebEngine target; details and reproducible proof are in Research/browser-library-spike.md. Official uBO core is separately adopted for offline reference tests, not iOS enforcement.

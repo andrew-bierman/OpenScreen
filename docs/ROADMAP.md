@@ -16,7 +16,7 @@ Checkboxes mean implemented and evidenced at the stated gate. Simulator evidence
 
 ## Discovery and browser reliability
 
-- [ ] Evaluate/adopt maintained Mozilla/DuckDuckGo browser and protection components before expanding custom browser infrastructure; see issue 12.
+- [x] Evaluate Mozilla/DuckDuckGo components; adopt pinned DuckDuckGo elementHiding and maintained configuration with actual-WebKit player/recovery tests. Mozilla wholesale embedding has a documented package-boundary blocker; see issue 12.
 
 - [ ] Broaden authorized fixture corpus: multiple embedding vendors, worker/MSE boundaries, MIME hints, unusual redirects and source expiry.
 - [ ] Repeatable player compatibility/blocking measurements across corpus and filters.
@@ -52,3 +52,12 @@ Checkboxes mean implemented and evidenced at the stated gate. Simulator evidence
 - [ ] No monetization now; optional IAP remains a future decision.
 
 The receiver implementation now includes a single TV-owned queue. The broader reconciliation item concerns multi-controller/revision semantics, not a missing basic queue. Focused local issue briefs are under `docs/issues/`; they have not been filed in an external tracker.
+
+## Multiview and multiple destinations
+
+- [x] Native Apple TV Multiview: up to four independently playing tiles, one audio focus, fullscreen/grid, remove/retry and TV-owned playback.
+- [x] Keep the sender connected across browser source selection; clear private sender state independently of sheet dismissal.
+- [x] Simulator four-stream progress/failure/audio/queue-exit/expiry/revocation tests.
+- [ ] Physical Apple TV decoder/bandwidth/thermal capacity, remote navigation and accessibility qualification (issue 13).
+- [ ] Receiver-specific multiview: standard Chromecast's single media element is not a multiview implementation.
+- [ ] Multiple-TV fan-out and synchronization: separate design and qualification, not implemented (issue 14).

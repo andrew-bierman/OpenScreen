@@ -4,7 +4,7 @@
 
 Prefer maintained open-source components and official platform SDKs before adding browser, blocking, media-format or receiver-protocol code. A dependency should replace work and bring tested behavior. Evaluate its actual exported API, release activity, iOS public-API compatibility, license/transitive obligations and privacy/network defaults. Keep integration code small; document a concrete reason when custom logic remains necessary. The current custom browser/discovery and Apple receiver code is replaceable implementation, not a commitment to owning every subsystem.
 
-Brave adblock-rust plus upstream lists is already the adopted blocking implementation. Before expanding custom browser lifecycle/protection code, evaluate Mozilla BrowserKit WebEngine and DuckDuckGo's packaged protection scripts against the existing fixtures. Full browser applications are also source-reuse candidates, but must not be described as drop-in SDKs without a successful integration. See the [library assessment](../Research/library-reuse.md) and [bounded adoption task](issues/12-library-adoption.md).
+Brave adblock-rust plus upstream lists is already the adopted blocking implementation. Before expanding custom browser lifecycle/protection code, evaluate Mozilla BrowserKit WebEngine and DuckDuckGo's packaged protection scripts against the existing fixtures. DuckDuckGo elementHiding and its pinned maintained settings are now bundled through the upstream Apple bundler, with no app services or runtime config fetch. Full browser applications are also source-reuse candidates, but must not be described as drop-in SDKs without a successful integration. See the [library assessment](../Research/library-reuse.md) and [bounded adoption task](issues/12-library-adoption.md).
 
 ## Native Apple stack
 
@@ -37,3 +37,11 @@ Native control uses bounded length-prefixed JSON inside TLS. Only selected HTTP(
 Use Google's official Cast SDK and a documented receiver path for Cast-enabled devices. Roku needs its own channel, Fire OS/Android TV need receiver-specific work, Fire TV Vega differs from Android, and Samsung needs model-specific validation. Amazon Fling has ended standard support. See the [receiver research](../Research/receiver-research.md).
 
 No relay is committed. A source bound to phone cookies, expiring URLs or a different codec needs source-specific evaluation. A phone cannot promise indefinite background proxy uptime; a server adds bandwidth costs, data exposure and deployment operations. Before adding one, record the exact need, public-API feasibility, privacy model, cost scenarios and self-hosting choices. Never interpret URL extraction as permission to bypass DRM, paywalls or authentication.
+
+## Native Multiview
+
+The native TV route owns up to four AVPlayers and reports optional capability/tile fields over its authenticated channel. The existing queue player enters the grid without reloading. Other tiles are separate from the queue; exactly one supplies audio. Streams are independent and not synchronized. Queue progression pauses during Multiview and reconciles an ended primary item on exit. Removing the queue-backed tile stops it but retains the queue for explicit Retry/Next after exit.
+
+The sender model belongs to the window root, so source sheets can close while the user browses another tab. It tracks private source provenance independently of presentation. Closing the private browser session or backgrounding cancels and clears private sender state; explicitly cast TV playback continues until stopped or revoked on the TV. This follows direct receiver ownership rather than secretly stopping the TV when a phone sheet closes.
+
+Apple's AVMultiviewManager is unavailable on tvOS; this implementation reuses AVPlayer and a small AVPlayerLayer rendering bridge with SwiftUI layout and native buttons. Four is an implementation ceiling, not a verified aggregate decoder budget. Physical model/codec tests remain mandatory. Standard Cast receivers support one media element; multiview on other families requires its own receiver solution. No cloud mosaic or transcoding service is introduced.

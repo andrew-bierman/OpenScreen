@@ -8,6 +8,9 @@ Original app code, synthetic test media and vector assets use the MIT license in
 | Brave adblock-rust 0.13.3, pinned full revision | Build-time Safari filter conversion only | MPL-2.0; notices and exact source revision in `Licenses/filters/`. Publish modifications to covered files if distributed. No Rust runtime linked into the app. |
 | EasyList / EasyPrivacy snapshots and derived JSON | Bundled blocking data | Chosen CC BY-SA 3.0-or-later option, attribution/source hashes/license in `Licenses/filters/`; derived data retains its share-alike terms. |
 | Rust converter transitive dependencies | Development tool only | Cargo.lock fixes versions; inspect crate licenses before distributing a built converter. Source-only tooling is not an app runtime dependency. |
+| DuckDuckGo Content Scope Scripts + privacy configuration | Selected elementHiding code and maintained data | Apache-2.0; pinned generator/manifest and complete notices in `Licenses/browser-protection/`. No fonts, logos or other app assets copied. |
+| immutable-json-patch / urlpattern-polyfill | Transitive code in generated elementHiding bundle | ISC / MIT respectively; full texts included with the DuckDuckGo notices. |
+| Official @gorhill/ubo-core 0.1.30 | Isolated development reference tests only | GPL-3.0-or-later. Installed through its pinned package lock; not linked, copied into or shipped with the app. No uAssets data imported. |
 | XcodeGen | Project generation, developer-installed | MIT, not linked into app. |
 | imageio-ffmpeg / FFmpeg | Optional development fixture generator | Python wrapper BSD-2-Clause; its binary has FFmpeg build-specific LGPL/GPL terms. Neither executable is committed or bundled in the app. Synthetic output is original media. |
 

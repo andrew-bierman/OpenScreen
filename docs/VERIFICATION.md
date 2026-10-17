@@ -6,14 +6,14 @@ Environment: Xcode 26.5 (17F42), Swift 6.3.2, iOS/tvOS 26.5 simulators, deployme
 
 | Check | Evidence | Meaning / limit |
 |---|---|---|
-| Shared core | Four Swift Testing contracts pass | Candidate URL/identity, queue failure/end, HLS variants/live classification, capability/redaction/command validation |
+| Shared core | Five Swift Testing contracts pass | Candidate URL/identity, queue failure/end, HLS variants/live classification, capability/redaction/command validation |
 | Filter conversion | Three Rust tests pass; byte-identical generation check passes | Ordering, unsupported-scriptlet reporting, deterministic trigger sets; source manifest has exact pins/hashes |
 | Actual production WebKit bundle | 136,151 rules compile on iOS26.5 simulator | Not a claim every upstream ABP feature works or every player is compatible |
 | Browser integration | Actual WebKit tests, final results below | Cross-origin/dynamic discovery, signed identity, srcdoc, desktop, privacy, blocking/recovery paired with video |
 | Native phone player | HLS/MP4 decode/seek/progress and queue-end tests pass | Simulator decoder evidence, not physical AirPlay |
 | Source failure | Broken and expired fixtures fail while preserving queue | No authenticated-source or codec-universal guarantee |
 | Receiver transport | Ten tests pass, including five real-wire malformed/partial packet tests | Actual authenticated network transport on simulator, not cross-device discovery qualification |
-| tvOS host | Nine simulator tests pass | Authenticated expiry/rotation/revocation; queue identity/end/retry/remove; real broken/expired failures and recovery |
+| tvOS host | Thirteen simulator integration tests and one actual TV UI test pass | Authenticated expiry/rotation/revocation; queue identity/end/retry/remove; real broken/expired failures and recovery |
 | Native UI flow | Two iPhone UI tests pass | Browser discovery → destination choice → Now Playing, plus private tab controls |
 | Physical iPhone/AirPlay/TV pair | Not run | No connected physical iPhone; physical Apple TV was left undisturbed |
 | Broader TV families | Not implemented/tested | See compatibility matrix and focused issue briefs |
@@ -41,11 +41,15 @@ Record phone/TV models, OS, source fixture, build revision and route used. Prove
 
 ## Final run results
 
-- Final integrated iOS run: 22 passed, 0 failed, 0 skipped (iOS26.5 simulator). Includes failed-navigation and cached Back discovery, actual production-list block/off/on recovery with video, playback and two UI flows.
-- Final tvOS run: 9 passed, 0 failed, 0 skipped.
-- Additional isolated transport run: 10 passed, 0 failed, 0 skipped, including 5 new malformed/partial-frame tests. Five overlap the full iOS run; total distinct iOS tests evidenced is 27.
-- Shared core: 4 passed. Converter: 3 passed; byte-identical bundle regeneration passed.
-- Across iOS, tvOS, core and converter suites: 43 distinct tests pass. These are simulator/local-tool results only. No hardware or hosted-CI result is claimed.
+- Final integrated iOS run: 29 passed, 0 failed, 0 skipped (iOS26.5 simulator). Includes maintained DuckDuckGo cleanup with full pinned settings, delayed video recovery and protection off/on, real Bonjour/TLS durable sender/private cleanup, existing browser/player/transport and two UI flows.
+- After receiver Form grouping/format cleanup, the two iOS UI tests pass again.
+- Final tvOS integration run: 13 passed, 0 failed, 0 skipped. Four actual streams advance, audio focus/removal/expanded-grid commands work, failed tile retry stays independent, code expiry preserves tiles, revoke releases every player, and queue completion reconciles on Multiview exit.
+- Actual tvOS UI test: 1 passed, 0 failed, 0 skipped. Reads the displayed code, authenticates over Bonjour/TLS, adds four live HLS tiles, checks Playing status across audio selection/expand/restore, confirms controls and captures a screenshot attachment.
+- Transport tests: all ten now pass within the full iOS run; no overlap is counted again.
+- Shared core: 5 passed. Converter: 3 passed; byte-identical filter-bundle regeneration passed.
+- Official uBO core reference: 3 behavior groups pass (Node reports four records including the parent); development tool only.
+- DuckDuckGo selected-feature/config/license build reproduces the bundled bytes; full production-config browser test passes. The earlier isolated upstream probe also passed two tests.
+- These are simulator/local-tool results only. No hardware or hosted-CI result is claimed. Four small simulator streams do not qualify four high-resolution streams on a physical TV.
 - Independent review confirmed two P2 findings; both were fixed and covered by regressions. See AUDIT.md for scope and remaining gaps. The corrected connection-refusal fixture fails on the original browser code and passes with the fix; an initial browser-restricted-port fixture was replaced because it did not reach the intended callback.
 
 ## Local result bundle identifiers
@@ -55,3 +59,17 @@ Record phone/TV models, OS, source fixture, build revision and route used. Prove
 - Isolated transport: `test_sim_2026-10-17T19-36-33-783Z_pid47882_7feb3ae3.xcresult`.
 
 The transport follow-up uses separate DerivedData to avoid stale incremental test enumeration. A prior run enumerated only the original five tests and was not counted as new coverage. Partial-frame cases close the raw authenticated peer after content processing; the receiver must disconnect without delivering a partial packet. They do not prove an indefinite stalled-peer timeout after authentication.
+
+## Multiview/library milestone result bundles
+
+- Full iOS29: `test_sim_2026-10-17T19-59-27-543Z_pid71615_4c629a28.xcresult`.
+- tvOS integration13: `test_sim_2026-10-17T19-59-28-610Z_pid71650_9dcc6185.xcresult`.
+- TV UI1: `test_sim_2026-10-17T20-06-58-486Z_pid83501_20c74d26.xcresult`.
+- iOS UI2 after Form cleanup: `test_sim_2026-10-17T20-05-33-536Z_pid82554_3e4789b9.xcresult`.
+
+The queue-exit test failed before reconciliation (First remained selected instead of Next), then passed with the fix. Private receiver state is now tracked independently of the dismissed source sheet; its real sender-model test asserts connection/status cleanup. The first attempted private test run stopped at a missing regenerated-project source reference, so that compile failure is not counted as a reproduced privacy failure.
+
+A manual simulator demo also drove the authenticated native TV protocol from a local reference client and displayed four owned live streams. This is distinct from a physical iPhone-to-TV test. The actual UI test supplies the stronger automated rendering/lifecycle evidence. All demo secrets stayed local and are excluded from source/artifact publication.
+
+
+The TV UI characterization also passed with the earlier VideoPlayer tile surface. A momentary manual-demo pause was observed but not deterministically reproduced by that comparison; no confirmed VideoPlayer defect is claimed. AVPlayerLayer was retained for explicit session-owned rendering and shared grid controls. Both surface runs exercised real UI/receiver commands; neither proves sustained physical playback.

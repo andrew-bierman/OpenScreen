@@ -10,10 +10,11 @@ Updated 2026-10-17. **Documentation-verified** means an official source describe
 | Search/navigation | Verified homepage | Explicit URL navigation/back/forward/reload | No automatic external search provider or search suggestions yet |
 | Private sessions | Verified FAQ private/anonymous modes | Disposable nonpersistent private tabs; no private history/bookmark writes | Persistent authenticated private profile is not implemented |
 | Desktop mode | Verified FAQ | WebKit preferred content mode and reload | Actual user-agent/reload simulator test passes; physical browsing qualification open |
-| Ad/tracker blocking | Verified homepage; FAQ excludes video ads | Maintained EasyList/EasyPrivacy → Brave → WK rule list | No general video-ad bypass or complete uBlock rule semantics; manifest records unsupported rules |
+| Ad/tracker blocking | Verified homepage; FAQ excludes video ads | Maintained EasyList/EasyPrivacy → Brave → WK rules; DuckDuckGo elementHiding + maintained settings | No general video-ad bypass or complete uBlock rule semantics; manifest records unsupported rules |
 | Pop-ups and site recovery | Verified homepage/FAQ | New-window policy and site-specific controls | No universal hostile same-tab navigation classifier; broader compatibility corpus open |
 | Dynamic/embedded discovery | Verified product claim; flawless reliability unverified | All-frame DOM/media/resource/API hints, navigation scope and exact deduplication | Workers, MSE/blob, inaccessible internals and DRM are limitations |
 | Quality/source details | Verified FAQ | Source method, URL origin, observed dimensions, adaptive HLS label; shared manifest parser | Full adaptive variant selection UI remains open |
+| Multiview | User request; benchmark behavior unverified | Native Apple TV grid, up to four streams, one audio focus | Simulator evidence only; physical capacity and other families open |
 | Progressive/HLS playback | Verified homepage | AVPlayer direct URL path | Device/session/codec differences remain; source observation is not playback proof |
 | DASH and other formats | Detailed benchmark format coverage unverified | DASH labeled; Apple AVPlayer path rejects it | Receiver-specific format support open |
 | Play/pause/seek | Benchmark detailed controls behavior unverified | System local player and native receiver controls | Live seek windows and each hardware route need qualification |
