@@ -73,3 +73,13 @@ A manual simulator demo also drove the authenticated native TV protocol from a l
 
 
 The TV UI characterization also passed with the earlier VideoPlayer tile surface. A momentary manual-demo pause was observed but not deterministically reproduced by that comparison; no confirmed VideoPlayer defect is claimed. AVPlayerLayer was retained for explicit session-owned rendering and shared grid controls. Both surface runs exercised real UI/receiver commands; neither proves sustained physical playback.
+
+
+## Official Cast sender follow-up
+
+- Full integrated iOS run: 36 passed, 0 failed, 0 skipped on iOS26.5 simulator. This includes six new real-SDK builder/options/logger/disconnected-state tests and one new source-to-Cast UI flow, alongside the previous 29 tests.
+- Result: `test_sim_2026-10-17T20-21-03-287Z_pid92114_2b834995.xcresult`. UI attachments include the protected browser, native playback, private browser and disconnected official Cast source sheet.
+- Unsigned generic iPhone arm64 build passed: `build_device_2026-10-17T20-22-10-402Z_pid93242_f3d9aaee.log`. This is a device-architecture compile/link check, not installation or hardware playback.
+- The functional integration initially failed Swift 6 delegate isolation checks, then framework linkage. The official binary module map omits a self-link directive; explicit inherited `-framework GoogleCast` flags on app and direct-import test target resolve the latter. Merely importing its Swift wrapper did not resolve it. No failed build is counted as runtime evidence.
+- Manual simulator screenshot inspection confirms the browser with the official top-level Cast button. The disconnected source-sheet route is automated; connected SDK mini/expanded controls are not visually qualified without a receiver.
+- No physical Cast playback, request callback ordering, single-load-to-queue insertion, suspend/resume, restoration/storage, signed-URL retention or live/codec/CORS compatibility is claimed. Private sources remain rejected. Hardware gates stay open in issue03.

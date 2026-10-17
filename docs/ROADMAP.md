@@ -27,7 +27,9 @@ Checkboxes mean implemented and evidenced at the stated gate. Simulator evidence
 
 ## Receivers
 
-- [ ] Chromecast: official iOS SDK integration, SDK terms/privacy audit, Default Media Receiver, capability and CORS tests, real hardware.
+- [x] Chromecast: official iOS SDK sender, Default Media Receiver, native SDK picker/mini/expanded controls, explicit load and queue commands.
+- [ ] Chromecast qualification: connected callbacks, queue insertion after single-item load, live/seek/CORS/auth/codecs, suspend/resume/reconnect and physical devices.
+- [ ] Private Google Cast: blocked until SDK restoration/storage can be qualified and reliably cleared; native receiver and local playback remain available.
 - [ ] Google TV / Cast-enabled Android TV: Cast qualification separate from a native Android receiver.
 - [ ] Roku: SceneGraph/BrightScript receiver, ECP discovery/launch/input, installed/missing channel, pairing and hardware qualification.
 - [ ] Android TV: maintained Media3 receiver, native session protocol, distribution and decoder matrix.

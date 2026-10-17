@@ -22,9 +22,11 @@ For XcodeBuildMCP users, pass project, scheme, simulator ID and a repository-loc
 
 ## Use
 
-Enter a website address, play its video if necessary, then open **Detected videos**. Select a source to choose local/AirPlay or a native OpenScreen TV receiver. Sources are observations, not a promise that a TV can authenticate or decode them. `blob:`, MSE internals, DRM and paywalls are not bypassed.
+Enter a website address, play its video if necessary, then open **Detected videos**. Select a source to choose local/AirPlay, Google Cast or a native OpenScreen TV receiver. Sources are observations, not a promise that a TV can authenticate or decode them. `blob:`, MSE internals, DRM and paywalls are not bypassed.
 
 For system AirPlay, select the route in Now Playing. For the native receiver, open OpenScreenTV on the TV, choose it on the phone and enter the displayed short-lived pairing secret. Pairing is memory-only. Explicitly play the selected source after connection; a reconnection reads TV status before playback. Keep the receiver open and both devices on a trusted network. Never share the pairing secret.
+
+For Google Cast, use the official Cast button to connect, then explicitly play a selected source. SDK mini and expanded controls remain available while browsing. Private sources are currently blocked for this integration because SDK session restoration/storage cannot yet be reliably cleared and qualified. Physical Cast playback is still unverified.
 
 Site controls can reload with protection off and restore it. Filter conversion cannot implement every upstream rule; a blocked player is a compatibility bug worth reporting. The native TV route can add selected sources to a four-tile Multiview grid with one audio selection; the phone stays connected while browsing another source. Physical decoder capacity is unverified. Clear browser history/bookmarks in the library. Private tabs do not persist history or website storage, and private queues remain in memory. Private mode does not hide traffic from websites, network operators or your TV.
 

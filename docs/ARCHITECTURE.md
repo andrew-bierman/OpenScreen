@@ -45,3 +45,12 @@ The native TV route owns up to four AVPlayers and reports optional capability/ti
 The sender model belongs to the window root, so source sheets can close while the user browses another tab. It tracks private source provenance independently of presentation. Closing the private browser session or backgrounding cancels and clears private sender state; explicitly cast TV playback continues until stopped or revoked on the TV. This follows direct receiver ownership rather than secretly stopping the TV when a phone sheet closes.
 
 Apple's AVMultiviewManager is unavailable on tvOS; this implementation reuses AVPlayer and a small AVPlayerLayer rendering bridge with SwiftUI layout and native buttons. Four is an implementation ceiling, not a verified aggregate decoder budget. Physical model/codec tests remain mandatory. Standard Cast receivers support one media element; multiview on other families requires its own receiver solution. No cloud mosaic or transcoding service is introduced.
+
+
+## Official Google Cast sender
+
+The pinned official GoogleCastDynamic product owns discovery, pairing, sessions, receiver queue and native device/mini/expanded controls. The application delegate configures it once with discovery diagnostics and logger output disabled, first-tap discovery and background suspension. The source sheet builds media only on an explicit command; reconnect/resume reads receiver status without reloading any selected source. Request identities and current-client identities reject stale callbacks.
+
+Only non-private HLS/progressive candidates enter this adapter. Exact signed source URLs are required for receiver fetches; browser cookies, page URLs, page titles and custom data are not forwarded. A fixed generic media title limits metadata export. The receiver still receives the selected media URL. No claim is made that this SDK disables all Google service telemetry. Private sources remain rejected pending storage/restoration qualification.
+
+The 4.8.6 binary module map lacks a self-link directive. The app and directly importing test target explicitly link the same SPM-provided GoogleCast framework; no binary is vendored or package source patched. Swift 6 delegate conformances use @preconcurrency because these Objective-C SDK protocols lack isolation annotations and require main-thread use.

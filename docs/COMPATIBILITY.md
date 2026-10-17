@@ -37,8 +37,8 @@ All iWebTV family claims below come from its official [device guide](https://iwe
 |---|---|---|---|---|
 | Apple TV system AirPlay | Apple TV listed | AVPlayer + public route picker | iOS player tests do not prove AirPlay | Open: iPhone + Apple TV, route selection, seek, queue, lock/background |
 | Apple TV native receiver | Apple TV companion path | SwiftUI tvOS AVPlayer + encrypted LAN control | Separate tvOS target/tests | Open: receiver install/signing, LAN permission, paired playback/reconnect/endurance |
-| Chromecast | Listed | Not implemented | None | Official native iOS Cast SDK under its own terms; Default Media Receiver first, CORS/codecs/auth hardware tests |
-| Google TV / Cast-enabled Android TV | Chromecast/native Android paths | Not implemented | None | Validate Cast certification/receiver availability per device, distinct from native Android app |
+| Chromecast | Listed | Official SDK sender, default receiver, controls and queue commands implemented | SDK builder/privacy/disconnected tests and UI route; physical playback pending | Official native iOS Cast SDK under its own terms; Default Media Receiver first, CORS/codecs/auth hardware tests |
+| Google TV / Cast-enabled Android TV | Chromecast/native Android paths | Same official Cast sender; native Android receiver pending | Simulator sender evidence only; device qualification pending | Validate Cast certification/receiver availability per device, distinct from native Android app |
 | Android TV native receiver | Listed | Not implemented | None | Media3 candidate; receiver app, store distribution, control/discovery, decoder matrix |
 | Roku | Listed, highly recommended by benchmark | Not implemented | None | SceneGraph/BrightScript channel, ECP launch/input and mobile-control settings, channel distribution |
 | Fire TV Fire OS | Listed | Not implemented | None | Native receiver/Matter Casting evaluation; Fling standard support ended 2026-03-05 |
