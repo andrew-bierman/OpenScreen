@@ -16,6 +16,8 @@ Checkboxes mean implemented and evidenced at the stated gate. Simulator evidence
 
 ## Discovery and browser reliability
 
+- [ ] Evaluate/adopt maintained Mozilla/DuckDuckGo browser and protection components before expanding custom browser infrastructure; see issue 12.
+
 - [ ] Broaden authorized fixture corpus: multiple embedding vendors, worker/MSE boundaries, MIME hints, unusual redirects and source expiry.
 - [ ] Repeatable player compatibility/blocking measurements across corpus and filters.
 - [ ] HLS quality switching with source context, live-window controls and source freshness handling.

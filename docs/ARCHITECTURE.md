@@ -1,5 +1,11 @@
 # Architecture decisions
 
+## Reuse before custom implementation
+
+Prefer maintained open-source components and official platform SDKs before adding browser, blocking, media-format or receiver-protocol code. A dependency should replace work and bring tested behavior. Evaluate its actual exported API, release activity, iOS public-API compatibility, license/transitive obligations and privacy/network defaults. Keep integration code small; document a concrete reason when custom logic remains necessary. The current custom browser/discovery and Apple receiver code is replaceable implementation, not a commitment to owning every subsystem.
+
+Brave adblock-rust plus upstream lists is already the adopted blocking implementation. Before expanding custom browser lifecycle/protection code, evaluate Mozilla BrowserKit WebEngine and DuckDuckGo's packaged protection scripts against the existing fixtures. Full browser applications are also source-reuse candidates, but must not be described as drop-in SDKs without a successful integration. See the [library assessment](../Research/library-reuse.md) and [bounded adoption task](issues/12-library-adoption.md).
+
 ## Native Apple stack
 
 SwiftUI owns navigation, forms, sheets and system typography. WKWebView bridges are required for detailed WebKit controls on the iOS 18 baseline; AVRoutePickerView supplies Apple's supported AirPlay picker. React Native would still need the same WebKit restrictions, casting SDKs and receiver apps, without a demonstrated advantage for this scope. [Google documents a native iOS SDK](https://developers.google.com/cast/docs/ios_sender); no React Native wrapper is required.
