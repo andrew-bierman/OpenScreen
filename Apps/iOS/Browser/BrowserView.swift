@@ -26,6 +26,9 @@ struct BrowserView: View {
                 .navigationTitle(selected.isPrivate ? "Private Browser" : "Browser")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        GoogleCastButton().frame(width: 44, height: 44)
+                    }
                     ToolbarItemGroup(placement: .bottomBar) {
                         Button("Back", systemImage: "chevron.backward") { selected.webView.goBack() }
                         Button("Forward", systemImage: "chevron.forward") { selected.webView.goForward() }

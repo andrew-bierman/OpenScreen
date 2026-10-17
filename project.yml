@@ -52,6 +52,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.openscreen.browser
+        # The official binary module map omits its own framework link directive.
+        OTHER_LDFLAGS: ['$(inherited)', '-framework', GoogleCast]
         TARGETED_DEVICE_FAMILY: '1,2'
   OpenScreenTV:
     type: application
@@ -87,12 +89,15 @@ targets:
       - path: Tests/AppleIntegrationTests
         optional: true
     dependencies:
+      - package: GoogleCast
+        product: GoogleCastDynamic
       - target: OpenScreen
       - package: CastCore
         product: CastCore
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+        OTHER_LDFLAGS: ['$(inherited)', '-framework', GoogleCast]
   TVIntegrationTests:
     type: bundle.unit-test
     platform: tvOS

@@ -27,4 +27,26 @@ import XCTest
         app.buttons["Tabs"].tap()
         app.buttons["Close"].firstMatch.tap()
     }
+    func testSelectedSourceRoutesToOfficialCastControlsWithoutAutoLoading() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"]
+        app.launch()
+        XCTAssertTrue(app.buttons["googleCastButton"].firstMatch.waitForExistence(timeout: 20))
+        let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:'")).firstMatch
+        XCTAssertTrue(media.waitForExistence(timeout: 30))
+        let discovered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != 'Media: 0'"), object: media)
+        XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 30), .completed)
+        media.tap()
+        let play = app.buttons["Play"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 5)); play.tap()
+        let cast = app.buttons["Chromecast or Google TV"]
+        XCTAssertTrue(cast.waitForExistence(timeout: 5)); cast.tap()
+        XCTAssertTrue(app.navigationBars["Google Cast"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Play selected source"].isEnabled)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Official Cast sender - no receiver connected"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
 }

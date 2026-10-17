@@ -1,0 +1,76 @@
+import XCTest
+import CastCore
+import GoogleCastDynamic
+@testable import OpenScreen
+
+@MainActor
+final class GoogleCastTests: XCTestCase {
+    private func candidate(kind: MediaKind = .hls, isPrivate: Bool = false) throws -> MediaCandidate {
+        try MediaCandidate(
+            url: XCTUnwrap(URL(string: "https://media.example.org/video.m3u8?token=exact%2Fsignature&quality=720")),
+            pageURL: XCTUnwrap(URL(string: "https://page.example.org/private-account?secret=never-export")),
+            title: "Account secret never-export", kind: kind, isPrivate: isPrivate
+        )
+    }
+
+    func testSDKMediaPreservesSignedURLWithoutExportingBrowserMetadata() throws {
+        let source = try candidate()
+        let media = try GoogleCastMedia.information(for: source)
+        XCTAssertEqual(media.contentURL?.absoluteString, source.url.absoluteString)
+        XCTAssertEqual(media.contentType, "application/x-mpegURL")
+        XCTAssertEqual(media.streamType, .unknown)
+        XCTAssertEqual(media.metadata?.string(forKey: kGCKMetadataKeyTitle), "OpenScreen video")
+        XCTAssertNil(media.customData)
+        XCTAssertNil(media.entity)
+        XCTAssertNil(media.metadata?.string(forKey: kGCKMetadataKeySubtitle))
+    }
+
+    func testProgressiveMediaUsesBufferedMP4() throws {
+        let media = try GoogleCastMedia.information(for: candidate(kind: .progressive))
+        XCTAssertEqual(media.contentType, "video/mp4")
+        XCTAssertEqual(media.streamType, .buffered)
+    }
+
+    func testPrivateAndUnsupportedSourcesAreRejectedBeforeSDKLoad() throws {
+        XCTAssertThrowsError(try GoogleCastMedia.information(for: candidate(isPrivate: true)))
+        XCTAssertThrowsError(try GoogleCastMedia.information(for: candidate(kind: .dash)))
+        XCTAssertThrowsError(try GoogleCastMedia.information(for: candidate(kind: .unknown)))
+    }
+
+    func testSDKOptionsDisableAnalyticsAndDeferDiscovery() {
+        let options = GoogleCastRuntime.makeOptions()
+        XCTAssertTrue(options.disableAnalyticsLogging)
+        XCTAssertTrue(options.startDiscoveryAfterFirstTapOnCastButton)
+        XCTAssertTrue(options.suspendSessionsWhenBackgrounded)
+        XCTAssertEqual(kGCKDefaultMediaReceiverApplicationID, "CC1AD845")
+        let services = Bundle.main.object(forInfoDictionaryKey: "NSBonjourServices") as? [String] ?? []
+        XCTAssertTrue(services.contains("_googlecast._tcp"))
+        XCTAssertTrue(services.contains("_CC1AD845._googlecast._tcp"))
+    }
+
+    func testRuntimeDisablesSDKLoggingAndUsesSDKExpandedControls() {
+        GoogleCastRuntime.configure()
+        let logger = GCKLogger.sharedInstance()
+        XCTAssertFalse(logger.loggingEnabled)
+        XCTAssertFalse(logger.fileLoggingEnabled)
+        XCTAssertFalse(logger.consoleLoggingEnabled)
+        XCTAssertTrue(GCKCastContext.sharedInstance().useDefaultExpandedMediaControls)
+    }
+
+    func testDisconnectedControlsDoNotCreateSessionsOrLoadPendingMedia() throws {
+        let controller = GoogleCastController()
+        controller.load(try candidate())
+        XCTAssertFalse(controller.connected)
+        XCTAssertEqual(controller.message, "Connect to a Google Cast device first.")
+        controller.play()
+        controller.pause()
+        controller.stop()
+        controller.next()
+        controller.enqueue(try candidate())
+        XCTAssertEqual(controller.phase, .disconnected)
+        XCTAssertEqual(controller.queueCount, 0)
+        controller.load(try candidate(isPrivate: true))
+        XCTAssertEqual(controller.message, "Private browsing sources cannot be sent through Google Cast.")
+        controller.disconnect()
+    }
+}

@@ -1,0 +1,169 @@
+import CastCore
+import GoogleCastDynamic
+import Observation
+
+@MainActor
+@Observable
+final class GoogleCastController: NSObject {
+    static let shared = GoogleCastController()
+    private(set) var connected = false
+    private(set) var message: String?
+    private(set) var phase: PlaybackPhase = .disconnected
+    private(set) var queueCount = 0
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var client: GCKRemoteMediaClient?
+    @ObservationIgnored private var requests: [ObjectIdentifier: GCKRequest] = [:]
+
+    func start() {
+        guard !started else { return }
+        GoogleCastRuntime.configure()
+        started = true
+        GCKCastContext.sharedInstance().sessionManager.add(self)
+        refreshSession()
+    }
+
+    func load(_ candidate: MediaCandidate) {
+        guard let media = validated(candidate), let client = readyClient() else { return }
+        let builder = GCKMediaLoadRequestDataBuilder()
+        builder.mediaInformation = media
+        builder.autoplay = true
+        track(client.loadMedia(with: builder.build()))
+    }
+
+    func enqueue(_ candidate: MediaCandidate) {
+        guard let media = validated(candidate), let client = readyClient() else { return }
+        guard client.mediaStatus?.queueHasCurrentItem == true else {
+            message = "Play a video before adding to the Cast queue."
+            return
+        }
+        let builder = GCKMediaQueueItemBuilder()
+        builder.mediaInformation = media
+        builder.autoplay = true
+        track(client.queueInsert(builder.build(), beforeItemWithID: kGCKMediaQueueInvalidItemID))
+    }
+
+    func play() { command { $0.play() } }
+    func pause() { command { $0.pause() } }
+    func stop() { command { $0.stop() } }
+    func next() { command { $0.queueNextItem() } }
+    func disconnect() {
+        guard started else { return }
+        _ = GCKCastContext.sharedInstance().sessionManager.endSessionAndStopCasting(false)
+        clearClient()
+    }
+
+    private func validated(_ candidate: MediaCandidate) -> GCKMediaInformation? {
+        do { return try GoogleCastMedia.information(for: candidate) }
+        catch GoogleCastMedia.ValidationError.privateSource {
+            message = "Private browsing sources cannot be sent through Google Cast."
+        } catch {
+            message = "This source format is not supported by this Cast integration."
+        }
+        return nil
+    }
+
+    private func readyClient() -> GCKRemoteMediaClient? {
+        guard connected, let client, client.connected else {
+            message = "Connect to a Google Cast device first."
+            return nil
+        }
+        return client
+    }
+
+    private func command(_ action: (GCKRemoteMediaClient) -> GCKRequest) {
+        guard let client = readyClient() else { return }
+        track(action(client))
+    }
+
+    private func track(_ request: GCKRequest) {
+        message = nil
+        requests[ObjectIdentifier(request)] = request
+        request.delegate = self
+    }
+
+    private func clearClient() {
+        client?.remove(self)
+        client = nil
+        for request in requests.values { request.delegate = nil }
+        requests.removeAll()
+        connected = false
+        phase = .disconnected
+        queueCount = 0
+    }
+
+    private func refreshSession() {
+        clearClient()
+        let manager = GCKCastContext.sharedInstance().sessionManager
+        guard manager.hasConnectedCastSession(), let next = manager.currentCastSession?.remoteMediaClient else { return }
+        client = next
+        connected = next.connected
+        next.add(self)
+        update(next.mediaStatus)
+        track(next.requestStatus())
+    }
+
+    private func update(_ status: GCKMediaStatus?) {
+        guard let status else { phase = .idle; queueCount = 0; return }
+        queueCount = Int(status.queueItemCount)
+        switch status.playerState {
+        case .playing: phase = .playing
+        case .paused: phase = .paused
+        case .buffering, .loading: phase = .loading
+        case .idle:
+            if status.idleReason == .error {
+                phase = .failed("The Cast receiver could not play this source.")
+                message = "The Cast receiver could not play this source. Try another stream or quality."
+            } else { phase = .idle }
+        case .unknown: phase = .idle
+        @unknown default: phase = .idle
+        }
+    }
+}
+
+// Google Cast requires SDK calls and delivers these delegates on the main thread;
+// its Objective-C protocols do not carry Swift concurrency annotations.
+extension GoogleCastController: @preconcurrency GCKSessionManagerListener {
+    func sessionManager(_ sessionManager: GCKSessionManager, didStart session: GCKCastSession) { refreshSession() }
+    func sessionManager(_ sessionManager: GCKSessionManager, didResumeCastSession session: GCKCastSession) { refreshSession() }
+    func sessionManager(_ sessionManager: GCKSessionManager, didEnd session: GCKCastSession, withError error: Error?) {
+        guard client === session.remoteMediaClient else { return }
+        clearClient()
+        if error != nil { message = "The Cast session ended. Reconnect to continue." }
+    }
+    func sessionManager(_ sessionManager: GCKSessionManager, didSuspend session: GCKCastSession, with reason: GCKConnectionSuspendReason) {
+        guard client === session.remoteMediaClient else { return }
+        clearClient()
+    }
+    func sessionManager(_ sessionManager: GCKSessionManager, didFailToStart session: GCKCastSession, withError error: Error) {
+        if !connected { message = "Could not connect to the Cast device. Try again." }
+    }
+}
+
+extension GoogleCastController: @preconcurrency GCKRemoteMediaClientListener {
+    func remoteMediaClient(_ client: GCKRemoteMediaClient, didUpdate mediaStatus: GCKMediaStatus?) {
+        guard self.client === client else { return }
+        connected = client.connected
+        update(mediaStatus)
+    }
+    func remoteMediaClientDidUpdateQueue(_ client: GCKRemoteMediaClient) {
+        guard self.client === client else { return }
+        update(client.mediaStatus)
+    }
+}
+
+extension GoogleCastController: @preconcurrency GCKRequestDelegate {
+    func requestDidComplete(_ request: GCKRequest) {
+        guard requests.removeValue(forKey: ObjectIdentifier(request)) != nil else { return }
+        request.delegate = nil
+    }
+    func request(_ request: GCKRequest, didFailWithError error: GCKError) {
+        guard requests.removeValue(forKey: ObjectIdentifier(request)) != nil else { return }
+        request.delegate = nil
+        message = "The Cast request failed. Check the receiver and try again."
+    }
+    func request(_ request: GCKRequest, didAbortWith abortReason: GCKRequestAbortReason) {
+        guard requests.removeValue(forKey: ObjectIdentifier(request)) != nil else { return }
+        request.delegate = nil
+        message = "The Cast request was interrupted. Try again."
+    }
+}

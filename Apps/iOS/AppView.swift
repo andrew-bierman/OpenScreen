@@ -3,6 +3,9 @@ import SwiftUI
 
 struct AppView: View {
     @State private var playback = PlaybackController()
+    @State private var cast = GoogleCastController.shared
+    @State private var showCastControls = false
+    @State private var castSource: MediaCandidate?
     @State private var receiver = NativeReceiverModel()
     @State private var showReceiverControls = false
     @State private var showPlayer = false
@@ -31,6 +34,10 @@ struct AppView: View {
                 showPlayer = true
                 pendingSource = nil
             }
+            Button("Chromecast or Google TV") {
+                castSource = source
+                pendingSource = nil
+            }
             Button("OpenScreen TV receiver") {
                 receiverSource = source
                 pendingSource = nil
@@ -38,6 +45,9 @@ struct AppView: View {
         } message: { _ in
             Text("Choose where to play. A source may still require its website session.")
         }
+        .task { cast.start() }
+        .sheet(isPresented: $showCastControls) { GoogleCastView(candidate: nil, controller: cast) }
+        .sheet(item: $castSource) { GoogleCastView(candidate: $0, controller: cast) }
         .sheet(isPresented: $showPlayer) { PlaybackView(playback: playback) }
         .sheet(isPresented: $showReceiverControls) {
             NativeReceiverView(candidate: nil, model: receiver)
@@ -45,6 +55,12 @@ struct AppView: View {
         .sheet(item: $receiverSource) { NativeReceiverView(candidate: $0, model: receiver) }
         .safeAreaInset(edge: .bottom) {
             VStack {
+                if cast.connected {
+                    Button("Cast controls") { showCastControls = true }.buttonStyle(.bordered)
+                    if cast.phase == .playing || cast.phase == .paused || cast.phase == .loading {
+                        GoogleCastMiniControls().frame(height: 72)
+                    }
+                }
                 if receiver.connected {
                     Button("TV controls", systemImage: "tv") { showReceiverControls = true }
                         .buttonStyle(.bordered)
@@ -69,6 +85,7 @@ struct AppView: View {
                     receiverSource = nil
                     receiver.cancelPairing()
                 }
+                if castSource?.isPrivate == true { castSource = nil }
                 if pendingSource?.isPrivate == true { pendingSource = nil }
             }
         }
