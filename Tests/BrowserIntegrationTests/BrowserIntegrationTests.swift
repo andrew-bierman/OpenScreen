@@ -205,6 +205,35 @@ final class BrowserIntegrationTests: XCTestCase {
         XCTAssertTrue(tab.protectionEnabled)
     }
 
+    func testMaintainedElementHidingPreservesAndRestoresPlayersWithSiteRecovery() async throws {
+        let tab = BrowserTab(isPrivate: true)
+        defer { tab.close() }
+        try await requireProtection(tab)
+        tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/element-hiding")))
+        try await waitUntil {
+            (try? await tab.webView.evaluateJavaScript("document.querySelector('#empty-ad')?.hidden === true")) as? Bool == true
+        }
+        let playerHidden = try await tab.webView.evaluateJavaScript("document.querySelector('#video-ad').hidden") as? Bool
+        XCTAssertEqual(playerHidden, false)
+        _ = try await tab.webView.evaluateJavaScript("document.querySelector('#empty-ad').innerHTML='<video controls src=\"/media/sample.mp4?late=1\"></video>'")
+        try await waitUntil {
+            (try? await tab.webView.evaluateJavaScript("!document.querySelector('#empty-ad').hidden")) as? Bool == true
+        }
+        XCTAssertTrue(tab.candidates.contains { $0.url.path == "/media/sample.mp4" })
+        tab.toggleProtection()
+        try await waitUntil { !tab.webView.isLoading }
+        try await waitUntil {
+            (try? await tab.webView.evaluateJavaScript("document.querySelector('#empty-ad')?.querySelector('video') === null && document.querySelector('#empty-ad')?.hidden === false")) as? Bool == true
+        }
+        try await Task.sleep(for: .seconds(2))
+        let disabledHidden = try await tab.webView.evaluateJavaScript("document.querySelector('#empty-ad').hidden") as? Bool
+        XCTAssertEqual(disabledHidden, false)
+        tab.toggleProtection()
+        try await waitUntil {
+            (try? await tab.webView.evaluateJavaScript("document.querySelector('#empty-ad')?.hidden === true")) as? Bool == true
+        }
+    }
+
     private func waitForFixturePlayer(_ web: WKWebView, adMustLoad: Bool) async throws {
         do {
             try await waitUntil {

@@ -1,0 +1,7 @@
+.cache/
+.upstream/
+*.json
+*.log
+ddg-*
+mozilla-*
+NativeProbe/BrowserLibraryProbe.xcodeproj/

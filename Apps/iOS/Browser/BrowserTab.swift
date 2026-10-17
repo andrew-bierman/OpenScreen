@@ -64,6 +64,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         guard let host = webView.url?.host else { return }
         if disabledHosts.contains(host) { disabledHosts.remove(host) } else { disabledHosts.insert(host) }
         applyProtection(host: host)
+        installScript()
         webView.reload()
     }
 
@@ -113,6 +114,11 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     private func installScript(for scriptScope: String? = nil) {
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
+        if let protection = BrowserElementHiding.script(unprotectedDomains: disabledHosts) {
+            controller.addUserScript(WKUserScript(source: protection, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        } else {
+            protectionError = "Page cleanup could not load. Network filtering remains available."
+        }
         guard let url = Bundle.main.url(forResource: "Discovery", withExtension: "js"), let template = try? String(contentsOf: url, encoding: .utf8) else {
             errorMessage = "Media discovery could not load."; return
         }

@@ -1,0 +1,8 @@
+{
+  "name": "openscreen-ubo-build-time-evaluation",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test evaluate.test.mjs" },
+  "dependencies": { "@gorhill/ubo-core": "0.1.30" },
+  "engines": { "node": ">=18" }
+}

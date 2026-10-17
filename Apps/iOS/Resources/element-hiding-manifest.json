@@ -1,0 +1,17 @@
+{
+  "upstream": "https://github.com/duckduckgo/content-scope-scripts",
+  "revision": "94ec06d082bd42c07b1b06649fc420d9bc98c0ea",
+  "feature": "elementHiding",
+  "privacy_configuration_revision": "2bfddfb3f2d7d7159539aa59046d2579ef829e8f",
+  "assets": {
+    "ElementHiding.js": "f3f594fbb9fd0139e25495c52363a4c00f9c6874764aed94d0ff5db8f5ff41ab",
+    "element-hiding-config.json": "b9753cafb4292e61f3c03b2e57556f0ffee343633966e595bd51159aa0b286d3",
+    "LICENSES.txt": "eea55e832efd54d600e9cf2e8a79e45acd73044f9c1394f6667d5e01dc7a70dc"
+  },
+  "notes": [
+    "Only upstream elementHiding selected",
+    "No live configuration fetch or tracker lookup",
+    "Upstream settings/exceptions preserved; feature enabled explicitly",
+    "Finite compatibility rechecks; top document only"
+  ]
+}

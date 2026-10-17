@@ -1,0 +1,41 @@
+name: BrowserLibraryProbe
+options:
+  deploymentTarget:
+    iOS: '18.0'
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    CODE_SIGNING_ALLOWED: NO
+targets:
+  BrowserLibraryProbe:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.openscreen.libraryprobe
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: App/Info.plist
+      properties:
+        UILaunchScreen: {}
+  ProtectionTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+      - path: ../.cache/elementHiding.js
+        buildPhase: resources
+    dependencies:
+      - target: BrowserLibraryProbe
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.openscreen.libraryprobe.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  BrowserLibraryProbe:
+    build:
+      targets:
+        BrowserLibraryProbe: all
+    test:
+      targets: [ProtectionTests]
