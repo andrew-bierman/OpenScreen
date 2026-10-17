@@ -4,6 +4,7 @@ public enum HLSManifest {
         guard text.utf8.count <= 2_000_000, text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("#EXTM3U") else { return [] }
         var attributes: String?
         var results: [HLSVariant] = []
+        var seen: Set<URL> = []
         for raw in text.split(whereSeparator: \.isNewline) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("#EXT-X-STREAM-INF:") { attributes = line; continue }
@@ -15,7 +16,7 @@ public enum HLSManifest {
                 return String(info[range.upperBound...].prefix(while: { $0 != "," }))
             }
             let height = value("RESOLUTION").flatMap { Int($0.split(separator: "x").last ?? "") }
-            if !results.contains(where: { $0.url == url }) { results.append(HLSVariant(url: url, height: height, bandwidth: value("BANDWIDTH").flatMap(Int.init))) }
+            if seen.insert(url).inserted { results.append(HLSVariant(url: url, height: height, bandwidth: value("BANDWIDTH").flatMap(Int.init))) }
         }
         return results
     }

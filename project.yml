@@ -1,0 +1,126 @@
+name: OpenScreen
+options:
+  bundleIdPrefix: org.openscreen
+  deploymentTarget:
+    iOS: '18.0'
+    tvOS: '18.0'
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    DEVELOPMENT_TEAM: ''
+    CODE_SIGNING_ALLOWED: NO
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_STRICT_CONCURRENCY: complete
+packages:
+  CastCore:
+    path: .
+targets:
+  OpenScreen:
+    type: application
+    platform: iOS
+    sources:
+      - path: Apps/iOS
+        excludes: [Resources]
+      - path: Apps/SharedReceiver
+        optional: true
+      - path: Apps/iOS/Resources
+        buildPhase: resources
+    dependencies:
+      - package: CastCore
+        product: CastCore
+    info:
+      path: Apps/iOS/Info.plist
+      properties:
+        CFBundleDisplayName: OpenScreen
+        CFBundleShortVersionString: '0.1.0'
+        CFBundleVersion: '1'
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        NSLocalNetworkUsageDescription: Find and control your paired OpenScreen TV receiver on your Wi-Fi network.
+        NSBonjourServices: ['_openscreen._tcp']
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsInWebContent: true
+          NSAllowsArbitraryLoadsForMedia: true
+          NSAllowsLocalNetworking: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.openscreen.browser
+        TARGETED_DEVICE_FAMILY: '1,2'
+  OpenScreenTV:
+    type: application
+    platform: tvOS
+    sources:
+      - path: Apps/tvOS
+      - path: Apps/SharedReceiver
+        optional: true
+    dependencies:
+      - package: CastCore
+        product: CastCore
+    info:
+      path: Apps/tvOS/Info.plist
+      properties:
+        CFBundleDisplayName: OpenScreen
+        CFBundleShortVersionString: '0.1.0'
+        CFBundleVersion: '1'
+        NSLocalNetworkUsageDescription: Accept encrypted playback commands from your explicitly paired phone.
+        NSBonjourServices: ['_openscreen._tcp']
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.openscreen.receiver
+  BrowserIntegrationTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/BrowserIntegrationTests
+        optional: true
+      - path: Tests/PlaybackIntegrationTests
+      - path: Tests/AppleIntegrationTests
+        optional: true
+    dependencies:
+      - target: OpenScreen
+      - package: CastCore
+        product: CastCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+  TVIntegrationTests:
+    type: bundle.unit-test
+    platform: tvOS
+    sources:
+      - path: Tests/TVIntegrationTests
+        optional: true
+    dependencies:
+      - target: OpenScreenTV
+      - package: CastCore
+        product: CastCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+  BrowserUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/BrowserUITests
+        optional: true
+    dependencies:
+      - target: OpenScreen
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  OpenScreen:
+    build:
+      targets:
+        OpenScreen: all
+    test:
+      targets: [BrowserIntegrationTests, BrowserUITests]
+  OpenScreenTV:
+    build:
+      targets:
+        OpenScreenTV: all
+    test:
+      targets: [TVIntegrationTests]

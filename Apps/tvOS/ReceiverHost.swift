@@ -1,0 +1,162 @@
+import AVFoundation
+import Foundation
+import Network
+import Observation
+import CastCore
+
+@MainActor @Observable
+final class ReceiverHost {
+    let player = AVPlayer()
+    private(set) var code = ""
+    private(set) var message = "Starting receiver"
+    private(set) var isListening = false
+    var listeningPort: NWEndpoint.Port? {
+        guard isListening, let port = listener?.port, port != .any else { return nil }
+        return port
+    }
+    private var listener: NWListener?
+    private var channels: [SecureReceiverChannel] = []
+    private var generation = UUID()
+    private var attempts = 0
+    private var monitor: Task<Void, Never>?
+    private var expiry: Task<Void, Never>?
+    private var secret: PairingSecret?
+    private struct QueueEntry {
+        let id = UUID()
+        let url: URL
+        let title: String
+    }
+    private var queue: [QueueEntry] = []
+    private var currentIndex = 0
+    private var endedItem: AVPlayerItem?
+    private var endObserver: NSObjectProtocol?
+    func observeEnd() {
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] notification in
+            let item = notification.object as? AVPlayerItem
+            Task { @MainActor in
+                guard let self, let item, item === self.player.currentItem, item !== self.endedItem else { return }
+                self.endedItem = item
+                if self.currentIndex + 1 < self.queue.count { self.currentIndex += 1; self.loadCurrent() }
+            }
+        }
+    }
+    private func loadCurrent() {
+        guard queue.indices.contains(currentIndex) else { player.replaceCurrentItem(with: nil); return }
+        endedItem = nil
+        player.replaceCurrentItem(with: AVPlayerItem(url: queue[currentIndex].url)); player.play()
+    }
+    func start() {
+        revoke()
+        observeEnd()
+        do {
+            let secret = try PairingSecret()
+            self.secret = secret; code = secret.code
+            let token = generation
+            let listener = try NWListener(using: SecureReceiverChannel.parameters(key: secret.bytes))
+            listener.service = NWListener.Service(name: "OpenScreen TV", type: ReceiverWire.service)
+            listener.newConnectionHandler = { [weak self] connection in
+                Task { @MainActor in
+                    guard let self, self.generation == token, secret.isValid(at: Date()), self.attempts < 12, self.channels.count < 4 else { connection.cancel(); return }
+                    self.attempts += 1
+                    let channel = SecureReceiverChannel(connection: connection)
+                    self.channels.append(channel)
+                    channel.onPacket = { [weak self, weak channel] packet in
+                        guard let self, let channel, self.generation == token,
+                              self.channels.contains(where: { $0 === channel }), let command = packet.command else { return }
+                        self.execute(command); channel.send(ReceiverPacket(status: self.status()))
+                    }
+                    channel.onState = { [weak self, weak channel] state in
+                        if state.hasPrefix("Disconnected"), let channel { self?.channels.removeAll { $0 === channel } }
+                    }
+                    channel.start()
+                }
+            }
+            listener.stateUpdateHandler = { [weak self] state in
+                Task { @MainActor in
+                    guard let self, self.generation == token else { return }
+                    switch state {
+                    case .ready: self.isListening = true; self.message = "Ready to pair"
+                    case .failed: self.isListening = false; self.message = "Local network unavailable. Check network settings and retry."
+                    case .waiting: self.isListening = false; self.message = "Waiting for local network. Check Wi-Fi and network permissions."
+                    case .cancelled: self.isListening = false
+                    default: break
+                    }
+                }
+            }
+            self.listener = listener; listener.start(queue: .main)
+            expiry = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(600))
+                guard !Task.isCancelled else { return }
+                self?.expirePairingCode()
+            }
+            monitor = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled, let self else { return }
+                    let packet = ReceiverPacket(status: self.status())
+                    self.channels.forEach { $0.send(packet) }
+                }
+            }
+        } catch { message = "Receiver could not start. Retry on your local network." }
+    }
+    func expirePairingCode() {
+        isListening = false; listener?.cancel(); listener = nil; secret = nil; code = ""
+        message = "Pairing code expired. Existing playback continues; generate a new code to pair again."
+    }
+    func revoke() {
+        generation = UUID(); isListening = false; listener?.cancel(); listener = nil
+        channels.forEach { $0.cancel() }; channels.removeAll()
+        monitor?.cancel(); expiry?.cancel(); attempts = 0; secret = nil; code = ""
+        player.pause(); player.replaceCurrentItem(with: nil)
+        message = "Pairing revoked"
+    }
+    func execute(_ command: ReceiverCommand) {
+        guard command.isValid else { return }
+        switch command {
+        case .load(let url, let title):
+            queue = [QueueEntry(url: url, title: title)]; currentIndex = 0; loadCurrent()
+        case .enqueue(let url, let title):
+            guard queue.count < 100 else { return }
+            queue.append(QueueEntry(url: url, title: title))
+            if player.currentItem == nil { currentIndex = queue.count - 1; loadCurrent() }
+        case .next:
+            if currentIndex + 1 < queue.count { currentIndex += 1; loadCurrent() }
+        case .retryCurrent: loadCurrent()
+        case .removeCurrent:
+            guard queue.indices.contains(currentIndex) else { return }
+            queue.remove(at: currentIndex)
+            if currentIndex >= queue.count { currentIndex = max(0, queue.count - 1) }
+            loadCurrent()
+        case .play: player.play()
+        case .pause: player.pause()
+        case .stop: player.pause(); player.replaceCurrentItem(with: nil)
+        case .seek(let position):
+            guard let duration = player.currentItem?.duration.seconds, duration.isFinite, position <= duration else { return }
+            player.seek(to: CMTime(seconds: position, preferredTimescale: 600))
+        case .status: break
+        }
+    }
+    func status() -> ReceiverStatus {
+        var result = observedPlaybackStatus()
+        result.queueCount = queue.count
+        if queue.indices.contains(currentIndex) {
+            result.currentTitle = queue[currentIndex].title
+            result.currentID = queue[currentIndex].id
+        }
+        return result
+    }
+    private func observedPlaybackStatus() -> ReceiverStatus {
+        guard let item = player.currentItem else { return ReceiverStatus(phase: "Idle") }
+        if item.status == .failed { return ReceiverStatus(phase: "Failed", message: "The TV could not open this source. Refresh the source on your phone or retry.") }
+        let phase: String
+        if item.status != .readyToPlay { phase = "Loading" }
+        else if player.timeControlStatus == .playing { phase = "Playing" }
+        else if player.timeControlStatus == .waitingToPlayAtSpecifiedRate { phase = "Buffering" }
+        else if item.duration.seconds.isFinite, player.currentTime().seconds >= item.duration.seconds { phase = "Ended" }
+        else { phase = "Paused" }
+        let position = player.currentTime().seconds
+        let duration = item.duration.seconds
+        return ReceiverStatus(phase: phase, position: position.isFinite ? position : 0, duration: duration.isFinite && duration > 0 ? duration : nil)
+    }
+}
