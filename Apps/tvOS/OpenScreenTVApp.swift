@@ -8,12 +8,16 @@ struct OpenScreenTVApp: App {
         WindowGroup {
             VStack(spacing: 24) {
                 Text("OpenScreen").font(.largeTitle)
-                VideoPlayer(player: host.player)
+                if host.multiview.isActive {
+                    MultiviewGrid(playback: host.multiview, onExit: { host.execute(.exitMultiview) })
+                } else { VideoPlayer(player: host.player) }
+                if !host.multiview.isActive {
                 Text(host.message).font(.headline)
                 if !host.code.isEmpty {
                     Text("Enter this code on your phone").font(.title2)
                     Text(host.code).font(.title2.monospaced())
                     Text("Expires in ten minutes. Keep this code private.")
+                }
                 }
                 HStack {
                     Button("New pairing code") { host.start() }

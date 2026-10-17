@@ -10,6 +10,7 @@ final class NativeReceiverModel {
     var code = ""
     var selected: NWBrowser.Result?
     var connected = false
+    private(set) var hasPrivateSources = false
     var status: ReceiverStatus?
     var seekPosition = 0.0
     private var discoveryDeadline: Task<Void, Never>?
@@ -51,8 +52,17 @@ final class NativeReceiverModel {
         }
         channel.start()
     }
-    func send(_ command: ReceiverCommand) { channel?.send(ReceiverPacket(command: command)) }
-    func cancelPairing() { channel?.cancel(); channel = nil; connected = false; code = ""; message = "Pairing cancelled. Your selected source is retained." }
+    func send(_ command: ReceiverCommand, isPrivate: Bool = false) {
+        guard connected, let channel else { return }
+        switch command {
+        case .load: hasPrivateSources = isPrivate
+        case .addView, .enqueue: hasPrivateSources = hasPrivateSources || isPrivate
+        default: break
+        }
+        channel.send(ReceiverPacket(command: command))
+    }
+    func closePrivateSession() { if hasPrivateSources { cancelPairing() } }
+    func cancelPairing() { channel?.cancel(); channel = nil; connected = false; code = ""; status = nil; seekPosition = 0; hasPrivateSources = false; message = "Pairing cancelled. Your selected source is retained." }
     func stopDiscovery() { discoveryDeadline?.cancel(); browser?.cancel(); browser = nil }
     static func name(_ result: NWBrowser.Result) -> String {
         if case .service(let name, _, _, _) = result.endpoint { return name }

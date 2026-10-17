@@ -101,6 +101,19 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+  TVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources:
+      - path: Tests/TVUITests
+      - path: Apps/SharedReceiver
+    dependencies:
+      - target: OpenScreenTV
+      - package: CastCore
+        product: CastCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
   BrowserUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -124,4 +137,4 @@ schemes:
       targets:
         OpenScreenTV: all
     test:
-      targets: [TVIntegrationTests]
+      targets: [TVIntegrationTests, TVUITests]

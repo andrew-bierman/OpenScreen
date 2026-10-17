@@ -1,0 +1,100 @@
+import XCTest
+import AVFoundation
+import CastCore
+@testable import OpenScreenTV
+
+@MainActor
+final class MultiviewTests: XCTestCase {
+    private func source(_ query: String) throws -> URL {
+        try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/sample.mp4?\(query)"))
+    }
+    func testFourStreamsAdvanceWithOneAudioAndIndependentControls() async throws {
+        let host = ReceiverHost()
+        defer { host.revoke() }
+        host.execute(.load(try source("main"), title: "Main"))
+        let original = try XCTUnwrap(host.player.currentItem)
+        for index in 1...3 { host.execute(.addView(try source("tile=\(index)"), title: "Tile \(index)")) }
+        XCTAssertTrue(host.player.currentItem === original, "Entering Multiview must not reload the first player")
+        XCTAssertEqual(host.multiview.tiles.count, 4)
+        for _ in 0..<100 {
+            if host.multiview.tiles.allSatisfy({ $0.player.currentTime().seconds > 0.2 }) { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        for tile in host.multiview.tiles {
+            XCTAssertEqual(tile.player.currentItem?.status, .readyToPlay)
+            XCTAssertGreaterThan(tile.player.currentTime().seconds, 0.2)
+        }
+        host.execute(.addView(try source("fifth"), title: "Fifth"))
+        XCTAssertEqual(host.multiview.tiles.count, 4)
+        XCTAssertNotNil(host.status().message)
+        let last = try XCTUnwrap(host.multiview.tiles.last)
+        host.execute(.focusAudio(last.id))
+        XCTAssertEqual(host.multiview.tiles.filter { !$0.player.isMuted }.map(\.id), [last.id])
+        host.execute(.expandView(last.id))
+        XCTAssertEqual(host.status().expandedTileID, last.id)
+        host.execute(.restoreGrid)
+        XCTAssertNil(host.status().expandedTileID)
+        host.execute(.removeView(last.id))
+        XCTAssertNil(last.player.currentItem)
+        XCTAssertEqual(host.multiview.tiles.filter { !$0.player.isMuted }.count, 1)
+        host.execute(.focusAudio(last.id))
+        XCTAssertNotEqual(host.multiview.audioFocusID, last.id)
+        host.execute(.exitMultiview)
+        XCTAssertTrue(host.multiview.tiles.isEmpty)
+        XCTAssertTrue(host.player.currentItem === original)
+        XCTAssertFalse(host.player.isMuted)
+    }
+    func testFailedTileDoesNotStopOtherStreamsAndRetryIsLocal() async throws {
+        let host = ReceiverHost()
+        defer { host.revoke() }
+        host.execute(.load(try source("healthy"), title: "Healthy"))
+        let healthy = try XCTUnwrap(host.player.currentItem)
+        host.execute(.addView(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/expired.mp4")), title: "Expired"))
+        let failed = try XCTUnwrap(host.multiview.tiles.last)
+        for _ in 0..<100 {
+            if failed.player.currentItem?.status == .failed && host.player.currentTime().seconds > 0.2 { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(host.status().tiles?.last?.phase, "Failed")
+        XCTAssertGreaterThan(host.player.currentTime().seconds, 0.2)
+        let failedItem = failed.player.currentItem
+        host.execute(.retryView(failed.id))
+        XCTAssertFalse(failed.player.currentItem === failedItem)
+        XCTAssertTrue(host.player.currentItem === healthy)
+        host.execute(.load(try source("replacement"), title: "Replacement"))
+        XCTAssertTrue(host.multiview.tiles.isEmpty)
+        XCTAssertNil(failed.player.currentItem)
+        XCTAssertEqual(host.status().currentTitle, "Replacement")
+    }
+    func testQueueAdvancesOnExitAfterPrimaryEndedDuringMultiview() async throws {
+        let host = ReceiverHost()
+        host.observeEnd()
+        defer { host.revoke() }
+        host.execute(.load(try source("short"), title: "First"))
+        host.execute(.enqueue(try source("next"), title: "Next"))
+        host.execute(.addView(try source("other"), title: "Other"))
+        for _ in 0..<120 {
+            if ReceiverPlaybackStatus.observe(host.player).phase == "Ended" { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(ReceiverPlaybackStatus.observe(host.player).phase, "Ended")
+        XCTAssertEqual(host.status().currentTitle, "First")
+        host.execute(.exitMultiview)
+        XCTAssertEqual(host.status().currentTitle, "Next")
+    }
+
+    func testExpiryPreservesTilesAndRevokeReleasesEveryPlayer() throws {
+        let host = ReceiverHost()
+        host.start()
+        defer { host.revoke() }
+        host.execute(.load(try source("one"), title: "One"))
+        host.execute(.addView(try source("two"), title: "Two"))
+        let tiles = host.multiview.tiles
+        host.expirePairingCode()
+        XCTAssertEqual(host.multiview.tiles.map(\.id), tiles.map(\.id))
+        XCTAssertTrue(tiles.allSatisfy { $0.player.currentItem != nil })
+        host.revoke()
+        XCTAssertTrue(host.multiview.tiles.isEmpty)
+        XCTAssertTrue(tiles.allSatisfy { $0.player.currentItem == nil })
+    }
+}

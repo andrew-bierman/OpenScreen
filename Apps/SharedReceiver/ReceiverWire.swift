@@ -9,6 +9,9 @@ struct ReceiverStatus: Codable, Sendable, Equatable {
     var queueCount: Int = 0
     var currentTitle: String? = nil
     var currentID: UUID? = nil
+    var multiviewLimit: Int? = nil
+    var tiles: [ReceiverTileStatus]? = nil
+    var expandedTileID: UUID? = nil
 }
 
 /// Length-prefixed JSON is confined to an authenticated TLS channel. Never log packet contents.

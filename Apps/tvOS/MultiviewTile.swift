@@ -1,0 +1,19 @@
+import AVFoundation
+import Foundation
+
+@MainActor
+final class MultiviewTile: Identifiable {
+    let id: UUID
+    let url: URL
+    let title: String
+    let player: AVPlayer
+    let usesQueuePlayer: Bool
+    init(id: UUID = UUID(), url: URL, title: String, player: AVPlayer = AVPlayer(), usesQueuePlayer: Bool = false) {
+        self.id = id; self.url = url; self.title = title; self.player = player; self.usesQueuePlayer = usesQueuePlayer
+    }
+    func retry() {
+        player.replaceCurrentItem(with: AVPlayerItem(url: url))
+        player.play()
+    }
+    func stop() { player.pause(); player.replaceCurrentItem(with: nil) }
+}

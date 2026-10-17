@@ -30,6 +30,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/popup': self.send_bytes(200,b'<title>Unwanted window</title><h1>Pop-up fixture</h1>','text/html',body); return
         if path == '/': data=PAGE
         elif path == '/discovery': data=b"""<!doctype html><title>Authorized fixture</title><video src='/media/sample.mp4?token=one'></video><video src='/media/sample.mp4?token=one'></video><video src='/media/sample.mp4?token=two'></video><iframe srcdoc="<video src='/media/master.m3u8'></video>"></iframe><script>setTimeout(()=>{let v=document.createElement('video');v.src='/media/sample.mp4?dynamic=1';document.body.append(v)},100)</script>"""
+        elif path == '/multiview': data=('<!doctype html><meta name="viewport" content="width=device-width"><title>Multiview fixtures</title><h1>Four original live streams</h1>' + ''.join(f'<p>Fixture stream {n+1}</p><video controls playsinline preload="none" style="width:100%;max-width:320px" src="/media/live.m3u8?view={n}"></video>' for n in range(4))).encode()
+        elif path == '/element-hiding': data=b"""<!doctype html><meta name="viewport" content="width=device-width"><title>Maintained cleanup fixture</title><main><div id="empty-ad" class="ad-container--leaderboard"></div><section><div id="video-ad" class="ad-container--leaderboard"><video controls playsinline preload="metadata" src="/media/sample.mp4"></video></div></section><p>Original media fixture</p></main>"""
         elif path == '/production-protection': data=PAGE.replace(b'/advertising/banner.js',b'/vendor/doubleclick.min.js')
         elif path == '/hls': data=PAGE.replace(b'/media/sample.mp4',b'/media/master.m3u8')
         elif path == '/live': data=PAGE.replace(b'/media/sample.mp4',b'/media/live.m3u8')

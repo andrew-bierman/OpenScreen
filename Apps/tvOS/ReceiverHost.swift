@@ -7,6 +7,7 @@ import CastCore
 @MainActor @Observable
 final class ReceiverHost {
     let player = AVPlayer()
+    let multiview = MultiviewPlayback()
     private(set) var code = ""
     private(set) var message = "Starting receiver"
     private(set) var isListening = false
@@ -35,15 +36,27 @@ final class ReceiverHost {
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] notification in
             let item = notification.object as? AVPlayerItem
             Task { @MainActor in
-                guard let self, let item, item === self.player.currentItem, item !== self.endedItem else { return }
-                self.endedItem = item
-                if self.currentIndex + 1 < self.queue.count { self.currentIndex += 1; self.loadCurrent() }
+                guard let self, let item else { return }
+                self.finishQueueItem(item)
             }
+        }
+    }
+    private func finishQueueItem(_ item: AVPlayerItem) {
+        guard !multiview.isActive, item === player.currentItem, item !== endedItem else { return }
+        endedItem = item
+        if currentIndex + 1 < queue.count { currentIndex += 1; loadCurrent() }
+    }
+    private func exitMultiview() {
+        multiview.exit(preservingQueuePlayer: true)
+        if let item = player.currentItem, item.status == .readyToPlay,
+           item.duration.seconds.isFinite, player.currentTime().seconds >= item.duration.seconds {
+            finishQueueItem(item)
         }
     }
     private func loadCurrent() {
         guard queue.indices.contains(currentIndex) else { player.replaceCurrentItem(with: nil); return }
         endedItem = nil
+        player.isMuted = false
         player.replaceCurrentItem(with: AVPlayerItem(url: queue[currentIndex].url)); player.play()
     }
     func start() {
@@ -108,18 +121,41 @@ final class ReceiverHost {
         generation = UUID(); isListening = false; listener?.cancel(); listener = nil
         channels.forEach { $0.cancel() }; channels.removeAll()
         monitor?.cancel(); expiry?.cancel(); attempts = 0; secret = nil; code = ""
+        multiview.exit(preservingQueuePlayer: false)
+        player.isMuted = false
         player.pause(); player.replaceCurrentItem(with: nil)
         message = "Pairing revoked"
     }
     func execute(_ command: ReceiverCommand) {
         guard command.isValid else { return }
+        if multiview.isActive {
+            switch command {
+            case .next, .retryCurrent, .removeCurrent, .seek: return
+            default: break
+            }
+        }
         switch command {
         case .load(let url, let title):
+            multiview.exit(preservingQueuePlayer: false)
+            player.isMuted = false
             queue = [QueueEntry(url: url, title: title)]; currentIndex = 0; loadCurrent()
         case .enqueue(let url, let title):
             guard queue.count < 100 else { return }
             queue.append(QueueEntry(url: url, title: title))
-            if player.currentItem == nil { currentIndex = queue.count - 1; loadCurrent() }
+            if player.currentItem == nil && !multiview.isActive { currentIndex = queue.count - 1; loadCurrent() }
+        case .addView(let url, let title):
+            let primary: MultiviewTile?
+            if queue.indices.contains(currentIndex), player.currentItem != nil {
+                let entry = queue[currentIndex]
+                primary = MultiviewTile(id: entry.id, url: entry.url, title: entry.title, player: player, usesQueuePlayer: true)
+            } else { primary = nil }
+            multiview.add(url: url, title: title, primary: primary)
+        case .removeView(let id): multiview.remove(id)
+        case .focusAudio(let id): multiview.focusAudio(id)
+        case .expandView(let id): multiview.expand(id)
+        case .restoreGrid: multiview.restoreGrid()
+        case .retryView(let id): multiview.retry(id)
+        case .exitMultiview: exitMultiview()
         case .next:
             if currentIndex + 1 < queue.count { currentIndex += 1; loadCurrent() }
         case .retryCurrent: loadCurrent()
@@ -128,9 +164,9 @@ final class ReceiverHost {
             queue.remove(at: currentIndex)
             if currentIndex >= queue.count { currentIndex = max(0, queue.count - 1) }
             loadCurrent()
-        case .play: player.play()
-        case .pause: player.pause()
-        case .stop: player.pause(); player.replaceCurrentItem(with: nil)
+        case .play: if multiview.isActive { multiview.play() } else { player.play() }
+        case .pause: if multiview.isActive { multiview.pause() } else { player.pause() }
+        case .stop: multiview.exit(preservingQueuePlayer: false); player.isMuted = false; player.pause(); player.replaceCurrentItem(with: nil)
         case .seek(let position):
             guard let duration = player.currentItem?.duration.seconds, duration.isFinite, position <= duration else { return }
             player.seek(to: CMTime(seconds: position, preferredTimescale: 600))
@@ -138,25 +174,21 @@ final class ReceiverHost {
         }
     }
     func status() -> ReceiverStatus {
-        var result = observedPlaybackStatus()
+        var result = ReceiverPlaybackStatus.observe(player)
+        result.multiviewLimit = MultiviewPlayback.limit
+        if multiview.isActive {
+            result.phase = "Multiview"
+            result.message = nil
+            result.duration = nil
+            result.tiles = multiview.statuses()
+            result.expandedTileID = multiview.expandedTileID
+        }
+        if let notice = multiview.notice { result.message = notice }
         result.queueCount = queue.count
         if queue.indices.contains(currentIndex) {
             result.currentTitle = queue[currentIndex].title
             result.currentID = queue[currentIndex].id
         }
         return result
-    }
-    private func observedPlaybackStatus() -> ReceiverStatus {
-        guard let item = player.currentItem else { return ReceiverStatus(phase: "Idle") }
-        if item.status == .failed { return ReceiverStatus(phase: "Failed", message: "The TV could not open this source. Refresh the source on your phone or retry.") }
-        let phase: String
-        if item.status != .readyToPlay { phase = "Loading" }
-        else if player.timeControlStatus == .playing { phase = "Playing" }
-        else if player.timeControlStatus == .waitingToPlayAtSpecifiedRate { phase = "Buffering" }
-        else if item.duration.seconds.isFinite, player.currentTime().seconds >= item.duration.seconds { phase = "Ended" }
-        else { phase = "Paused" }
-        let position = player.currentTime().seconds
-        let duration = item.duration.seconds
-        return ReceiverStatus(phase: phase, position: position.isFinite ? position : 0, duration: duration.isFinite && duration > 0 ? duration : nil)
     }
 }
