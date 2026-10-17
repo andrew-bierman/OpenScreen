@@ -93,4 +93,78 @@ final class ReceiverTransportTests: XCTestCase {
         defer { client.cancel() }
         await fulfillment(of: [delivered], timeout: 2)
     }
+
+    func testAuthenticatedChannelRejectsOversizedFrame() async throws {
+        try await assertAuthenticatedRejection(Data([0, 0, 64, 1]))
+    }
+
+    func testAuthenticatedChannelRejectsInvalidJSON() async throws {
+        try await assertAuthenticatedRejection(Data([0, 0, 0, 1, 0xff]))
+    }
+
+    func testAuthenticatedChannelRejectsInvalidCommand() async throws {
+        try await assertAuthenticatedRejection(ReceiverWire.encode(ReceiverPacket(command: .seek(-1))))
+    }
+
+    func testAuthenticatedChannelRejectsTruncatedHeader() async throws {
+        try await assertAuthenticatedRejection(Data([0, 0]), finishSending: true)
+    }
+
+    func testAuthenticatedChannelRejectsTruncatedBody() async throws {
+        try await assertAuthenticatedRejection(Data([0, 0, 0, 8, 0x7b]), finishSending: true)
+    }
+
+    private func assertAuthenticatedRejection(_ bytes: Data, finishSending: Bool = false) async throws {
+        let secret = try PairingSecret()
+        let listener = try NWListener(using: SecureReceiverChannel.parameters(key: secret.bytes), on: .any)
+        let listening = expectation(description: "Listener ready")
+        let authenticated = expectation(description: "TLS authenticated before malformed frame")
+        let rejected = expectation(description: "Receiver cancelled malformed authenticated connection")
+        let server = ReceiverTestChannelHolder()
+        let observation = ReceiverRejectionObservation()
+        listener.stateUpdateHandler = { state in if case .ready = state { listening.fulfill() } }
+        listener.newConnectionHandler = { connection in
+            Task { @MainActor in
+                let channel = SecureReceiverChannel(connection: connection)
+                server.channel = channel
+                channel.onPacket = { _ in observation.receivedPackets += 1 }
+                channel.onState = { state in
+                    if state == "Connected" {
+                        observation.didAuthenticate = true
+                        authenticated.fulfill()
+                    } else if state.hasPrefix("Disconnected") {
+                        rejected.fulfill()
+                    }
+                }
+                channel.start()
+            }
+        }
+        listener.start(queue: .main)
+        defer { listener.cancel(); server.channel?.cancel() }
+        await fulfillment(of: [listening], timeout: 3)
+        let port = try XCTUnwrap(listener.port)
+        // A raw NWConnection deliberately bypasses the outbound encoder, while still
+        // negotiating the same real TLS PSK transport as production clients.
+        let client = NWConnection(host: "127.0.0.1", port: port, using: SecureReceiverChannel.parameters(key: secret.bytes))
+        client.stateUpdateHandler = { state in
+            if case .ready = state {
+                client.send(content: bytes, completion: .contentProcessed { _ in
+                    // Terminate the peer only after Network has processed its partial
+                    // frame, exercising the receiver's real incomplete-read path.
+                    if finishSending { client.cancel() }
+                })
+            }
+        }
+        client.start(queue: .main)
+        defer { client.cancel() }
+        await fulfillment(of: [authenticated, rejected], timeout: 5, enforceOrder: true)
+        XCTAssertTrue(observation.didAuthenticate)
+        XCTAssertEqual(observation.receivedPackets, 0)
+    }
+}
+
+@MainActor
+private final class ReceiverRejectionObservation {
+    var receivedPackets = 0
+    var didAuthenticate = false
 }

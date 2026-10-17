@@ -21,6 +21,8 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     private var disabledHosts: Set<String> = []
     private var popupHosts: Set<String> = []
     private var scope = UUID().uuidString
+    private var pendingScope: String?
+    private var documentRevision = 0
     private var rules: WKContentRuleList?
     private var ready = false
     private var pendingURL: URL?
@@ -76,6 +78,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     func toggleDesktop() { desktop.toggle(); webView.reload() }
 
     func close() {
+        documentRevision += 1
         webView.stopLoading()
         pendingURL = nil
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "discovery")
@@ -107,13 +110,13 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically = popupHosts.contains(host ?? "")
     }
 
-    private func installScript() {
+    private func installScript(for scriptScope: String? = nil) {
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
         guard let url = Bundle.main.url(forResource: "Discovery", withExtension: "js"), let template = try? String(contentsOf: url, encoding: .utf8) else {
             errorMessage = "Media discovery could not load."; return
         }
-        controller.addUserScript(WKUserScript(source: template.replacingOccurrences(of: "__NAVIGATION_SCOPE__", with: scope), injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        controller.addUserScript(WKUserScript(source: template.replacingOccurrences(of: "__NAVIGATION_SCOPE__", with: scriptScope ?? scope), injectionTime: .atDocumentStart, forMainFrameOnly: false))
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, preferences: WKWebpagePreferences, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
@@ -127,24 +130,57 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
             decisionHandler(.cancel, preferences); return
         }
         if navigationAction.targetFrame?.isMainFrame == true {
-            scope = UUID().uuidString
-            candidates = []
-            limitation = nil
-            errorMessage = nil
-            installScript()
-            applyProtection(host: url.host)
+            var current = webView.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+            var destination = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            let changesFragment = current?.fragment != destination?.fragment
+            current?.fragment = nil
+            destination?.fragment = nil
+            if !(changesFragment && current?.url == destination?.url) {
+                pendingScope = UUID().uuidString
+                installScript(for: pendingScope)
+                applyProtection(host: url.host)
+            }
         }
         decisionHandler(.allow, preferences)
     }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        documentRevision += 1
+        if let pendingScope { scope = pendingScope }
+        pendingScope = nil
+        candidates = []
+        limitation = nil
+        errorMessage = nil
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        reconcileDiscoveryDocument()
         title = String((webView.title ?? webView.url?.host ?? "Page").prefix(256))
         address = webView.url?.absoluteString ?? ""
         onVisit?(self)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { errorMessage = "The page could not load. Check your connection and reload." }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { errorMessage = "The page could not load. Check your connection and reload." }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard (error as NSError).code != NSURLErrorCancelled else { return }
+        pendingScope = nil
+        reconcileDiscoveryDocument()
+        installScript()
+        applyProtection(host: webView.url?.host)
+        errorMessage = "The page could not load. Check your connection and reload."
+    }
+
+    private func reconcileDiscoveryDocument() {
+        let expectedURL = webView.url
+        let revision = documentRevision
+        webView.evaluateJavaScript("window.__openScreenDiscovery?.scope") { [weak self] value, _ in
+            guard let self, self.documentRevision == revision, self.webView.url == expectedURL, !self.webView.isLoading,
+                  let documentScope = value as? String else { return }
+            self.scope = documentScope
+            self.installScript()
+            self.webView.evaluateJavaScript("window.__openScreenDiscovery?.rescan()", completionHandler: nil)
+        }
+    }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if navigationAction.navigationType == .linkActivated || popupHosts.contains(webView.url?.host ?? "") {

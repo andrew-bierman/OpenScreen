@@ -6,6 +6,65 @@ import CastCore
 
 @MainActor
 final class ReceiverHostTests: XCTestCase {
+    func testReceiverAllowsUserSelectedHTTPMedia() {
+        let transport = Bundle.main.object(forInfoDictionaryKey: "NSAppTransportSecurity") as? [String: Any]
+        XCTAssertEqual(transport?["NSAllowsArbitraryLoadsForMedia"] as? Bool, true, "Receiver must match the sender's accepted HTTP-media contract")
+    }
+
+    func testBrokenMediaFailureRetainsQueueAndExplicitRemovalRecoversPlayback() async throws {
+        try await assertFailureAndRecovery(path: "broken.mp4")
+    }
+
+    func testExpiredMediaFailureRetainsQueueAndExplicitRemovalRecoversPlayback() async throws {
+        try await assertFailureAndRecovery(path: "expired.mp4")
+    }
+
+    private func assertFailureAndRecovery(path: String) async throws {
+        let host = ReceiverHost()
+        host.observeEnd()
+        defer { host.revoke() }
+        let failedURL = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/\(path)"))
+        let playableURL = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/sample.mp4"))
+        host.execute(.load(failedURL, title: "Unavailable"))
+        host.execute(.enqueue(playableURL, title: "Playable"))
+        let failedItem = try XCTUnwrap(host.player.currentItem)
+        let failedID = try XCTUnwrap(host.status().currentID)
+        for _ in 0..<100 where failedItem.status == .unknown {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(failedItem.status, .failed, "The real fixture must fail in AVPlayer")
+        XCTAssertEqual(host.status().phase, "Failed")
+        XCTAssertNotNil(host.status().message)
+        XCTAssertEqual(host.status().currentID, failedID)
+        XCTAssertEqual(host.status().queueCount, 2, "Failure must not silently discard or advance the queue")
+
+        host.execute(.retryCurrent)
+        let retryItem = try XCTUnwrap(host.player.currentItem)
+        XCTAssertFalse(retryItem === failedItem, "Retry must create a fresh player item")
+        XCTAssertEqual(host.status().currentID, failedID)
+        for _ in 0..<100 where retryItem.status == .unknown {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(retryItem.status, .failed, "The expired or malformed source remains unavailable on retry")
+        XCTAssertEqual(host.status().phase, "Failed")
+        XCTAssertEqual(host.status().queueCount, 2)
+
+        host.execute(.removeCurrent)
+        let recoveryItem = try XCTUnwrap(host.player.currentItem)
+        XCTAssertFalse(recoveryItem === retryItem)
+        XCTAssertNotEqual(host.status().currentID, failedID)
+        XCTAssertEqual(host.status().currentTitle, "Playable")
+        XCTAssertEqual(host.status().queueCount, 1)
+        for _ in 0..<100 {
+            if recoveryItem.status == .failed || host.player.currentTime().seconds > 0.2 { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(recoveryItem.status, .readyToPlay, "Removing the failed source must load the queued video")
+        XCTAssertGreaterThan(host.player.currentTime().seconds, 0.2, "Recovery must produce actual advancing playback")
+        XCTAssertEqual(host.status().phase, "Playing")
+        XCTAssertNil(host.status().message)
+    }
+
     private func source(_ name: String) throws -> URL {
         // Reserved loopback discard port: no external media or personal infrastructure.
         try XCTUnwrap(URL(string: "http://127.0.0.1:9/\(name).mp4"))
@@ -30,6 +89,74 @@ final class ReceiverHostTests: XCTestCase {
         await fulfillment(of: [connected], timeout: 5)
         host.revoke()
         await fulfillment(of: [disconnected], timeout: 5)
+    }
+    func testAuthenticatedChannelSurvivesExpiryButNewAdmissionsAndOldKeyAreRejected() async throws {
+        let host = ReceiverHost()
+        host.start()
+        defer { host.revoke() }
+        for _ in 0..<150 where host.listeningPort == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let expiredPort = try XCTUnwrap(host.listeningPort, host.message)
+        let oldKey = try XCTUnwrap(PairingSecret.decode(host.code))
+        let connected = expectation(description: "Initial authenticated connection")
+        let channel = SecureReceiverChannel(connection: NWConnection(host: "127.0.0.1", port: expiredPort, using: SecureReceiverChannel.parameters(key: oldKey)))
+        channel.onState = { if $0 == "Connected" { connected.fulfill() } }
+        let admitted = expectation(description: "Host authenticated and admitted the channel")
+        var admissionReceived = false
+        channel.onPacket = { packet in
+            if packet.status != nil, !admissionReceived { admissionReceived = true; admitted.fulfill() }
+        }
+        channel.start()
+        defer { channel.cancel() }
+        await fulfillment(of: [connected], timeout: 5)
+        channel.send(ReceiverPacket(command: .status))
+        await fulfillment(of: [admitted], timeout: 5)
+
+        host.expirePairingCode()
+        XCTAssertNil(host.listeningPort)
+        XCTAssertTrue(host.code.isEmpty)
+        let receivedStatus = expectation(description: "Established channel still accepts commands after expiry")
+        var statusReceived = false
+        channel.onPacket = { packet in
+            if packet.status?.currentTitle == "After expiry", !statusReceived {
+                statusReceived = true
+                receivedStatus.fulfill()
+            }
+        }
+        channel.send(ReceiverPacket(command: .load(try source("expired-channel"), title: "After expiry")))
+        await fulfillment(of: [receivedStatus], timeout: 5)
+        XCTAssertEqual(host.status().currentTitle, "After expiry")
+
+        let newAdmission = NWConnection(host: "127.0.0.1", port: expiredPort, using: SecureReceiverChannel.parameters(key: oldKey))
+        newAdmission.start(queue: .main)
+        defer { newAdmission.cancel() }
+        for _ in 0..<100 {
+            switch newAdmission.state {
+            case .waiting, .failed: break
+            default: try await Task.sleep(for: .milliseconds(20)); continue
+            }
+            break
+        }
+        switch newAdmission.state {
+        case .waiting, .failed: break
+        default: XCTFail("Expired listener must reject new admissions")
+        }
+
+        host.start()
+        for _ in 0..<150 where host.listeningPort == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let rotatedPort = try XCTUnwrap(host.listeningPort, host.message)
+        XCTAssertNotEqual(PairingSecret.decode(host.code), oldKey)
+        let rejected = expectation(description: "Rotated receiver rejects the previous key")
+        let stale = SecureReceiverChannel(connection: NWConnection(host: "127.0.0.1", port: rotatedPort, using: SecureReceiverChannel.parameters(key: oldKey)))
+        var rejectedOnce = false
+        stale.onState = { state in
+            XCTAssertNotEqual(state, "Connected", "Previous code cannot authenticate after rotation")
+            if state.hasPrefix("Disconnected"), !rejectedOnce { rejectedOnce = true; rejected.fulfill() }
+        }
+        stale.start()
+        defer { stale.cancel() }
+        // Failed PSK handshakes can remain in Network.framework's waiting state;
+        // the production channel's 12-second authentication deadline closes them.
+        await fulfillment(of: [rejected], timeout: 15)
     }
     func testExpiryPreservesCurrentItemAndQueue() throws {
         let host = ReceiverHost()

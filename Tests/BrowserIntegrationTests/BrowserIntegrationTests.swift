@@ -139,6 +139,72 @@ final class BrowserIntegrationTests: XCTestCase {
         try await waitForFixturePlayer(web, adMustLoad: true)
     }
 
+    func testBackNavigationRestoresDiscoveryInCachedDocument() async throws {
+        let tab = BrowserTab(isPrivate: true)
+        defer { tab.close() }
+        try await requireProtection(tab)
+        tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/dynamic")))
+        try await waitUntil { tab.candidates.contains { $0.url.query == "dynamic=1" } }
+        tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/hls")))
+        try await waitUntil { tab.candidates.contains { $0.url.path == "/media/master.m3u8" } }
+        tab.webView.goBack()
+        try await waitUntil { tab.webView.url?.path == "/dynamic" && !tab.webView.isLoading }
+        _ = try await tab.webView.evaluateJavaScript("(()=>{const media=document.createElement('video');media.src='http://127.0.0.1:8765/media/sample.mp4?afterback=1';document.body.append(media);return true})()")
+        try await waitUntil { tab.candidates.contains { $0.url.query == "afterback=1" } }
+        XCTAssertFalse(tab.candidates.contains { $0.url.path == "/media/master.m3u8" })
+        XCTAssertTrue(tab.candidates.contains { $0.url.query == "dynamic=1" })
+    }
+
+    func testFailedNavigationKeepsSurvivingDocumentDiscovery() async throws {
+        let tab = BrowserTab(isPrivate: true)
+        defer { tab.close() }
+        try await requireProtection(tab)
+        tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/dynamic")))
+        try await waitUntil { tab.candidates.contains { $0.url.query == "dynamic=1" } }
+        tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:54321/unavailable")))
+        do { try await waitUntil { tab.errorMessage != nil } }
+        catch {
+            XCTFail("Failed-navigation fixture did not report failure; path: \(tab.webView.url?.path ?? "nil"), loading: \(tab.webView.isLoading)")
+            throw error
+        }
+        _ = try await tab.webView.evaluateJavaScript("(()=>{const media=document.createElement('video');media.src='http://127.0.0.1:8765/media/sample.mp4?afterfailure=1';document.body.append(media);return true})()")
+        do { try await waitUntil { tab.candidates.contains { $0.url.query == "afterfailure=1" } } }
+        catch {
+            let state = try? await tab.webView.evaluateJavaScript("JSON.stringify({path:location.pathname,scope:window.__openScreenDiscovery?.scope,videos:document.querySelectorAll('video').length})")
+            XCTFail("Surviving fixture state: \(String(describing: state)); candidates: \(tab.candidates.map { $0.url.query ?? $0.url.path })")
+            throw error
+        }
+        XCTAssertTrue(tab.candidates.contains { $0.url.query == "dynamic=1" })
+    }
+
+    func testProductionProtectionBlocksAndRecoversWithoutBreakingVideo() async throws {
+        let tab = BrowserTab(isPrivate: true)
+        defer { tab.close() }
+        try await requireProtection(tab)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let controller = UIViewController()
+        tab.webView.frame = CGRect(x: 0, y: 0, width: 320, height: 480)
+        controller.view = tab.webView
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKey() }
+        tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/production-protection")))
+        try await waitForFixturePlayer(tab.webView, adMustLoad: false)
+        let blocked = try await tab.webView.evaluateJavaScript("typeof window.fixtureAdvertisementLoaded === 'undefined'")
+        XCTAssertEqual(blocked as? Bool, true, "The actual bundled maintained filter must block the owned fixture script")
+        tab.toggleProtection()
+        try await waitForFixturePlayer(tab.webView, adMustLoad: true)
+        XCTAssertFalse(tab.protectionEnabled)
+        tab.toggleProtection()
+        try await waitUntil {
+            (try? await tab.webView.evaluateJavaScript("document.readyState === 'complete' && typeof window.fixtureAdvertisementLoaded === 'undefined' && !!document.querySelector('video')")) as? Bool == true
+        }
+        try await waitForFixturePlayer(tab.webView, adMustLoad: false)
+        XCTAssertTrue(tab.protectionEnabled)
+    }
+
     private func waitForFixturePlayer(_ web: WKWebView, adMustLoad: Bool) async throws {
         do {
             try await waitUntil {

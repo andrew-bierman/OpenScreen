@@ -34,5 +34,12 @@
   ['loadedmetadata', 'play', 'durationchange'].forEach(event => document.addEventListener(event, schedule, true));
   try { new PerformanceObserver(list => list.getEntries().slice(-100).forEach(entry => hint(entry.name, '', 'Resource timing hint'))).observe({type: 'resource', buffered: true}); } catch {}
   document.addEventListener('encrypted', () => window.webkit.messageHandlers.discovery.postMessage({scope, limitation: 'Encrypted media cannot be exported. Use the licensed player.'}), true);
+  const rescan = () => {
+    sent.clear(); reports = 0; scan();
+    performance.getEntriesByType('resource').slice(-100).forEach(entry => hint(entry.name, '', 'Resource timing hint'));
+    for (let i = 0; i < Math.min(window.frames.length, 100); i++) window.frames[i].postMessage('openscreen-rescan', '*');
+  };
+  window.__openScreenDiscovery = {scope, rescan};
+  window.addEventListener('message', event => { if (event.data === 'openscreen-rescan' && event.source === window.parent) rescan(); });
   document.addEventListener('DOMContentLoaded', scan, {once: true}); scan();
 })();

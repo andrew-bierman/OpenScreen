@@ -67,6 +67,7 @@ targets:
         NSLocalNetworkUsageDescription: Accept encrypted playback commands from your explicitly paired phone.
         NSBonjourServices: ['_openscreen._tcp']
         NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsForMedia: true
           NSAllowsLocalNetworking: true
     settings:
       base:

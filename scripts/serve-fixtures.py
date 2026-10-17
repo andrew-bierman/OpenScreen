@@ -26,10 +26,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_bytes(403,b'Source expired or session required','text/plain',body); return
         if path == '/session.mp4': path='/media/sample.mp4'
         if path == '/broken.mp4': self.send_bytes(200,b'not media','video/mp4',body); return
-        if path == '/advertising/banner.js': self.send_bytes(200,b'window.fixtureAdvertisementLoaded = true','text/javascript',body); return
+        if path in ['/advertising/banner.js', '/vendor/doubleclick.min.js']: self.send_bytes(200,b'window.fixtureAdvertisementLoaded = true','text/javascript',body); return
         if path == '/popup': self.send_bytes(200,b'<title>Unwanted window</title><h1>Pop-up fixture</h1>','text/html',body); return
         if path == '/': data=PAGE
         elif path == '/discovery': data=b"""<!doctype html><title>Authorized fixture</title><video src='/media/sample.mp4?token=one'></video><video src='/media/sample.mp4?token=one'></video><video src='/media/sample.mp4?token=two'></video><iframe srcdoc="<video src='/media/master.m3u8'></video>"></iframe><script>setTimeout(()=>{let v=document.createElement('video');v.src='/media/sample.mp4?dynamic=1';document.body.append(v)},100)</script>"""
+        elif path == '/production-protection': data=PAGE.replace(b'/advertising/banner.js',b'/vendor/doubleclick.min.js')
         elif path == '/hls': data=PAGE.replace(b'/media/sample.mp4',b'/media/master.m3u8')
         elif path == '/live': data=PAGE.replace(b'/media/sample.mp4',b'/media/live.m3u8')
         elif path == '/dynamic': data=PAGE.replace(b'<video controls playsinline preload="metadata" src="/media/sample.mp4"></video>', b'<div id="mount"></div><script>setTimeout(()=>{let v=document.createElement("video");v.controls=true;v.src="/media/sample.mp4?dynamic=1";document.querySelector("#mount").append(v)},500)</script>')
