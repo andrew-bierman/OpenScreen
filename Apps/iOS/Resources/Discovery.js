@@ -1,0 +1,38 @@
+(() => {
+  'use strict';
+  const scope = '__NAVIGATION_SCOPE__';
+  const sent = new Set();
+  let reports = 0;
+  const emit = (value, source, type = '', height = 0) => {
+    if (reports >= 160 || typeof value !== 'string' || value.length > 8192) return;
+    let url; try { url = new URL(value, document.baseURI); } catch { return; }
+    if (!['http:', 'https:'].includes(url.protocol)) {
+      if (url.protocol === 'blob:') window.webkit.messageHandlers.discovery.postMessage({scope, limitation: 'This player uses browser-local media (blob/MSE). Direct TV playback is unavailable.'});
+      return;
+    }
+    if (sent.has(url.href)) return;
+    sent.add(url.href); reports++;
+    window.webkit.messageHandlers.discovery.postMessage({scope, url: url.href, page: location.href, title: document.title.slice(0, 512), source, type: String(type).slice(0, 128), height: Number(height) || 0});
+  };
+  const scan = () => {
+    const nodes = document.querySelectorAll('video, audio, video source, audio source');
+    for (let i = 0; i < Math.min(nodes.length, 500); i++) {
+      const node = nodes[i];
+      emit(node.currentSrc || node.src || node.getAttribute('src'), 'DOM media', node.type, node.videoHeight);
+    }
+  };
+  const hint = (url, type = '', source = 'Network hint') => {
+    if (/\.m3u8(?:[?#]|$)|\.(mp4|m4v|mov|mpd)(?:[?#]|$)/i.test(url) || /mpegurl|video\/|dash\+xml/i.test(type)) emit(url, source, type);
+  };
+  const originalFetch = window.fetch;
+  window.fetch = function(...args) { return originalFetch.apply(this, args).then(response => { hint(response.url, response.headers.get('content-type') || '', 'Fetch response hint'); return response; }); };
+  const originalOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function(...args) { this.addEventListener('load', () => hint(this.responseURL, this.getResponseHeader('content-type') || '', 'XHR response hint'), {once: true}); return originalOpen.apply(this, args); };
+  let scheduled = false;
+  const schedule = () => { if (!scheduled) { scheduled = true; setTimeout(() => { scheduled = false; scan(); }, 100); } };
+  new MutationObserver(schedule).observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'type']});
+  ['loadedmetadata', 'play', 'durationchange'].forEach(event => document.addEventListener(event, schedule, true));
+  try { new PerformanceObserver(list => list.getEntries().slice(-100).forEach(entry => hint(entry.name, '', 'Resource timing hint'))).observe({type: 'resource', buffered: true}); } catch {}
+  document.addEventListener('encrypted', () => window.webkit.messageHandlers.discovery.postMessage({scope, limitation: 'Encrypted media cannot be exported. Use the licensed player.'}), true);
+  document.addEventListener('DOMContentLoaded', scan, {once: true}); scan();
+})();

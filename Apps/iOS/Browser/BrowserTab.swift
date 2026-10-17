@@ -1,0 +1,165 @@
+import Foundation
+import Observation
+import WebKit
+import CastCore
+
+@MainActor @Observable
+final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    let id = UUID()
+    let isPrivate: Bool
+    let webView: WKWebView
+    var title = "New Tab"
+    var address = ""
+    var candidates: [MediaCandidate] = []
+    var limitation: String?
+    var errorMessage: String?
+    var blockedPopups = 0
+    var desktop = false
+    var protectionReady = false
+    var protectionError: String?
+    var onVisit: ((BrowserTab) -> Void)?
+    private var disabledHosts: Set<String> = []
+    private var popupHosts: Set<String> = []
+    private var scope = UUID().uuidString
+    private var rules: WKContentRuleList?
+    private var ready = false
+    private var pendingURL: URL?
+    var protectionEnabled: Bool { !disabledHosts.contains(webView.url?.host ?? "") }
+
+    init(isPrivate: Bool = false) {
+        self.isPrivate = isPrivate
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = isPrivate ? .nonPersistent() : .default()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.allowsInlineMediaPlayback = true
+        webView = WKWebView(frame: .zero, configuration: configuration)
+        super.init()
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
+        configuration.userContentController.add(WeakDiscoveryHandler(owner: self), name: "discovery")
+        installScript()
+        compileProtection()
+    }
+
+    func loadAddress() {
+        let input = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: input.contains("://") ? input : "https://" + input), SafeURL.isNetworkMedia(url) else {
+            errorMessage = "Enter a valid HTTP or HTTPS address."
+            return
+        }
+        load(url)
+    }
+
+    func load(_ url: URL) {
+        guard SafeURL.isNetworkMedia(url) else { return }
+        guard ready else { pendingURL = url; return }
+        applyProtection(host: url.host)
+        webView.load(URLRequest(url: url))
+    }
+
+    func toggleProtection() {
+        guard let host = webView.url?.host else { return }
+        if disabledHosts.contains(host) { disabledHosts.remove(host) } else { disabledHosts.insert(host) }
+        applyProtection(host: host)
+        webView.reload()
+    }
+
+    func allowPopups() {
+        guard let host = webView.url?.host else { return }
+        popupHosts.insert(host)
+        webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        blockedPopups = 0
+        webView.reload()
+    }
+
+    func toggleDesktop() { desktop.toggle(); webView.reload() }
+
+    func close() {
+        webView.stopLoading()
+        pendingURL = nil
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "discovery")
+        webView.configuration.userContentController.removeAllUserScripts()
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        candidates = []
+        onVisit = nil
+    }
+
+    private func compileProtection() {
+        BrowserProtectionStore.shared.load { [weak self] list in
+            self?.finishProtection(list)
+        }
+    }
+
+    private func finishProtection(_ list: WKContentRuleList?) {
+        rules = list
+        protectionReady = list != nil
+        if list == nil { protectionError = "Protection could not load. Browsing is available without filtering." }
+        ready = true
+        if let url = pendingURL { pendingURL = nil; load(url) }
+    }
+
+    private func applyProtection(host: String?) {
+        let controller = webView.configuration.userContentController
+        controller.removeAllContentRuleLists()
+        if !disabledHosts.contains(host ?? ""), let rules { controller.add(rules) }
+        webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically = popupHosts.contains(host ?? "")
+    }
+
+    private func installScript() {
+        let controller = webView.configuration.userContentController
+        controller.removeAllUserScripts()
+        guard let url = Bundle.main.url(forResource: "Discovery", withExtension: "js"), let template = try? String(contentsOf: url, encoding: .utf8) else {
+            errorMessage = "Media discovery could not load."; return
+        }
+        controller.addUserScript(WKUserScript(source: template.replacingOccurrences(of: "__NAVIGATION_SCOPE__", with: scope), injectionTime: .atDocumentStart, forMainFrameOnly: false))
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, preferences: WKWebpagePreferences, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+        preferences.preferredContentMode = desktop ? .desktop : .mobile
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel, preferences); return
+        }
+        // srcdoc is an internal frame document, not an external navigation scheme.
+        let isEmbeddedDocument = navigationAction.targetFrame?.isMainFrame == false && url.absoluteString == "about:srcdoc"
+        guard SafeURL.isNetworkMedia(url) || url.absoluteString == "about:blank" || isEmbeddedDocument else {
+            decisionHandler(.cancel, preferences); return
+        }
+        if navigationAction.targetFrame?.isMainFrame == true {
+            scope = UUID().uuidString
+            candidates = []
+            limitation = nil
+            errorMessage = nil
+            installScript()
+            applyProtection(host: url.host)
+        }
+        decisionHandler(.allow, preferences)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        title = String((webView.title ?? webView.url?.host ?? "Page").prefix(256))
+        address = webView.url?.absoluteString ?? ""
+        onVisit?(self)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { errorMessage = "The page could not load. Check your connection and reload." }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { errorMessage = "The page could not load. Check your connection and reload." }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if navigationAction.navigationType == .linkActivated || popupHosts.contains(webView.url?.host ?? "") {
+            if let url = navigationAction.request.url, SafeURL.isNetworkMedia(url) { load(url) }
+        } else { blockedPopups += 1 }
+        return nil
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let payload = message.body as? [String: Any], payload["scope"] as? String == scope else { return }
+        if let note = payload["limitation"] as? String { limitation = String(note.prefix(256)); return }
+        guard candidates.count < 160, let value = payload["url"] as? String, value.utf8.count <= 8192, let url = URL(string: value), let pageURL = webView.url, SafeURL.isNetworkMedia(pageURL) else { return }
+        let type = payload["type"] as? String ?? ""
+        let kind: MediaKind? = type.localizedCaseInsensitiveContains("mpegurl") ? .hls : type.localizedCaseInsensitiveContains("dash") ? .dash : nil
+        guard let candidate = try? MediaCandidate(url: url, pageURL: pageURL, title: String((payload["title"] as? String ?? "Video").prefix(512)), kind: kind, source: String((payload["source"] as? String ?? "Page hint").prefix(128)), height: payload["height"] as? Int, isPrivate: isPrivate), !candidates.contains(where: { $0.id == candidate.id }) else { return }
+        candidates.append(candidate)
+    }
+}

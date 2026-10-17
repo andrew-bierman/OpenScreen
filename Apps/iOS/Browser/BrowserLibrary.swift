@@ -1,0 +1,42 @@
+import Foundation
+import Observation
+
+@MainActor @Observable
+final class BrowserLibrary {
+    private(set) var bookmarks: [BrowserRecord] = []
+    private(set) var history: [BrowserRecord] = []
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        bookmarks = Self.read("browser.bookmarks", defaults: defaults)
+        history = Self.read("browser.history", defaults: defaults)
+    }
+
+    func bookmark(_ tab: BrowserTab) {
+        guard !tab.isPrivate, let url = tab.webView.url, let record = BrowserRecord(url: url, title: tab.title) else { return }
+        bookmarks.removeAll { $0.url == record.url }
+        bookmarks.insert(record, at: 0)
+        save()
+    }
+
+    func visited(_ tab: BrowserTab) {
+        guard !tab.isPrivate, let url = tab.webView.url, let record = BrowserRecord(url: url, title: tab.title) else { return }
+        history.removeAll { $0.url == record.url }
+        history.insert(record, at: 0)
+        history = Array(history.prefix(200))
+        save()
+    }
+
+    func clearHistory() { history = []; save() }
+
+    private func save() {
+        defaults.set(try? JSONEncoder().encode(bookmarks), forKey: "browser.bookmarks")
+        defaults.set(try? JSONEncoder().encode(history), forKey: "browser.history")
+    }
+
+    private static func read(_ key: String, defaults: UserDefaults) -> [BrowserRecord] {
+        guard let data = defaults.data(forKey: key), let records = try? JSONDecoder().decode([BrowserRecord].self, from: data) else { return [] }
+        return records.prefix(200).compactMap { BrowserRecord(url: $0.url, title: $0.title) }
+    }
+}

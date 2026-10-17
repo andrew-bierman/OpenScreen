@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Owned media fixtures. Local by default; --lan explicitly exposes authorized media to TVs."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+import argparse, re, time
+ROOT = Path(__file__).resolve().parents[1] / 'Fixtures'
+START = time.monotonic()
+PAGE = b'''<!doctype html><meta name="viewport" content="width=device-width"><title>OpenScreen test cinema</title>
+<style>body{font:18px system-ui;margin:24px;background:#f4f6f8;color:#172434}video{width:100%;max-width:640px}button,a{display:inline-block;margin:8px;padding:12px}</style>
+<h1>Test cinema</h1><p>Original synthetic video. No third-party tracking or media.</p>
+<video controls playsinline preload="metadata" src="/media/sample.mp4"></video>
+<p><a href="/hls">HLS adaptive player</a><a href="/dynamic">Dynamic player</a><a href="/embedded">Embedded player</a><a href="/live">Live HLS</a></p>
+<p><a href="/redirect">Redirect video</a><a href="/expired.mp4">Expired source</a><a href="/broken.mp4">Broken source</a><a target="_blank" href="/">Intentional new window</a></p>
+<button onclick="window.open('/popup')">Attempt a pop-up</button>
+<script src="/advertising/banner.js"></script>'''
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_): pass # Never log signed fixture URLs/cookies.
+    def do_HEAD(self): self.respond(False)
+    def do_GET(self): self.respond(True)
+    def respond(self, body):
+        path = urlsplit(self.path).path
+        if path == '/redirect':
+            self.send_response(302); self.send_header('Location', '/media/sample.mp4'); self.end_headers(); return
+        if path == '/expired.mp4' or (path == '/session.mp4' and 'fixture=authorized' not in self.headers.get('Cookie','')):
+            self.send_bytes(403,b'Source expired or session required','text/plain',body); return
+        if path == '/session.mp4': path='/media/sample.mp4'
+        if path == '/broken.mp4': self.send_bytes(200,b'not media','video/mp4',body); return
+        if path == '/advertising/banner.js': self.send_bytes(200,b'window.fixtureAdvertisementLoaded = true','text/javascript',body); return
+        if path == '/popup': self.send_bytes(200,b'<title>Unwanted window</title><h1>Pop-up fixture</h1>','text/html',body); return
+        if path == '/': data=PAGE
+        elif path == '/discovery': data=b"""<!doctype html><title>Authorized fixture</title><video src='/media/sample.mp4?token=one'></video><video src='/media/sample.mp4?token=one'></video><video src='/media/sample.mp4?token=two'></video><iframe srcdoc="<video src='/media/master.m3u8'></video>"></iframe><script>setTimeout(()=>{let v=document.createElement('video');v.src='/media/sample.mp4?dynamic=1';document.body.append(v)},100)</script>"""
+        elif path == '/hls': data=PAGE.replace(b'/media/sample.mp4',b'/media/master.m3u8')
+        elif path == '/live': data=PAGE.replace(b'/media/sample.mp4',b'/media/live.m3u8')
+        elif path == '/dynamic': data=PAGE.replace(b'<video controls playsinline preload="metadata" src="/media/sample.mp4"></video>', b'<div id="mount"></div><script>setTimeout(()=>{let v=document.createElement("video");v.controls=true;v.src="/media/sample.mp4?dynamic=1";document.querySelector("#mount").append(v)},500)</script>')
+        elif path == '/embedded': data=b'<title>Embedded player</title><iframe src="http://localhost:8765/hls" title="Cross-origin video" style="width:100%;height:600px"></iframe>'
+        elif path == '/media/live.m3u8':
+            seq=int((time.monotonic()-START)//2)
+            lines=['#EXTM3U','#EXT-X-VERSION:3','#EXT-X-TARGETDURATION:3',f'#EXT-X-MEDIA-SEQUENCE:{seq}']
+            for n in range(seq,seq+3): lines += ['#EXT-X-DISCONTINUITY','#EXTINF:2.0,',f'segment{n%4:02}.ts']
+            self.send_bytes(200,('\n'.join(lines)+'\n').encode(),'application/vnd.apple.mpegurl',body);return
+        elif path.startswith('/media/'):
+            file=(ROOT / path.lstrip('/')).resolve()
+            if not file.is_relative_to(ROOT.resolve()) or not file.is_file(): self.send_bytes(404,b'Missing media','text/plain',body);return
+            mime='application/vnd.apple.mpegurl' if file.suffix=='.m3u8' else 'video/mp2t' if file.suffix=='.ts' else 'video/mp4'
+            self.send_bytes(200,file.read_bytes(),mime,body);return
+        else: self.send_bytes(404,b'Not found','text/plain',body);return
+        self.send_bytes(200,data,'text/html; charset=utf-8',body)
+    def send_bytes(self,status,data,mime,body):
+        match=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers.get('Range',''))
+        total=len(data);start=0;end=total-1
+        if match and status==200:
+            start=int(match[1]);end=min(int(match[2]) if match[2] else end,end)
+            if start>=total or end<start:
+                self.send_response(416);self.send_header('Content-Range',f'bytes */{total}');self.end_headers();return
+            status=206
+        self.send_response(status)
+        self.send_header('Content-Type',mime);self.send_header('Access-Control-Allow-Origin','*')
+        self.send_header('Cache-Control','no-store');self.send_header('Accept-Ranges','bytes')
+        if status==206: self.send_header('Content-Range',f'bytes {start}-{end}/{total}')
+        chunk=data[start:end+1];self.send_header('Content-Length',str(len(chunk)));self.end_headers()
+        if body:
+            try:self.wfile.write(chunk)
+            except (BrokenPipeError,ConnectionResetError):pass
+if __name__=='__main__':
+    parser=argparse.ArgumentParser();parser.add_argument('--lan',action='store_true');parser.add_argument('--port',type=int,default=8765);args=parser.parse_args()
+    print(f'Owned fixtures: http://127.0.0.1:{args.port} (LAN={args.lan})',flush=True)
+    ThreadingHTTPServer(('0.0.0.0' if args.lan else '127.0.0.1',args.port),Handler).serve_forever()

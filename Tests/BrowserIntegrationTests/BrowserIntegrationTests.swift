@@ -1,0 +1,182 @@
+import XCTest
+import WebKit
+import UIKit
+@testable import OpenScreen
+
+@MainActor
+final class BrowserIntegrationTests: XCTestCase {
+    func testBundledProtectionCompiles() async throws {
+        let first = BrowserTab(isPrivate: true)
+        let second = BrowserTab(isPrivate: true)
+        defer { first.close(); second.close() }
+        try await requireProtection(first)
+        try await requireProtection(second)
+        XCTAssertTrue(first.protectionReady)
+        XCTAssertTrue(second.protectionReady)
+        XCTAssertNil(first.protectionError)
+        XCTAssertNil(second.protectionError)
+    }
+
+    func testIndependentPrivateStoresAndNoHistoryPersistence() async throws {
+        let suite = "BrowserTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let library = BrowserLibrary(defaults: defaults)
+        let first = BrowserTab(isPrivate: true)
+        let second = BrowserTab(isPrivate: true)
+        defer { first.close(); second.close() }
+        XCTAssertFalse(first.webView.configuration.websiteDataStore.isPersistent)
+        XCTAssertFalse(second.webView.configuration.websiteDataStore.isPersistent)
+        XCTAssertFalse(first.webView.configuration.websiteDataStore === second.webView.configuration.websiteDataStore)
+        try await requireProtection(first)
+        first.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/")))
+        try await waitUntil { first.title == "OpenScreen test cinema" }
+        library.visited(first)
+        library.bookmark(first)
+        XCTAssertTrue(library.history.isEmpty)
+        XCTAssertTrue(library.bookmarks.isEmpty)
+        XCTAssertNil(defaults.object(forKey: "browser.history"))
+    }
+
+    func testSavedAddressesRemoveQueryCredentials() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.com/video?token=secret#fragment"))
+        let record = try XCTUnwrap(BrowserRecord(url: url, title: "Example"))
+        XCTAssertEqual(record.url.absoluteString, "https://example.com/video")
+        XCTAssertNil(BrowserRecord(url: try XCTUnwrap(URL(string: "https://user:secret@example.com/video")), title: "Example"))
+    }
+
+    func testRealWebKitDynamicAndEmbeddedDiscovery() async throws {
+        let tab = BrowserTab(isPrivate: true)
+        defer { tab.close() }
+        try await requireProtection(tab)
+        tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/discovery")))
+        do {
+            try await waitUntil {
+                tab.candidates.contains { $0.url.query == "dynamic=1" } &&
+                tab.candidates.contains { $0.url.path == "/media/master.m3u8" } &&
+                tab.candidates.filter { $0.url.query == "token=one" || $0.url.query == "token=two" }.count == 2
+            }
+        } catch {
+            let frameState = try? await tab.webView.evaluateJavaScript("JSON.stringify({document:document.readyState,frame:document.querySelector('iframe')?.contentDocument?.readyState,frameVideos:document.querySelector('iframe')?.contentDocument?.querySelectorAll('video').length})")
+            XCTFail("Discovery fixture state: \(frameState as? String ?? "unavailable"); signed variants: \(tab.candidates.filter { $0.url.query == "token=one" || $0.url.query == "token=two" }.count), embedded: \(tab.candidates.contains { $0.url.path == "/media/master.m3u8" }), dynamic: \(tab.candidates.contains { $0.url.query == "dynamic=1" })")
+            throw error
+        }
+        XCTAssertTrue(tab.candidates.contains { $0.url.path == "/media/master.m3u8" })
+        XCTAssertTrue(tab.candidates.contains { $0.url.query == "dynamic=1" })
+        XCTAssertEqual(tab.candidates.filter { $0.url.query == "token=one" || $0.url.query == "token=two" }.count, 2)
+        XCTAssertEqual(Set(tab.candidates.map(\.id)).count, tab.candidates.count)
+        tab.close()
+        XCTAssertTrue(tab.candidates.isEmpty)
+    }
+
+    func testCrossOriginFrameAndNavigationScope() async throws {
+        let tab = BrowserTab(isPrivate: true)
+        defer { tab.close() }
+        try await requireProtection(tab)
+        tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/embedded")))
+        try await waitUntil { tab.candidates.contains { $0.url.host == "localhost" && $0.url.path == "/media/master.m3u8" } }
+        tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/dynamic")))
+        try await waitUntil { tab.candidates.contains { $0.url.query == "dynamic=1" } }
+        XCTAssertFalse(tab.candidates.contains { $0.url.path == "/media/master.m3u8" })
+    }
+
+    func testDesktopModeSurvivesReloadAndUnsupportedNavigationIsCancelled() async throws {
+        let tab = BrowserTab(isPrivate: true)
+        defer { tab.close() }
+        try await requireProtection(tab)
+        tab.desktop = true
+        tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/")))
+        try await waitUntil { tab.title == "OpenScreen test cinema" }
+        let agent = try await tab.webView.evaluateJavaScript("navigator.userAgent") as? String
+        XCTAssertTrue(agent?.contains("Macintosh") == true, "Desktop policy must actually be invoked by WebKit")
+        tab.webView.reload()
+        try await waitUntil { !tab.webView.isLoading }
+        let reloadedAgent = try await tab.webView.evaluateJavaScript("navigator.userAgent") as? String
+        XCTAssertEqual(agent, reloadedAgent)
+        _ = try await tab.webView.evaluateJavaScript("location.href='openscreen-untrusted://external-action'")
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(tab.webView.url?.scheme, "http")
+    }
+
+    func testWebKitCompilerBlocksFixtureResourceWithoutBreakingAuthorizedPlayer() async throws {
+        let base = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/"))
+        // Establish the ad endpoint really works; a DNS/network failure is not blocking evidence.
+        let (data, response) = try await URLSession.shared.data(from: base.appendingPathComponent("advertising/banner.js"))
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("fixtureAdvertisementLoaded"))
+        let store = WKContentRuleListStore.default()!
+        let rule = """
+        [{"trigger":{"url-filter":".*/advertising/banner[.]js"},"action":{"type":"block"}}]
+        """
+        let compiledList = try await store.compileContentRuleList(forIdentifier: "fixture-test", encodedContentRuleList: rule)
+        let list = try XCTUnwrap(compiledList)
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.add(list)
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480), configuration: config)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 320, height: 480)
+        let controller = UIViewController()
+        controller.view = web
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer {
+            web.stopLoading()
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        web.load(URLRequest(url: base))
+        try await waitForFixturePlayer(web, adMustLoad: false)
+        let blocked = try await web.evaluateJavaScript("typeof window.fixtureAdvertisementLoaded === 'undefined'")
+        XCTAssertEqual(blocked as? Bool, true)
+        config.userContentController.removeAllContentRuleLists()
+        web.reload()
+        try await waitForFixturePlayer(web, adMustLoad: true)
+    }
+
+    private func waitForFixturePlayer(_ web: WKWebView, adMustLoad: Bool) async throws {
+        do {
+            try await waitUntil {
+                let expression = "document.readyState === 'complete' && !!document.querySelector('video')" + (adMustLoad ? " && window.fixtureAdvertisementLoaded === true" : "")
+                return (try? await web.evaluateJavaScript(expression)) as? Bool == true
+            }
+            // Force a real media load in the visible WebKit view instead of relying on
+            // preload heuristics in an unattached, zero-sized unit-test web view.
+            _ = try await web.evaluateJavaScript("(() => { const v=document.querySelector('video'); v.muted=true; v.load(); v.play().catch(()=>{}); return true; })()")
+            try await waitUntil {
+                let expression = "document.querySelector('video').readyState >= 1" + (adMustLoad ? " && window.fixtureAdvertisementLoaded === true" : "")
+                return (try? await web.evaluateJavaScript(expression)) as? Bool == true
+            }
+        } catch {
+            let diagnostic = try? await web.evaluateJavaScript("JSON.stringify({document:document.readyState,video:Array.from(document.querySelectorAll('video')).map(v=>({ready:v.readyState,network:v.networkState,error:v.error?.code}))})")
+            let attachment = XCTAttachment(string: diagnostic as? String ?? "WebKit diagnostic unavailable")
+            attachment.name = "Authorized fixture player state"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            XCTFail("Authorized fixture player failed: \(diagnostic as? String ?? "WebKit diagnostic unavailable")")
+            throw error
+        }
+    }
+
+    private func requireProtection(_ tab: BrowserTab) async throws {
+        try await waitUntil(timeout: .seconds(60)) { tab.protectionReady || tab.protectionError != nil }
+        XCTAssertTrue(tab.protectionReady, "The actual bundled production filter must compile")
+        XCTAssertNil(tab.protectionError)
+        guard tab.protectionReady else { throw NSError(domain: "BundledProtectionFailure", code: 1) }
+    }
+
+    private func waitUntil(timeout: Duration = .seconds(10), _ condition: () async throws -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        while ContinuousClock.now < deadline {
+            if try await condition() { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("WebKit fixture did not reach the expected state before timeout")
+        throw NSError(domain: "BrowserFixtureTimeout", code: 1)
+    }
+}
