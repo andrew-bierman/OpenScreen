@@ -1,0 +1,21 @@
+{
+  "reviewer": "security-lens",
+  "findings": [
+    {
+      "title": "Define pairing trust bootstrap and credential lifecycle",
+      "severity": "P2",
+      "section": "U3 — Apple playback and native receiver",
+      "why_it_matters": "A native receiver cannot safely accept its first sender connection merely because transport is encrypted: another LAN client can request pairing or impersonate the advertised endpoint. The plan commits to authenticated pairing but leaves its trust bootstrap and durable credential handling undefined. Specifying the first-use authorization and revocation lifecycle prevents the receiver integration from implementing encryption without authenticating the intended TV and person.",
+      "finding_type": "omission",
+      "autofix_class": "gated_auto",
+      "suggested_fix": "Require a TV-displayed, short-lived pairing code used by a standard authenticated encrypted handshake, rate-limit failed attempts, bind the resulting identity to the paired receiver, store persistent pairing secrets only in Keychain, and provide explicit unpair/revoke with tests for expired codes, repeated guesses and mismatched receiver identity.",
+      "confidence": 75,
+      "evidence": [
+        "Native tvOS control is a separate authenticated local protocol with encrypted transport and explicit pairing; no backend.",
+        "Unauthorized pairing and malformed receiver messages cannot load media."
+      ]
+    }
+  ],
+  "residual_risks": [],
+  "deferred_questions": []
+}

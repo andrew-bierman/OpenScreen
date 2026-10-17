@@ -1,0 +1,21 @@
+{
+  "reviewer": "design-lens",
+  "findings": [
+    {
+      "title": "Specify destination discovery and pairing interaction states",
+      "severity": "P2",
+      "section": "U3 — Apple playback and native receiver",
+      "why_it_matters": "People selecting a destination need to distinguish system AirPlay routes from the project's separately paired native receiver, and need an exit when discovery or pairing fails. The plan defines failure and reconnect behavior after playback, but its destination-selection transition has no native receiver discovery, empty, permission-denied or pairing flow. A small native destination sheet with those states makes the first phone-to-TV flow implementable without inventing competing receiver interactions.",
+      "finding_type": "omission",
+      "autofix_class": "gated_auto",
+      "suggested_fix": "Specify a destination sheet that keeps the system AirPlay picker distinct from native receivers, shows searching, no-receivers and local-network-denied recovery states, opens a TV-code pairing form for an unpaired receiver, handles invalid/expired pairing with retry and cancel, and returns to source selection without losing the queue.",
+      "confidence": 75,
+      "evidence": [
+        "Person->>Player: Select source and destination",
+        "Use AVPlayer and Apple's route picker; implement separately paired encrypted tvOS control with bounded messages and source validation."
+      ]
+    }
+  ],
+  "residual_risks": [],
+  "deferred_questions": []
+}
