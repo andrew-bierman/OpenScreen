@@ -16,6 +16,6 @@ Original app code, synthetic test media and vector assets use the MIT license in
 
 See [filter attribution and licenses](Licenses/filters/README.md), [source manifest](Apps/iOS/Resources/filter-manifest.json) and [reproducible tool](Tools/filters/README.md).
 
-No Google Cast, Roku, Matter, Media3 or Samsung SDK is currently linked. Their licenses, SDK terms, receiver distribution and device capabilities must be audited at each integration milestone. Google Cast's SDK terms are distinct from licenses on documentation samples. A future optional IAP does not remove any open-source or data license obligation.
+GoogleCastDynamic 4.8.6 and GTMSessionFetcher 3.5.0 are now linked on iOS. See Research/cast-sdk.md and the reviewed package resolution; the SDK binary is governed by Google Cast terms, distinct from the Apache-2.0 wrapper. No Roku, Matter, Media3 or Samsung SDK is currently linked. Their licenses, SDK terms, receiver distribution and device capabilities must be audited at each integration milestone. Google Cast's SDK terms are distinct from licenses on documentation samples. A future optional IAP does not remove any open-source or data license obligation.
 
 This record is an engineering inventory, not a completed App Store/legal clearance. The shipping configuration and notices require release review.

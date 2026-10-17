@@ -11,7 +11,7 @@ See [compatibility and evidence](docs/COMPATIBILITY.md), [verification](docs/VER
 Requires macOS, Xcode 26.5 or a compatible later SDK, Swift 6, and XcodeGen. iOS/tvOS deployment target is 18.0. The checked-in `project.yml` generates the project; generated Xcode project/user state is ignored.
 
 ```sh
-xcodegen generate
+python3 scripts/generate-project.py
 open OpenScreen.xcodeproj
 swift test --scratch-path .build
 ```

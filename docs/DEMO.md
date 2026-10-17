@@ -1,6 +1,6 @@
 # Reproducible demo and screenshots
 
-1. Generate the project with `xcodegen generate`.
+1. Generate the project with `python3 scripts/generate-project.py`.
 2. Start owned local media: `python3 scripts/serve-fixtures.py`.
 3. Run `OpenScreen` on an iPhone simulator with launch arguments `--fixture-url http://127.0.0.1:8765/dynamic` (DEBUG only).
 4. Open Detected Media, choose Play, then This device or AirPlay. Inspect playback and queue controls. Device/simulator route availability differs.

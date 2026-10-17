@@ -12,6 +12,9 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SWIFT_STRICT_CONCURRENCY: complete
 packages:
+  GoogleCast:
+    url: https://github.com/googlecast/google-cast-ios-sdk
+    exactVersion: 4.8.6
   CastCore:
     path: .
 targets:
@@ -28,6 +31,8 @@ targets:
     dependencies:
       - package: CastCore
         product: CastCore
+      - package: GoogleCast
+        product: GoogleCastDynamic
     info:
       path: Apps/iOS/Info.plist
       properties:
@@ -36,8 +41,8 @@ targets:
         CFBundleVersion: '1'
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
-        NSLocalNetworkUsageDescription: Find and control your paired OpenScreen TV receiver on your Wi-Fi network.
-        NSBonjourServices: ['_openscreen._tcp']
+        NSLocalNetworkUsageDescription: Find Cast devices and control your paired OpenScreen TV receiver on your Wi-Fi network.
+        NSBonjourServices: ['_openscreen._tcp', '_googlecast._tcp', '_CC1AD845._googlecast._tcp']
         NSAppTransportSecurity:
           NSAllowsArbitraryLoadsInWebContent: true
           NSAllowsArbitraryLoadsForMedia: true

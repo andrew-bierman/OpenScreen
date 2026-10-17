@@ -1,0 +1,11 @@
+# Official Google Cast SDK milestone
+
+Selected the official [Google Cast iOS SDK](https://developers.google.com/cast/docs/ios_sender) and its [SPM distribution](https://github.com/googlecast/google-cast-ios-sdk/tree/4.8.6). Pin 4.8.6 at revision 104500df8ce2a827ca3b3392bf16877fae413a33 and GTMSessionFetcher 3.5.0 at revision a2ab612cb980066ee56d90d60d8462992c07f24b in Dependencies/Package.resolved. The generation script restores that reviewed resolution into the generated project; SDK binaries and clones stay in external ignored DerivedData.
+
+GoogleCastDynamic includes UI resource bundles in its framework; no hand-copied SDK assets or third-party wrapper. Its official binary checksum is 55f6c21291a1315c68063f07e7d76225564bff70f2fd38caad135c71d66eb310. The SPM wrapper is Apache2, while the binary uses separate [Google Cast SDK terms](https://developers.google.com/cast/docs/terms). App MIT does not relicense it. GTMSessionFetcher is Apache2. No SDK binary is committed. Review all final store privacy disclosures before distribution.
+
+The [Default Media Receiver](https://developers.google.com/cast/docs/web_receiver) uses the SDK constant, requires no personal registered appID/hosted receiver and provides single-media playback/receiver queue behavior. Reuse SDK discovery, Cast button, session manager, remote player and media controllers; no custom Cast protocol or mirrored phone queue. The native OpenScreenTV route remains separate and owns its own Multiview implementation.
+
+Disable SDK discovery diagnostic analytics before initialization. Keep first-tap discovery and background suspension, fixed generic errors and no raw SDK URL logs. SDK restoration/storage is opaque to this app; private-source Cast support remains explicitly unqualified until its lifetime can be proven. No initial pending private source is retained or exported, and resumed sessions read status rather than reload a selected source.
+
+Dependency setup compiles on iOS26.5 simulator. That proves linkage/resources, not Cast hardware behavior. The functional sender is the next implementation unit. Registration, CORS, codecs, redirects, expiry, live controls, queues and background/reconnect require separately recorded hardware evidence.

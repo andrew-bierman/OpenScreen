@@ -32,9 +32,11 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_openscreen._tcp</string>
+		<string>_googlecast._tcp</string>
+		<string>_CC1AD845._googlecast._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Find and control your paired OpenScreen TV receiver on your Wi-Fi network.</string>
+	<string>Find Cast devices and control your paired OpenScreen TV receiver on your Wi-Fi network.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
