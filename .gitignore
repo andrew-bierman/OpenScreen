@@ -1,0 +1,8 @@
+.build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+OpenScreen.xcodeproj/
+artifacts/
+Tools/filters/target/
