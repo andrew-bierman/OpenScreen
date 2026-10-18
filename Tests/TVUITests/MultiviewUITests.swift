@@ -32,11 +32,13 @@ final class MultiviewUITests: XCTestCase {
         channel.start()
         defer { channel.cancel(); app.terminate() }
         try await waitUntil { state.connected }
+        let fixtureBase = ProcessInfo.processInfo.environment["OPENSCREEN_FIXTURE_BASE_URL"] ?? "http://127.0.0.1:8765"
         for index in 0..<4 {
-            let url = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/live.m3u8?ui=\(index)"))
+            let url = try XCTUnwrap(URL(string: "\(fixtureBase)/media/live.m3u8?ui=\(index)"))
             channel.send(ReceiverPacket(command: index == 0 ? .load(url, title: "Live \(index + 1)") : .addView(url, title: "Live \(index + 1)")))
         }
         try await waitUntil { state.status?.tiles?.count == 4 && state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true }
+        try await verifyVideoSurfaces(app, stage: "Initial grid")
         let tiles = try XCTUnwrap(state.status?.tiles)
         XCTAssertEqual(tiles.filter(\.hasAudio).count, 1)
         let selected = try XCTUnwrap(tiles.last)
@@ -47,12 +49,28 @@ final class MultiviewUITests: XCTestCase {
         try await waitUntil { state.status?.expandedTileID == nil && state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true }
         XCTAssertTrue(app.buttons["Pause all"].exists)
         XCTAssertTrue(app.buttons["Exit Multiview"].exists)
+        try await verifyVideoSurfaces(app, stage: "Restored grid")
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Four live Multiview tiles"
         attachment.lifetime = .keepAlways
         add(attachment)
         channel.send(ReceiverPacket(command: .exitMultiview))
         try await waitUntil { state.status?.tiles == nil }
+    }
+    private func verifyVideoSurfaces(_ app: XCUIApplication, stage: String) async throws {
+        let surfaces = app.descendants(matching: .any).matching(identifier: "multiviewVideoSurface")
+        try await Task.sleep(for: .seconds(2))
+        let details = surfaces.allElementsBoundByIndex.map { "\($0.frame) ready=\($0.value as? String ?? "missing")" }.joined(separator: "\n")
+        let diagnostic = XCTAttachment(string: details)
+        diagnostic.name = stage + " layer bounds/readiness"
+        diagnostic.lifetime = .keepAlways
+        add(diagnostic)
+        XCTAssertEqual(surfaces.count, 4)
+        for surface in surfaces.allElementsBoundByIndex {
+            XCTAssertGreaterThan(surface.frame.width, 200)
+            XCTAssertGreaterThan(surface.frame.height, 100)
+            XCTAssertEqual(surface.value as? String, "Video ready")
+        }
     }
     private func waitUntil(_ condition: () -> Bool) async throws {
         for _ in 0..<200 {

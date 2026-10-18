@@ -30,3 +30,12 @@ Use Listen to select one audio track, Fullscreen/Return to grid to change layout
 Run the OpenScreenTV scheme's TVUITests for the automated four-live-stream demonstration. Its screenshot attachment is named `Four live Multiview tiles`; it contains no pairing code. The test reads the code before casting and never prints it. Simulator decoder success does not establish hardware capacity, sustained live performance or physical Siri Remote accessibility.
 
 Reproduce selected upstream cleanup resources with `python3 Tools/browser-protection/prepare.py --check`. Run the separate official uBO reference with `npm ci --ignore-scripts --prefix Tools/ubo-evaluation` followed by `npm test --prefix Tools/ubo-evaluation`.
+
+
+### Physical receiver qualification
+
+Use `device build-and-run` with platform tvOS, an explicitly selected device, external DerivedData and local signing overrides. Keep team IDs and profiles out of project.yml. Run the TVUITests target with `testRunnerEnv.OPENSCREEN_FIXTURE_BASE_URL` set to the fixture server's LAN HTTP origin; start the owned fixture server with `--lan`. The default origin remains loopback for simulators.
+
+The opt-in iOS integration test `NativeReceiverHardwareTests/testPhysicalTVPlaybackQueueAndFourLiveViews` requires test-runner environment variables `OPENSCREEN_TV_PAIRING_CODE` and `OPENSCREEN_FIXTURE_BASE_URL`. Optional `OPENSCREEN_TV_SERVICE_NAME` must exactly identify one Bonjour result. Use a local-network fixture origin and the currently displayed code; do not put secrets in shell command text, source, screenshots intended for publication or committed configuration. Without a code this test explicitly skips. It controls the TV and attempts acknowledged stop cleanup.
+
+Playback status and video-layer readiness are separate assertions. The physical capture currently shows only one video image despite four ready layers; visually confirm all four images on the actual display before marking four-view presentation qualified.

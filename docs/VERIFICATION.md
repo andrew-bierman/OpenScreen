@@ -83,3 +83,14 @@ The TV UI characterization also passed with the earlier VideoPlayer tile surface
 - The functional integration initially failed Swift 6 delegate isolation checks, then framework linkage. The official binary module map omits a self-link directive; explicit inherited `-framework GoogleCast` flags on app and direct-import test target resolve the latter. Merely importing its Swift wrapper did not resolve it. No failed build is counted as runtime evidence.
 - Manual simulator screenshot inspection confirms the browser with the official top-level Cast button. The disconnected source-sheet route is automated; connected SDK mini/expanded controls are not visually qualified without a receiver.
 - No physical Cast playback, request callback ordering, single-load-to-queue insertion, suspend/resume, restoration/storage, signed-URL retention or live/codec/CORS compatibility is claimed. Private sources remain rejected. Hardware gates stay open in issue03.
+
+
+## Physical Apple TV qualification, 2026-10-17
+
+The user authorized the physical Apple TV. A development-signed OpenScreenTV build installed and launched on tvOS26.6. The four-live-stream TV UI test passed over LAN fixtures: authenticated Bonjour/TLS, four Playing statuses, exactly one audio source, focus/expand/restore and exit commands. Result: `test_device_2026-10-17T23-59-53-769Z_pid83857_f417e596.xcresult`. Personal device identifiers, signing settings, LAN addresses and pairing secrets remain outside the repository.
+
+The first screenshot showed only one small captured video image despite four Playing statuses. This does not yet qualify four visible videos: player state alone does not prove AVPlayerLayer presentation. A second capture after two seconds showed the same symptom. A third physical run passed added assertions for four ready AVPlayerLayers with valid bounds (828×119.5 logical points each) before expansion and after restore. The capture symptom remains unresolved; these assertions do not independently prove all four images are visible on the TV. Physical iOS sender, background endurance, high-resolution decoder capacity and Google Cast remain separate evidence gates.
+
+Layer-readiness result: `test_device_2026-10-18T00-03-31-714Z_pid88976_f2ba7c56.xcresult`; settled-only characterization: `test_device_2026-10-18T00-01-38-565Z_pid85886_f8d477a8.xcresult`. Both pass the same control path; repeated runs are not counted as distinct test coverage. Diagnostic bounds/readiness attachments contain no media URLs or pairing secrets.
+
+An opt-in iOS simulator-to-physical-TV test now compiles. Its no-code run correctly skips (0 passed, 0 failed, 1 skipped), result `test_sim_2026-10-18T00-02-57-842Z_pid87640_f150995f.xcresult`. Supplying a current TV code is required before this path can be claimed as exercised. It covers receiver playback time, pause/resume, queue Next and four live views; it does not qualify a physical iPhone.
