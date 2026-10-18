@@ -7,6 +7,7 @@ private final class TVPeerState {
     var destinations: [NWBrowser.Result] = []
     var status: ReceiverStatus?
     var connected = false
+    var statusRevision = 0
 }
 
 @MainActor
@@ -28,7 +29,7 @@ final class MultiviewUITests: XCTestCase {
         let endpoint = try XCTUnwrap(state.destinations.first?.endpoint)
         let channel = SecureReceiverChannel(connection: NWConnection(to: endpoint, using: SecureReceiverChannel.parameters(key: key)))
         channel.onState = { state.connected = $0 == "Connected" }
-        channel.onPacket = { if let status = $0.status { state.status = status } }
+        channel.onPacket = { if let status = $0.status { state.status = status; state.statusRevision += 1 } }
         channel.start()
         defer { channel.cancel(); app.terminate() }
         try await waitUntil { state.connected }
@@ -50,12 +51,72 @@ final class MultiviewUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Pause all"].exists)
         XCTAssertTrue(app.buttons["Exit Multiview"].exists)
         try await verifyVideoSurfaces(app, stage: "Restored grid")
+        let first = try XCTUnwrap(tiles.first)
+        let firstMenu = app.descendants(matching: .any).matching(identifier: "multiviewMenu-\(first.id.uuidString)").firstMatch
+        XCTAssertTrue(firstMenu.waitForExistence(timeout: 5))
+        try select(firstMenu, moving: .up)
+        XCTAssertTrue(app.cells.firstMatch.waitForExistence(timeout: 5))
+        XCUIRemote.shared.press(.select)
+        try await waitUntil { state.status?.tiles?.first(where: { $0.hasAudio })?.id == first.id }
+        try select(firstMenu, moving: .up)
+        XCTAssertTrue(app.cells.firstMatch.waitForExistence(timeout: 5))
+        XCUIRemote.shared.press(.down)
+        XCUIRemote.shared.press(.select)
+        try await waitUntil { state.status?.expandedTileID == first.id }
+        let grid = app.buttons["Return to grid"]
+        XCTAssertTrue(grid.waitForExistence(timeout: 5))
+        try select(grid, moving: .down)
+        try await waitUntil { state.status?.expandedTileID == nil }
+        try await verifyVideoSurfaces(app, stage: "Menu-restored grid")
+        for _ in 0..<8 {
+            let revision = state.statusRevision
+            try await Task.sleep(for: .seconds(2))
+            XCTAssertTrue(state.connected)
+            XCTAssertGreaterThan(state.statusRevision, revision)
+            XCTAssertEqual(state.status?.tiles?.count, 4)
+            XCTAssertTrue(state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true)
+        }
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Four live Multiview tiles"
         attachment.lifetime = .keepAlways
         add(attachment)
         channel.send(ReceiverPacket(command: .exitMultiview))
         try await waitUntil { state.status?.tiles == nil }
+    }
+    private func select(_ element: XCUIElement, moving fallback: XCUIRemote.Button) throws {
+        guard element.exists else {
+            XCTFail("Native TV control was not present")
+            throw NSError(domain: "TVUIFocusTimeout", code: 2)
+        }
+        for _ in 0..<12 {
+            if element.hasFocus {
+                XCUIRemote.shared.press(.select)
+                return
+            }
+            let focused = appFocusedButton(XCUIApplication())
+            let direction: XCUIRemote.Button
+            if let focused {
+                let targetFrame = element.frame
+                let focusedFrame = focused.frame
+                if targetFrame.contains(CGPoint(x: focusedFrame.midX, y: focusedFrame.midY)) {
+                    XCUIRemote.shared.press(.select)
+                    return
+                }
+                let dx = targetFrame.midX - focusedFrame.midX
+                let dy = targetFrame.midY - focusedFrame.midY
+                if abs(dy) > max(10, focused.frame.height / 2) {
+                    direction = dy < 0 ? .up : .down
+                } else if abs(dx) > 10 {
+                    direction = dx < 0 ? .left : .right
+                } else { direction = fallback }
+            } else { direction = fallback }
+            XCUIRemote.shared.press(direction)
+        }
+        XCTFail("Native TV control did not receive focus")
+        throw NSError(domain: "TVUIFocusTimeout", code: 1)
+    }
+    private func appFocusedButton(_ app: XCUIApplication) -> XCUIElement? {
+        app.descendants(matching: .any).allElementsBoundByIndex.first(where: \.hasFocus)
     }
     private func verifyVideoSurfaces(_ app: XCUIApplication, stage: String) async throws {
         let surfaces = app.descendants(matching: .any).matching(identifier: "multiviewVideoSurface")
@@ -68,7 +129,7 @@ final class MultiviewUITests: XCTestCase {
         XCTAssertEqual(surfaces.count, 4)
         for surface in surfaces.allElementsBoundByIndex {
             XCTAssertGreaterThan(surface.frame.width, 200)
-            XCTAssertGreaterThan(surface.frame.height, 100)
+            XCTAssertGreaterThan(surface.frame.height, 250)
             XCTAssertEqual(surface.value as? String, "Video ready")
         }
     }

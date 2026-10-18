@@ -65,6 +65,25 @@ final class NativeReceiverHardwareTests: XCTestCase {
                     && model.status?.phase == "Playing"
             }
 
+            model.send(.pause)
+            try await waitUntil("pause before reconnect") { model.status?.phase == "Paused" }
+            let reconnectID = try XCTUnwrap(model.status?.currentID)
+            let reconnectPosition = try XCTUnwrap(model.status?.position)
+            model.cancelPairing()
+            XCTAssertNil(model.status)
+            model.selected = matches[0]
+            model.code = code
+            model.pair()
+            try await waitUntil("status-first reconnection") {
+                model.connected && model.status?.currentID == reconnectID && model.status?.phase == "Paused"
+            }
+            XCTAssertEqual(model.status?.queueCount, 2)
+            XCTAssertEqual(model.status?.position ?? 0, reconnectPosition, accuracy: 0.25)
+            model.send(.play)
+            try await waitUntil("playback after reconnection") {
+                model.status?.phase == "Playing" && (model.status?.position ?? 0) > reconnectPosition + 0.5
+            }
+
             XCTAssertEqual(model.status?.multiviewLimit, 4, "Physical receiver must advertise four-view capability.")
             for index in 0..<4 {
                 var live = try XCTUnwrap(URLComponents(url: base.appendingPathComponent("media/live.m3u8"), resolvingAgainstBaseURL: false))

@@ -12,8 +12,9 @@ struct MultiviewGrid: View {
             } else {
                 GeometryReader { geometry in
                     let rows = playback.tiles.count > 2 ? 2 : 1
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: playback.tiles.count > 1 ? 2 : 1)) {
-                        ForEach(playback.tiles) { tile($0).frame(height: (geometry.size.height - 16) / Double(rows)) }
+                    let rowHeight = max(0, (geometry.size.height - Double(rows - 1) * 16) / Double(rows))
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: playback.tiles.count > 1 ? 2 : 1), spacing: 16) {
+                        ForEach(playback.tiles) { tile($0).frame(height: rowHeight) }
                     }
                 }
             }
@@ -28,20 +29,27 @@ struct MultiviewGrid: View {
         VStack {
             MultiviewVideoSurface(player: tile.player)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Text(tile.title).font(.headline).lineLimit(1)
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
-                let status = ReceiverPlaybackStatus.observe(tile.player)
-                Text(status.message ?? status.phase).font(.caption)
-            }
-            HStack {
+            Menu {
                 Button(playback.audioFocusID == tile.id ? "Audio selected" : "Listen") { playback.focusAudio(tile.id) }
                     .accessibilityLabel("Listen to \(tile.title)")
-                Menu("Stream options") {
-                    Button("Fullscreen") { playback.expand(tile.id) }
-                    Button("Retry") { playback.retry(tile.id) }
-                    Button("Remove", role: .destructive) { playback.remove(tile.id) }
+                Button("Fullscreen") { playback.expand(tile.id) }
+                Button("Retry") { playback.retry(tile.id) }
+                Button("Remove", role: .destructive) { playback.remove(tile.id) }
+            } label: {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    let status = ReceiverPlaybackStatus.observe(tile.player)
+                    Label {
+                        VStack {
+                            Text(tile.title).font(.headline).lineLimit(1)
+                            Text(status.message ?? status.phase).font(.caption).lineLimit(1)
+                        }
+                    } icon: {
+                        Image(systemName: playback.audioFocusID == tile.id ? "speaker.wave.2.fill" : "speaker.slash")
+                    }
+                    .accessibilityLabel("\(tile.title), \(status.message ?? status.phase), \(playback.audioFocusID == tile.id ? "Audio selected" : "Audio muted")")
                 }
             }
+            .accessibilityIdentifier("multiviewMenu-\(tile.id.uuidString)")
         }
     }
 }
