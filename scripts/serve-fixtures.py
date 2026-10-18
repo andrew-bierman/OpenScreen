@@ -6,6 +6,18 @@ from urllib.parse import urlsplit
 import argparse, re, time
 ROOT = Path(__file__).resolve().parents[1] / 'Fixtures'
 START = time.monotonic()
+def live_playlist(sequence):
+    """Loop owned VOD bytes, preserving HLS identity as the live window slides."""
+    # RFC 8216 §6.2.2: retain >=3 target durations and count removed discontinuities.
+    lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:2',
+             f'#EXT-X-MEDIA-SEQUENCE:{sequence}',
+             f'#EXT-X-DISCONTINUITY-SEQUENCE:{max(0, (sequence - 1) // 4)}']
+    for number in range(sequence, sequence + 6):
+        # The copied four-segment VOD has continuous timestamps until its next loop.
+        if number > 0 and number % 4 == 0:
+            lines.append('#EXT-X-DISCONTINUITY')
+        lines += ['#EXTINF:2.0,', f'live-segment/{number}.ts']
+    return ('\n'.join(lines) + '\n').encode()
 PAGE = b'''<!doctype html><meta name="viewport" content="width=device-width"><title>OpenScreen test cinema</title>
 <style>body{font:18px system-ui;margin:24px;background:#f4f6f8;color:#172434}video{width:100%;max-width:640px}button,a{display:inline-block;margin:8px;padding:12px}</style>
 <h1>Test cinema</h1><p>Original synthetic video. No third-party tracking or media.</p>
@@ -39,10 +51,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/embedded': data=b'<title>Embedded player</title><iframe src="http://localhost:8765/hls" title="Cross-origin video" style="width:100%;height:600px"></iframe>'
         elif path == '/media/live.m3u8':
             seq=int((time.monotonic()-START)//2)
-            lines=['#EXTM3U','#EXT-X-VERSION:3','#EXT-X-TARGETDURATION:3',f'#EXT-X-MEDIA-SEQUENCE:{seq}']
-            for n in range(seq,seq+3): lines += ['#EXT-X-DISCONTINUITY','#EXTINF:2.0,',f'segment{n%4:02}.ts']
-            self.send_bytes(200,('\n'.join(lines)+'\n').encode(),'application/vnd.apple.mpegurl',body);return
+            self.send_bytes(200,live_playlist(seq),'application/vnd.apple.mpegurl',body);return
         elif path.startswith('/media/'):
+            live_segment = re.fullmatch(r'/media/live-segment/([0-9]{1,16})\.ts', path)
+            if live_segment:
+                path = f'/media/segment{int(live_segment[1]) % 4:02}.ts'
             file=(ROOT / path.lstrip('/')).resolve()
             if not file.is_relative_to(ROOT.resolve()) or not file.is_file(): self.send_bytes(404,b'Missing media','text/plain',body);return
             mime='application/vnd.apple.mpegurl' if file.suffix=='.m3u8' else 'video/mp2t' if file.suffix=='.ts' else 'video/mp4'

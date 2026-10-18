@@ -1,0 +1,80 @@
+"""The looping owned live fixture must preserve HLS identity across reloads."""
+import importlib.util
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('fixture_server', Path(__file__).resolve().parents[2] / 'scripts/serve-fixtures.py')
+server = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(server)
+
+
+def playlist_at(sequence):
+    # Capture the real handler response; this also characterizes the old inline implementation.
+    handler = object.__new__(server.Handler)
+    handler.path = '/media/live.m3u8'
+    handler.headers = {}
+    result = []
+    handler.send_bytes = lambda status, data, mime, body: result.append(data.decode())
+    with patch.object(server.time, 'monotonic', return_value=server.START + sequence * 2):
+        handler.respond(True)
+    return result[0]
+
+
+def parse(text):
+    sequence = 0
+    discontinuity = 0
+    duration = 0
+    target = 0
+    segments = {}
+    for line in text.splitlines():
+        if line.startswith('#EXT-X-MEDIA-SEQUENCE:'):
+            sequence = int(line.split(':')[1])
+        elif line.startswith('#EXT-X-DISCONTINUITY-SEQUENCE:'):
+            discontinuity = int(line.split(':')[1])
+        elif line == '#EXT-X-DISCONTINUITY':
+            discontinuity += 1
+        elif line.startswith('#EXT-X-TARGETDURATION:'):
+            target = int(line.split(':')[1])
+        elif line.startswith('#EXTINF:'):
+            duration += float(line.split(':')[1].rstrip(','))
+        elif line and not line.startswith('#'):
+            segments[sequence] = (line, discontinuity)
+            sequence += 1
+    return target, duration, segments
+
+
+class LivePlaylistTests(unittest.TestCase):
+    def test_sliding_window_retains_at_least_three_target_durations(self):
+        for sequence in range(100):
+            target, duration, _ = parse(playlist_at(sequence))
+            self.assertGreaterEqual(duration, target * 3)
+
+    def test_overlapping_segments_keep_discontinuity_identity(self):
+        previous = {}
+        for sequence in range(100):
+            _, _, current = parse(playlist_at(sequence))
+            for number in previous.keys() & current.keys():
+                self.assertEqual(previous[number], current[number], f'segment {number}')
+            previous = current
+
+    def test_absolute_segment_urls_and_discontinuities_follow_actual_loop(self):
+        for sequence in range(100):
+            _, _, segments = parse(playlist_at(sequence))
+            for number, (uri, discontinuity) in segments.items():
+                self.assertEqual(uri, f'live-segment/{number}.ts')
+                self.assertEqual(discontinuity, number // 4)
+
+    def test_absolute_segments_serve_the_owned_bytes(self):
+        for number in (0, 3, 4, 5, 101):
+            handler = object.__new__(server.Handler)
+            handler.path = f'/media/live-segment/{number}.ts'
+            handler.headers = {}
+            result = []
+            handler.send_bytes = lambda status, data, mime, body: result.append((status, data, mime))
+            handler.respond(True)
+            self.assertEqual(result, [(200, (server.ROOT / 'media' / f'segment{number % 4:02}.ts').read_bytes(), 'video/mp2t')])
+
+
+if __name__ == '__main__':
+    unittest.main()
