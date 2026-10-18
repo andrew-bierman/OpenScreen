@@ -1,0 +1,77 @@
+import CryptoKit
+import Foundation
+import Security
+import SwiftASN1
+import X509
+
+@MainActor
+struct DeviceIdentity {
+    let identity: SecIdentity
+    let fingerprint: String
+
+    static func load(namespace: String) throws -> Self {
+        let service = try DeviceKeychain.service(namespace: namespace)
+        let tag = Data("\(service).identity-key-v2".utf8)
+        let keyQuery: [String: Any] = [kSecClass as String: kSecClassKey,
+                                      kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+                                      kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
+                                      kSecAttrApplicationTag as String: tag,
+                                      kSecAttrSynchronizable as String: false]
+        let certificateQuery: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                              kSecAttrService as String: service,
+                                              kSecAttrAccount as String: "identity-certificate-v2",
+                                              kSecAttrSynchronizable as String: false]
+        let savedCertificate = try DeviceKeychain.read(certificateQuery)
+        var lookup = keyQuery
+        lookup[kSecReturnRef as String] = true
+        lookup[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let lookupStatus = SecItemCopyMatching(lookup as CFDictionary, &result)
+        let key: SecKey
+        if lookupStatus == errSecSuccess {
+            guard let result, CFGetTypeID(result) == SecKeyGetTypeID() else { throw DeviceTrustError.invalidIdentity }
+            key = result as! SecKey
+        } else if lookupStatus == errSecItemNotFound {
+            // A certificate without its private key must never silently become a new identity.
+            guard savedCertificate == nil else { throw DeviceTrustError.invalidIdentity }
+            let attributes: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+                                             kSecAttrKeySizeInBits as String: 256,
+                                             kSecPrivateKeyAttrs as String: [
+                                                kSecAttrIsPermanent as String: true,
+                                                kSecAttrApplicationTag as String: tag,
+                                                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+                                                kSecAttrSynchronizable as String: false]]
+            var error: Unmanaged<CFError>?
+            guard let created = SecKeyCreateRandomKey(attributes as CFDictionary, &error) else {
+                throw DeviceTrustError.invalidIdentity
+            }
+            key = created
+        } else { throw DeviceTrustError.keychain(lookupStatus) }
+
+        let certificateData: Data
+        if let savedCertificate { certificateData = savedCertificate }
+        else {
+            let signingKey = try Certificate.PrivateKey(key)
+            let name = try DistinguishedName { CommonName("OpenScreen device") }
+            let now = Date()
+            let certificate = try Certificate(
+                version: .v3, serialNumber: .init(), publicKey: signingKey.publicKey,
+                notValidBefore: now.addingTimeInterval(-300),
+                notValidAfter: now.addingTimeInterval(10 * 365 * 24 * 60 * 60),
+                issuer: name, subject: name, signatureAlgorithm: .ecdsaWithSHA256,
+                extensions: try Certificate.Extensions {
+                    Critical(BasicConstraints.notCertificateAuthority)
+                    Critical(KeyUsage(digitalSignature: true))
+                    try ExtendedKeyUsage([.serverAuth, .clientAuth])
+                }, issuerPrivateKey: signingKey)
+            var serializer = DER.Serializer()
+            try serializer.serialize(certificate)
+            certificateData = Data(serializer.serializedBytes)
+            try DeviceKeychain.write(certificateData, query: certificateQuery)
+        }
+        guard let certificate = SecCertificateCreateWithData(nil, certificateData as CFData),
+              let identity = SecIdentityCreate(nil, certificate, key) else { throw DeviceTrustError.invalidIdentity }
+        let fingerprint = SHA256.hash(data: certificateData).map { String(format: "%02x", $0) }.joined()
+        return Self(identity: identity, fingerprint: fingerprint)
+    }
+}

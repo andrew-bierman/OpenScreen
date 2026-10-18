@@ -1,0 +1,258 @@
+import Foundation
+import Network
+import Observation
+import CastCore
+
+struct PendingApproval: Identifiable, Equatable {
+    let id: UUID
+    let name: String
+    let fingerprint: String
+}
+
+@MainActor @Observable
+final class ReceiverApprovalServer {
+    private(set) var pending: PendingApproval?
+    private(set) var isListening = false
+    private(set) var isAdvertised = false
+    private(set) var message = "Ready to connect"
+    private(set) var port: UInt16?
+    var onCommand: ((ReceiverCommand) -> ReceiverStatus?)?
+    var statusProvider: (() -> ReceiverStatus?)?
+
+    private let identity: DeviceIdentity
+    private let trustStore: DeviceTrustStore
+    private let displayName: String
+    private var listener: NWListener?
+    private var clients: [UUID: Client] = [:]
+    private var pendingClientID: UUID?
+    private var generation = UUID()
+    private var admissionWindow = Date()
+    private var admissions = 0
+    private var publicationDeadline: Task<Void, Never>?
+
+    private final class Client {
+        let channel: SecureReceiverChannel
+        var hello: PairingHello?
+        var authorized = false
+        let expiresAt = Date().addingTimeInterval(30)
+        var timeout: Task<Void, Never>?
+        init(channel: SecureReceiverChannel) { self.channel = channel }
+    }
+
+    init(identity: DeviceIdentity, trustStore: DeviceTrustStore, displayName: String) {
+        self.identity = identity
+        self.trustStore = trustStore
+        let clean = displayName.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
+        var bounded = ""
+        for scalar in clean {
+            guard bounded.utf8.count + scalar.utf8.count <= 64 else { break }
+            bounded.unicodeScalars.append(scalar)
+        }
+        self.displayName = bounded.isEmpty ? "OpenScreen TV" : bounded
+    }
+
+    func start(port: NWEndpoint.Port = .any) {
+        guard listener == nil else { return }
+        let current = UUID()
+        generation = current
+        do {
+            let newListener = try NWListener(using: SecureReceiverChannel.approvalParameters(identity: identity), on: port)
+            newListener.service = NWListener.Service(name: displayName, type: ReceiverWire.approvalService,
+                txtRecord: NWTXTRecord(["id": identity.fingerprint, "version": "2"]))
+            newListener.serviceRegistrationUpdateHandler = { [weak self] change in
+                Task { @MainActor in
+                    guard let self, self.generation == current else { return }
+                    switch change {
+                    case .add:
+                        self.isAdvertised = true
+                        self.publicationDeadline?.cancel()
+                        if self.clients.isEmpty { self.message = "Ready to connect" }
+                    case .remove:
+                        self.isAdvertised = false
+                        self.message = "Local discovery is unavailable. Check your network and try again."
+                    @unknown default: break
+                    }
+                }
+            }
+            newListener.newConnectionHandler = { [weak self] connection in
+                Task { @MainActor in
+                    guard let self, self.generation == current, self.listener != nil else {
+                        connection.cancel(); return
+                    }
+                    self.admit(connection)
+                }
+            }
+            newListener.stateUpdateHandler = { [weak self, weak newListener] state in
+                Task { @MainActor in
+                    guard let self, self.generation == current else { return }
+                    switch state {
+                    case .ready:
+                        self.isListening = true
+                        self.port = newListener?.port?.rawValue
+                        if !self.isAdvertised {
+                            self.message = "Starting local discovery…"
+                            self.publicationDeadline = Task { [weak self] in
+                                try? await Task.sleep(for: .seconds(8))
+                                guard !Task.isCancelled, let self, self.generation == current, !self.isAdvertised else { return }
+                                self.message = "Local discovery is unavailable. Check your network and try again."
+                            }
+                        }
+                    case .failed:
+                        self.stop()
+                        self.message = "Could not start local discovery. Try again."
+                    default: break
+                    }
+                }
+            }
+            listener = newListener
+            newListener.start(queue: .main)
+        } catch { message = "Could not start local discovery. Try again." }
+    }
+
+    func stop() {
+        generation = UUID()
+        listener?.cancel()
+        listener = nil
+        isListening = false
+        isAdvertised = false
+        publicationDeadline?.cancel()
+        port = nil
+        pending = nil
+        pendingClientID = nil
+        let existing = clients.values
+        clients.removeAll()
+        for client in existing { client.timeout?.cancel(); client.channel.cancel() }
+    }
+
+    // The UI token is server-owned and bound to one connection, never the peer wire request ID.
+    func approvePending(requestID: UUID) {
+        guard pending?.id == requestID else { return }
+        guard let id = pendingClientID, let client = clients[id], Date() < client.expiresAt, let hello = client.hello,
+              let request = pending, request.id == id,
+              request.fingerprint == client.channel.peerFingerprint else { return }
+        do {
+            try trustStore.remember(fingerprint: request.fingerprint, name: request.name)
+            authorize(id, client: client, hello: hello)
+        } catch {
+            message = "Could not remember this phone. Remove a saved phone or try again."
+            reject(id, decision: .declined)
+        }
+    }
+
+    func declinePending(requestID: UUID) {
+        guard pending?.id == requestID else { return }
+        guard let id = pendingClientID else { return }
+        reject(id, decision: .declined)
+    }
+
+    func forget(fingerprint: String) {
+        do { try trustStore.forget(fingerprint: fingerprint) }
+        catch { message = "Could not remove this phone. Try again."; return }
+        closeClients { $0.channel.peerFingerprint == fingerprint }
+    }
+
+    func forgetAll() {
+        do { try trustStore.forgetAll() }
+        catch { message = "Could not remove saved phones. Try again."; return }
+        closeClients { _ in true }
+    }
+
+    func broadcastStatus() {
+        guard let status = statusProvider?() else { return }
+        for client in clients.values where client.authorized {
+            client.channel.send(ReceiverPacket(status: status))
+        }
+    }
+
+    private func admit(_ connection: NWConnection) {
+        if Date().timeIntervalSince(admissionWindow) >= 30 {
+            admissionWindow = Date(); admissions = 0
+        }
+        guard clients.count < 4, admissions < 12 else { connection.cancel(); return }
+        admissions += 1
+        let id = UUID()
+        let channel = SecureReceiverChannel(connection: connection)
+        let client = Client(channel: channel)
+        clients[id] = client
+        channel.onPacket = { [weak self] packet in self?.receive(packet, from: id) }
+        channel.onState = { [weak self] state in
+            if state.hasPrefix("Disconnected") { self?.remove(id) }
+        }
+        client.timeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            guard !Task.isCancelled else { return }
+            self?.reject(id, decision: .declined)
+        }
+        channel.start()
+    }
+
+    private func receive(_ packet: ReceiverPacket, from id: UUID) {
+        guard let client = clients[id], (client.authorized || Date() < client.expiresAt),
+              let fingerprint = client.channel.peerFingerprint else {
+            remove(id); return
+        }
+        let fieldCount = [packet.hello != nil, packet.approval != nil,
+                          packet.command != nil, packet.status != nil].filter { $0 }.count
+        guard fieldCount == 1 else { remove(id); return }
+        if let hello = packet.hello {
+            guard hello.isValid, client.hello == nil else { remove(id); return }
+            client.hello = hello
+            if trustStore.contains(fingerprint: fingerprint), !hello.requiresApproval {
+                authorize(id, client: client, hello: hello)
+            } else {
+                guard pending == nil else { reject(id, decision: .busy); return }
+                pending = PendingApproval(id: id, name: hello.displayName, fingerprint: fingerprint)
+                pendingClientID = id
+                message = "A phone is asking to connect"
+                respond(client, hello: hello, decision: .waiting)
+            }
+            return
+        }
+        guard client.authorized, trustStore.contains(fingerprint: fingerprint),
+              let command = packet.command, command.isValid else { remove(id); return }
+        if let status = onCommand?(command) { client.channel.send(ReceiverPacket(status: status)) }
+    }
+
+    private func authorize(_ id: UUID, client: Client, hello: PairingHello) {
+        guard clients[id] === client, Date() < client.expiresAt else { remove(id); return }
+        client.authorized = true
+        client.timeout?.cancel()
+        if pendingClientID == id { pending = nil; pendingClientID = nil }
+        message = "Connected"
+        respond(client, hello: hello, decision: .accepted)
+        if let status = statusProvider?() { client.channel.send(ReceiverPacket(status: status)) }
+    }
+
+    private func respond(_ client: Client, hello: PairingHello, decision: PairingDecision) {
+        client.channel.send(ReceiverPacket(approval: PairingResponse(requestID: hello.requestID,
+            decision: decision, receiverFingerprint: identity.fingerprint, name: displayName)))
+    }
+
+    private func reject(_ id: UUID, decision: PairingDecision) {
+        guard let client = clients[id] else { return }
+        if let hello = client.hello { respond(client, hello: hello, decision: decision) }
+        // Send completion precedes orderly cancellation; bound the drain if a peer stops reading.
+        client.authorized = false
+        client.timeout?.cancel()
+        client.timeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.remove(id)
+        }
+        if pendingClientID == id { pending = nil; pendingClientID = nil }
+        client.channel.connection.send(content: nil, contentContext: .finalMessage, isComplete: true,
+            completion: .contentProcessed { [weak self] _ in Task { @MainActor in self?.remove(id) } })
+    }
+
+    private func closeClients(where matches: (Client) -> Bool) {
+        for id in clients.compactMap({ matches($0.value) ? $0.key : nil }) { remove(id) }
+    }
+
+    private func remove(_ id: UUID) {
+        guard let client = clients.removeValue(forKey: id) else { return }
+        client.timeout?.cancel()
+        if pendingClientID == id { pending = nil; pendingClientID = nil; message = "Ready to connect" }
+        client.channel.cancel()
+        if clients.isEmpty { message = isAdvertised ? "Ready to connect" : "Local discovery is unavailable. Check your network and try again." }
+    }
+}

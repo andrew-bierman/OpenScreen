@@ -11,6 +11,8 @@ Original app code, synthetic test media and vector assets use the MIT license in
 | DuckDuckGo Content Scope Scripts + privacy configuration | Selected elementHiding code and maintained data | Apache-2.0; pinned generator/manifest and complete notices in `Licenses/browser-protection/`. No fonts, logos or other app assets copied. |
 | immutable-json-patch / urlpattern-polyfill | Transitive code in generated elementHiding bundle | ISC / MIT respectively; full texts included with the DuckDuckGo notices. |
 | Official @gorhill/ubo-core 0.1.30 | Isolated development reference tests only | GPL-3.0-or-later. Installed through its pinned package lock; not linked, copied into or shipped with the app. No uAssets data imported. |
+| Apple Swift Certificates 1.21.0 / Swift ASN.1 1.7.3 | Native pairing certificate construction / DER serialization | Apache-2.0; preserve upstream LICENSE and NOTICE files and applicable bundled-source notices. Unmodified license/notice texts are in `Licenses/pairing/`; reviewed revisions and component distinctions are in Research/pairing-library-assessment.md. |
+| Apple Swift Crypto 4.5.2 | X509 transitive cryptographic support | Apache-2.0 top-level, with upstream NOTICE and bundled-source attribution. Exact supported release includes the Xcode 26 module-anchor fix; no package source is patched. |
 | XcodeGen | Project generation, developer-installed | MIT, not linked into app. |
 | imageio-ffmpeg / FFmpeg | Optional development fixture generator | Python wrapper BSD-2-Clause; its binary has FFmpeg build-specific LGPL/GPL terms. Neither executable is committed or bundled in the app. Synthetic output is original media. |
 

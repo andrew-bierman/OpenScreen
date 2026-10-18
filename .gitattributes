@@ -1,0 +1,2 @@
+# Preserve upstream license and notice texts byte for byte.
+Licenses/pairing/*.txt -whitespace

@@ -16,11 +16,14 @@ struct ReceiverStatus: Codable, Sendable, Equatable {
 
 /// Length-prefixed JSON is confined to an authenticated TLS channel. Never log packet contents.
 struct ReceiverPacket: Codable, Sendable {
+    var hello: PairingHello? = nil
+    var approval: PairingResponse? = nil
     var command: ReceiverCommand? = nil
     var status: ReceiverStatus? = nil
 }
 
 enum ReceiverWire {
+    static let approvalService = "_openscreen2._tcp"
     static let service = "_openscreen._tcp"
     static let maximum = 16_384
     static func encode(_ packet: ReceiverPacket) throws -> Data {
