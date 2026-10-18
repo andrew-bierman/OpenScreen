@@ -1,38 +1,71 @@
 import XCTest
 import Network
 import CastCore
+import CryptoKit
+import Security
+import SwiftASN1
+import X509
 
 @MainActor
 private final class TVPeerState {
-    var destinations: [NWBrowser.Result] = []
     var status: ReceiverStatus?
     var connected = false
     var statusRevision = 0
+    var approval: PairingResponse?
 }
 
 @MainActor
 final class MultiviewUITests: XCTestCase {
     func testActualGridKeepsFourLiveStreamsPlayingAcrossExpandAndRestore() async throws {
         let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-port", "48765"]
         app.launch()
-        let codeText = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[a-f0-9]{32}")).firstMatch
-        XCTAssertTrue(codeText.waitForExistence(timeout: 15))
-        let key = try XCTUnwrap(PairingSecret.decode(codeText.label))
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["Ready to connect"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.activityIndicators.count, 0)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[a-f0-9]{32}")).count, 0)
+        let idle = XCTAttachment(screenshot: app.screenshot())
+        idle.name = "Ready to connect - no code or empty player"
+        idle.lifetime = .keepAlways
+        add(idle)
+        let identity = try ephemeralSenderIdentity()
+        let requestID = UUID()
         let state = TVPeerState()
-        let browser = NWBrowser(for: .bonjour(type: ReceiverWire.service, domain: nil), using: .tcp)
-        browser.browseResultsChangedHandler = { results, _ in
-            Task { @MainActor in state.destinations = Array(results) }
+        // This UI fixture uses an explicit localhost port. Actual Bonjour discovery is covered
+        // separately by app-hosted model tests and the coordinated simulator sender scenario.
+        let parameters = SecureReceiverChannel.approvalParameters(identity: identity)
+        let channel = SecureReceiverChannel(connection: NWConnection(host: "127.0.0.1", port: 48765, using: parameters))
+        channel.onState = { value in
+            if value == "Connected" {
+                channel.send(ReceiverPacket(hello: PairingHello(requestID: requestID, displayName: "OpenScreen TV UI test", requiresApproval: true)))
+            } else { state.connected = false }
         }
-        browser.start(queue: .main)
-        defer { browser.cancel() }
-        try await waitUntil { !state.destinations.isEmpty }
-        let endpoint = try XCTUnwrap(state.destinations.first?.endpoint)
-        let channel = SecureReceiverChannel(connection: NWConnection(to: endpoint, using: SecureReceiverChannel.parameters(key: key)))
-        channel.onState = { state.connected = $0 == "Connected" }
-        channel.onPacket = { if let status = $0.status { state.status = status; state.statusRevision += 1 } }
+        channel.onPacket = { packet in
+            if let approval = packet.approval {
+                guard approval.isValid, approval.requestID == requestID,
+                      approval.receiverFingerprint == channel.peerFingerprint else {
+                    XCTFail("TV approval must match this request and the actual TLS certificate")
+                    channel.cancel()
+                    return
+                }
+                state.approval = approval
+                state.connected = approval.decision == .accepted
+            }
+            if let status = packet.status { state.status = status; state.statusRevision += 1 }
+        }
         channel.start()
-        defer { channel.cancel(); app.terminate() }
-        try await waitUntil { state.connected }
+        defer { channel.cancel() }
+        try await waitUntil(stage: "TLS hello and waiting approval") { state.approval?.decision == .waiting }
+        XCTAssertNil(state.status)
+        let allow = app.buttons["Allow"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        try await verifySafeApprovalFocus(app)
+        let approval = XCTAttachment(screenshot: app.screenshot())
+        approval.name = "Approve phone on TV"
+        approval.lifetime = .keepAlways
+        add(approval)
+        try select(allow, moving: .right)
+        try await waitUntil(stage: "TV approval and authenticated status") { state.connected && state.status != nil }
         let fixtureBase = ProcessInfo.processInfo.environment["OPENSCREEN_FIXTURE_BASE_URL"] ?? "http://127.0.0.1:8765"
         for index in 0..<4 {
             let url = try XCTUnwrap(URL(string: "\(fixtureBase)/media/live.m3u8?ui=\(index)"))
@@ -81,8 +114,88 @@ final class MultiviewUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         channel.send(ReceiverPacket(command: .exitMultiview))
-        try await waitUntil { state.status?.tiles == nil }
+        try await waitUntil { state.status?.tiles == nil && state.status?.phase == "Playing" }
+        let pairedPhones = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Paired phones")).firstMatch
+        XCTAssertTrue(pairedPhones.waitForExistence(timeout: 5))
+        try select(pairedPhones, moving: .down)
+        let rowLabel = "Forget OpenScreen TV UI test (\(identity.fingerprint.prefix(6).uppercased()))"
+        let forget = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", rowLabel)).firstMatch
+        XCTAssertTrue(forget.waitForExistence(timeout: 5))
+        try select(forget, moving: .down)
+        try await waitUntil(stage: "Revoked sender disconnect") { !state.connected }
+        XCTAssertFalse(app.otherElements["receiverReadyScreen"].exists, "Revoking this phone must retain TV-owned playback")
+        XCTAssertFalse(app.staticTexts["Ready to connect"].exists, "Revoking this phone must not reset the player")
     }
+    func testApproveExternalSimulatorSender() async throws {
+        guard ProcessInfo.processInfo.environment["OPENSCREEN_EXTERNAL_PHONE_TEST"] == "1" else {
+            throw XCTSkip("Requires an explicitly coordinated simulator sender test.")
+        }
+        let app = XCUIApplication()
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["Ready to connect"].waitForExistence(timeout: 15))
+        try await waitUntil(attempts: 900) { app.buttons["Allow"].exists }
+        try await verifySafeApprovalFocus(app)
+        let approval = XCTAttachment(screenshot: app.screenshot())
+        approval.name = "Approve external phone on TV"
+        approval.lifetime = .keepAlways
+        add(approval)
+        try select(app.buttons["Allow"].firstMatch, moving: .right)
+        try await waitUntil(attempts: 900) { app.buttons["Exit Multiview"].exists }
+        XCTAssertFalse(app.buttons["Allow"].exists, "A remembered reconnection must not require a second approval")
+        try await waitUntil(attempts: 900) { app.staticTexts["Ready to connect"].exists }
+        // Keep the receiver alive until the phone has received its final stop acknowledgement.
+        try await Task.sleep(for: .seconds(2))
+    }
+    private func verifySafeApprovalFocus(_ app: XCUIApplication) async throws {
+        try await waitUntil(stage: "Initial approval focus") { self.appFocusedButton(app) != nil }
+        let focused = try XCTUnwrap(appFocusedButton(app))
+        let declineButtons = app.buttons.matching(identifier: "Decline").allElementsBoundByIndex
+        let details = "Focused: \(focused.elementType.rawValue) \(focused.label) \(focused.frame)\nDecline frames: "
+            + declineButtons.map { "\($0.frame) hasFocus=\($0.hasFocus)" }.joined(separator: ", ")
+        let diagnostic = XCTAttachment(string: details)
+        diagnostic.name = "Initial approval focus"
+        diagnostic.lifetime = .keepAlways
+        add(diagnostic)
+        let center = CGPoint(x: focused.frame.midX, y: focused.frame.midY)
+        XCTAssertTrue(focused.label == "Decline" || declineButtons.contains { $0.frame.contains(center) },
+            "The first approval must initially focus Decline. " + details)
+    }
+
+    /// UI-runner processes do not receive production Keychain access. This sender's key exists
+    /// only for this TLS/UI scenario; app-hosted integration tests verify persistent identities.
+    private func ephemeralSenderIdentity() throws -> DeviceIdentity {
+        let attributes: [String: Any] = [
+            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+            kSecAttrKeySizeInBits as String: 256
+        ]
+        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, nil) else {
+            throw DeviceTrustError.invalidIdentity
+        }
+        let signingKey = try Certificate.PrivateKey(key)
+        let name = try DistinguishedName { CommonName("OpenScreen UI fixture") }
+        let now = Date()
+        let certificate = try Certificate(
+            version: .v3, serialNumber: .init(), publicKey: signingKey.publicKey,
+            notValidBefore: now.addingTimeInterval(-60),
+            notValidAfter: now.addingTimeInterval(3600),
+            issuer: name, subject: name, signatureAlgorithm: .ecdsaWithSHA256,
+            extensions: try Certificate.Extensions {
+                Critical(BasicConstraints.notCertificateAuthority)
+                Critical(KeyUsage(digitalSignature: true))
+                try ExtendedKeyUsage([.clientAuth])
+            }, issuerPrivateKey: signingKey)
+        var serializer = DER.Serializer()
+        try serializer.serialize(certificate)
+        let data = Data(serializer.serializedBytes)
+        guard let reference = SecCertificateCreateWithData(nil, data as CFData),
+              let identity = SecIdentityCreate(nil, reference, key) else {
+            throw DeviceTrustError.invalidIdentity
+        }
+        let fingerprint = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return DeviceIdentity(identity: identity, fingerprint: fingerprint)
+    }
+
     private func select(_ element: XCUIElement, moving fallback: XCUIRemote.Button) throws {
         guard element.exists else {
             XCTFail("Native TV control was not present")
@@ -120,7 +233,11 @@ final class MultiviewUITests: XCTestCase {
     }
     private func verifyVideoSurfaces(_ app: XCUIApplication, stage: String) async throws {
         let surfaces = app.descendants(matching: .any).matching(identifier: "multiviewVideoSurface")
-        try await Task.sleep(for: .seconds(2))
+        try await waitUntil(attempts: 50, stage: stage + " display readiness") {
+            surfaces.count == 4 && surfaces.allElementsBoundByIndex.allSatisfy {
+                $0.value as? String == "Video ready"
+            }
+        }
         let details = surfaces.allElementsBoundByIndex.map { "\($0.frame) ready=\($0.value as? String ?? "missing")" }.joined(separator: "\n")
         let diagnostic = XCTAttachment(string: details)
         diagnostic.name = stage + " layer bounds/readiness"
@@ -133,12 +250,12 @@ final class MultiviewUITests: XCTestCase {
             XCTAssertEqual(surface.value as? String, "Video ready")
         }
     }
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<200 {
+    private func waitUntil(attempts: Int = 200, stage: String = "TV playback or control", _ condition: () -> Bool) async throws {
+        for _ in 0..<attempts {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(100))
         }
-        XCTFail("Actual TV UI/receiver fixture did not reach expected state")
+        XCTFail("Actual TV UI/receiver fixture did not reach expected state: \(stage)")
         throw NSError(domain: "TVUIFixtureTimeout", code: 1)
     }
 }

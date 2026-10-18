@@ -5,6 +5,9 @@ struct NativeReceiverView: View {
     let candidate: MediaCandidate?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var tvToForget: TrustedDevice?
+    @State private var confirmForget = false
     @Bindable var model: NativeReceiverModel
     var body: some View {
         NavigationStack {
@@ -14,27 +17,57 @@ struct NativeReceiverView: View {
                         "The TV fetches this public source directly. Cookies and browser credentials stay on your phone. Sources requiring a browser session may fail."
                     )
                     Text(model.message).accessibilityIdentifier("receiverStatus")
-                    Button("Search again") { model.search() }
-                }
-                if !model.connected {
-                    Section("Nearby TVs") {
-                        ForEach(model.destinations, id: \.self) { destination in
-                            Button(NativeReceiverModel.name(destination)) {
-                                model.selected = destination
-                            }
+                    if !model.awaitingApproval && !model.connected {
+                        Button("Search again") { model.search() }
+                        Button("Open Settings") {
+                            if let url = URL(string: "app-settings:") { openURL(url) }
                         }
                     }
-                    if let selected = model.selected {
-                        Section("Pair with \(NativeReceiverModel.name(selected))") {
-                            Text("A TV name is only a discovery hint. Verify the code on your TV.")
-                            SecureField("32-character TV code", text: $model.code)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                                .accessibilityIdentifier("pairingCode")
-                            Button("Pair with TV") { model.pair() }
-                            Button("Cancel pairing", role: .cancel) { model.cancelPairing() }
-                            Text(
-                                "If pairing fails, generate a new code on the TV and retry. Reconnecting requires pairing again; the selected source stays here."
-                            )
+                }
+                if !model.connected {
+                    if model.awaitingApproval {
+                        Section("Approve on your TV") {
+                            Label("Waiting for TV approval", systemImage: "tv")
+                            Text("Use your TV remote to allow this phone. Selecting a TV never starts playback automatically.")
+                            Button("Cancel connection", role: .cancel) { model.cancelPairing() }
+                        }
+                    } else {
+                        Section("Nearby TVs") {
+                            if model.destinations.isEmpty {
+                                ContentUnavailableView("No TVs found", systemImage: "tv", description: Text("Open OpenScreen on Apple TV and connect both devices to the same Wi-Fi."))
+                            }
+                            ForEach(model.destinations, id: \.endpoint) { destination in
+                                Button {
+                                    model.connect(to: destination)
+                                } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(NativeReceiverModel.name(destination))
+                                        if model.destinations.filter({ NativeReceiverModel.name($0) == NativeReceiverModel.name(destination) }).count > 1 {
+                                            Text("Device \(NativeReceiverModel.identityHint(destination))")
+                                                .font(.subheadline).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                                .accessibilityHint("Connect and request approval on this TV")
+                            }
+                        }
+                        if !model.rememberedTVs.isEmpty {
+                            Section("Remembered TVs") {
+                                ForEach(model.rememberedTVs) { tv in
+                                    LabeledContent(tv.name) {
+                                        Button("Forget", role: .destructive) {
+                                            tvToForget = tv
+                                            confirmForget = true
+                                        }
+                                        .accessibilityLabel("Forget \(tv.name)")
+                                    }
+                                }
+                            }
+                        }
+                        Section {
+                            Text("Approve the first connection on your TV. Future connections are remembered securely on these devices.")
+                            Text("Only approve a request you just started. Nearby names do not verify a TV's identity.")
+                                .foregroundStyle(.secondary)
                         }
                     }
                 } else {
@@ -109,6 +142,7 @@ struct NativeReceiverView: View {
                         }
                         Button("Continue browsing") { dismiss() }
                         Button("Disconnect") { model.cancelPairing() }
+                        Button("Forget this TV", role: .destructive) { tvToForget = nil; confirmForget = true }
                     }
                 }
             }
@@ -122,7 +156,18 @@ struct NativeReceiverView: View {
             }
             .navigationTitle("Native Apple TV")
             .task { if !model.connected { model.search() } }
-            .onDisappear { model.stopDiscovery() }
+            .onDisappear { model.stopDiscovery(); model.cancelPendingApproval() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { model.cancelPendingApproval() }
+            }
+            .confirmationDialog("Forget this TV?", isPresented: $confirmForget, titleVisibility: .visible) {
+                Button("Forget TV", role: .destructive) {
+                    if let tvToForget { model.forgetTV(fingerprint: tvToForget.fingerprint) }
+                    else { model.forgetSelectedTV() }
+                }
+            } message: {
+                Text("Connecting again will require approval on the TV.")
+            }
         }
     }
 }

@@ -9,7 +9,7 @@ final class MultiviewTests: XCTestCase {
         try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/sample.mp4?\(query)"))
     }
     func testFourStreamsAdvanceWithOneAudioAndIndependentControls() async throws {
-        let host = ReceiverHost()
+        let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }
         host.execute(.load(try source("main"), title: "Main"))
         let original = try XCTUnwrap(host.player.currentItem)
@@ -45,7 +45,7 @@ final class MultiviewTests: XCTestCase {
         XCTAssertFalse(host.player.isMuted)
     }
     func testFailedTileDoesNotStopOtherStreamsAndRetryIsLocal() async throws {
-        let host = ReceiverHost()
+        let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }
         host.execute(.load(try source("healthy"), title: "Healthy"))
         let healthy = try XCTUnwrap(host.player.currentItem)
@@ -67,7 +67,7 @@ final class MultiviewTests: XCTestCase {
         XCTAssertEqual(host.status().currentTitle, "Replacement")
     }
     func testQueueAdvancesOnExitAfterPrimaryEndedDuringMultiview() async throws {
-        let host = ReceiverHost()
+        let host = ReceiverHost(legacyPairingForTests: true)
         host.observeEnd()
         defer { host.revoke() }
         host.execute(.load(try source("short"), title: "First"))
@@ -84,7 +84,7 @@ final class MultiviewTests: XCTestCase {
     }
 
     func testExpiryPreservesTilesAndRevokeReleasesEveryPlayer() throws {
-        let host = ReceiverHost()
+        let host = ReceiverHost(legacyPairingForTests: true)
         host.start()
         defer { host.revoke() }
         host.execute(.load(try source("one"), title: "One"))

@@ -7,11 +7,8 @@ import CastCore
 final class NativeReceiverHardwareTests: XCTestCase {
     func testPhysicalTVPlaybackQueueAndFourLiveViews() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard let code = environment["OPENSCREEN_TV_PAIRING_CODE"], !code.isEmpty else {
-            throw XCTSkip("Physical TV test requires an explicitly supplied pairing code.")
-        }
-        guard PairingSecret.decode(code) != nil else {
-            throw configurationFailure("Physical TV pairing code must contain 32 hexadecimal characters.")
+        guard environment["OPENSCREEN_RUN_HARDWARE_TESTS"] == "1" else {
+            throw XCTSkip("Physical TV test requires explicit opt-in and a coordinated TV approval.")
         }
         guard let rawBase = environment["OPENSCREEN_FIXTURE_BASE_URL"],
               let components = URLComponents(string: rawBase),
@@ -35,10 +32,11 @@ final class NativeReceiverHardwareTests: XCTestCase {
         guard matches.count == 1 else {
             throw configurationFailure("Physical TV service name must identify exactly one discovered receiver.")
         }
-        model.selected = matches[0]
-        model.code = code
-        model.pair()
-        try await waitUntil("authenticated receiver status") { model.connected && model.status != nil }
+        if let fingerprint = NativeReceiverModel.fingerprint(matches[0]) {
+            model.forgetTV(fingerprint: fingerprint)
+        }
+        model.connect(to: matches[0])
+        try await waitUntil("TV-approved authenticated receiver status", attempts: 500) { model.connected && model.status != nil }
         model.stopDiscovery()
         do {
             let first = base.appendingPathComponent("media/sample.mp4")
@@ -71,9 +69,7 @@ final class NativeReceiverHardwareTests: XCTestCase {
             let reconnectPosition = try XCTUnwrap(model.status?.position)
             model.cancelPairing()
             XCTAssertNil(model.status)
-            model.selected = matches[0]
-            model.code = code
-            model.pair()
+            model.connect(to: matches[0])
             try await waitUntil("status-first reconnection") {
                 model.connected && model.status?.currentID == reconnectID && model.status?.phase == "Paused"
             }

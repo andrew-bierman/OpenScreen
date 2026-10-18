@@ -6,6 +6,13 @@ import CastCore
 
 @MainActor @Observable
 final class ReceiverHost {
+    private let legacyPairingForTests: Bool
+    private(set) var approvalServer: ReceiverApprovalServer?
+    private var approvalTrustStore: DeviceTrustStore?
+    private(set) var hasMedia = false
+    var pairedDevices: [TrustedDevice] { approvalTrustStore?.records ?? [] }
+    var connectionMessage: String { approvalServer?.message ?? message }
+    init(legacyPairingForTests: Bool = false) { self.legacyPairingForTests = legacyPairingForTests }
     let player = AVPlayer()
     let multiview = MultiviewPlayback()
     private(set) var code = ""
@@ -54,14 +61,15 @@ final class ReceiverHost {
         }
     }
     private func loadCurrent() {
-        guard queue.indices.contains(currentIndex) else { player.replaceCurrentItem(with: nil); return }
+        guard queue.indices.contains(currentIndex) else { player.replaceCurrentItem(with: nil); hasMedia = false; return }
         endedItem = nil
         player.isMuted = false
-        player.replaceCurrentItem(with: AVPlayerItem(url: queue[currentIndex].url)); player.play()
+        player.replaceCurrentItem(with: AVPlayerItem(url: queue[currentIndex].url)); hasMedia = true; player.play()
     }
     func start() {
         revoke()
         observeEnd()
+        if !legacyPairingForTests { startApproval(); return }
         do {
             let secret = try PairingSecret()
             self.secret = secret; code = secret.code
@@ -113,17 +121,59 @@ final class ReceiverHost {
             }
         } catch { message = "Receiver could not start. Retry on your local network." }
     }
+    private func startApproval() {
+        do {
+            let identity = try DeviceIdentity.load(namespace: "org.openscreen.tv.identity.v2")
+            let trust = try DeviceTrustStore(namespace: "org.openscreen.tv.trust.v2")
+            approvalTrustStore = trust
+            let server = ReceiverApprovalServer(identity: identity, trustStore: trust, displayName: "OpenScreen TV")
+            server.onCommand = { [weak self] command in
+                guard let self else { return nil }
+                self.execute(command)
+                return self.status()
+            }
+            server.statusProvider = { [weak self] in self?.status() }
+            approvalServer = server
+            #if DEBUG
+            // UI automation uses an explicit port to isolate approval and playback from
+            // discovery while preserving the same TLS identity and local approval gate.
+            let arguments = ProcessInfo.processInfo.arguments
+            if let index = arguments.firstIndex(of: "--ui-test-port"),
+               arguments.indices.contains(index + 1),
+               let number = UInt16(arguments[index + 1]), number > 0,
+               let port = NWEndpoint.Port(rawValue: number) {
+                server.start(port: port)
+            } else { server.start() }
+            #else
+            server.start()
+            #endif
+            monitor = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled, let self else { return }
+                    self.approvalServer?.broadcastStatus()
+                }
+            }
+        } catch { message = "Could not prepare secure pairing. Try again." }
+    }
+    func retryDiscovery() {
+        if let approvalServer { approvalServer.stop(); approvalServer.start() }
+        else { start() }
+    }
+    func forgetPhone(_ fingerprint: String) { approvalServer?.forget(fingerprint: fingerprint) }
+    func forgetAllPhones() { approvalServer?.forgetAll() }
     func expirePairingCode() {
         isListening = false; listener?.cancel(); listener = nil; secret = nil; code = ""
         message = "Pairing code expired. Existing playback continues; generate a new code to pair again."
     }
     func revoke() {
+        approvalServer?.stop(); approvalServer = nil
         generation = UUID(); isListening = false; listener?.cancel(); listener = nil
         channels.forEach { $0.cancel() }; channels.removeAll()
         monitor?.cancel(); expiry?.cancel(); attempts = 0; secret = nil; code = ""
         multiview.exit(preservingQueuePlayer: false)
         player.isMuted = false
-        player.pause(); player.replaceCurrentItem(with: nil)
+        player.pause(); player.replaceCurrentItem(with: nil); hasMedia = false
         message = "Pairing revoked"
     }
     func execute(_ command: ReceiverCommand) {
@@ -172,6 +222,7 @@ final class ReceiverHost {
             player.seek(to: CMTime(seconds: position, preferredTimescale: 600))
         case .status: break
         }
+        hasMedia = player.currentItem != nil
     }
     func status() -> ReceiverStatus {
         var result = ReceiverPlaybackStatus.observe(player)

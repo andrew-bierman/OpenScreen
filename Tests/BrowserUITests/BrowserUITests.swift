@@ -49,4 +49,27 @@ import XCTest
         add(attachment)
     }
 
+    func testNativeTVPickerUsesNearbyDiscoveryWithoutCodeEntry() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"]
+        app.launch()
+        let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:'")).firstMatch
+        XCTAssertTrue(media.waitForExistence(timeout: 30))
+        let discovered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != 'Media: 0'"), object: media)
+        XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 30), .completed)
+        media.tap()
+        let play = app.buttons["Play"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 5)); play.tap()
+        let tv = app.buttons["OpenScreen TV receiver"]
+        XCTAssertTrue(tv.waitForExistence(timeout: 5)); tv.tap()
+        XCTAssertTrue(app.navigationBars["Native Apple TV"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Nearby TVs"].exists)
+        XCTAssertEqual(app.secureTextFields.count, 0)
+        XCTAssertFalse(app.buttons["Pair"].exists)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Nearby TV picker - no code entry"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
 }

@@ -31,6 +31,7 @@
 	</dict>
 	<key>NSBonjourServices</key>
 	<array>
+		<string>_openscreen2._tcp</string>
 		<string>_openscreen._tcp</string>
 		<string>_googlecast._tcp</string>
 		<string>_CC1AD845._googlecast._tcp</string>

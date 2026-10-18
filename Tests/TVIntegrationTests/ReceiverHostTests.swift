@@ -20,7 +20,7 @@ final class ReceiverHostTests: XCTestCase {
     }
 
     private func assertFailureAndRecovery(path: String) async throws {
-        let host = ReceiverHost()
+        let host = ReceiverHost(legacyPairingForTests: true)
         host.observeEnd()
         defer { host.revoke() }
         let failedURL = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/\(path)"))
@@ -70,7 +70,7 @@ final class ReceiverHostTests: XCTestCase {
         try XCTUnwrap(URL(string: "http://127.0.0.1:9/\(name).mp4"))
     }
     func testRevocationClosesAuthenticatedConnection() async throws {
-        let host = ReceiverHost()
+        let host = ReceiverHost(legacyPairingForTests: true)
         host.start()
         defer { host.revoke() }
         for _ in 0..<150 where host.listeningPort == nil { try await Task.sleep(for: .milliseconds(20)) }
@@ -91,7 +91,7 @@ final class ReceiverHostTests: XCTestCase {
         await fulfillment(of: [disconnected], timeout: 5)
     }
     func testAuthenticatedChannelSurvivesExpiryButNewAdmissionsAndOldKeyAreRejected() async throws {
-        let host = ReceiverHost()
+        let host = ReceiverHost(legacyPairingForTests: true)
         host.start()
         defer { host.revoke() }
         for _ in 0..<150 where host.listeningPort == nil { try await Task.sleep(for: .milliseconds(20)) }
@@ -159,7 +159,7 @@ final class ReceiverHostTests: XCTestCase {
         await fulfillment(of: [rejected], timeout: 15)
     }
     func testExpiryPreservesCurrentItemAndQueue() throws {
-        let host = ReceiverHost()
+        let host = ReceiverHost(legacyPairingForTests: true)
         host.start()
         defer { host.revoke() }
         host.execute(.load(try source("first"), title: "First"))
@@ -175,7 +175,7 @@ final class ReceiverHostTests: XCTestCase {
         XCTAssertEqual(host.status().currentTitle, "Second")
     }
     func testRevocationStopsPlaybackButRetainsQueueForExplicitRetry() throws {
-        let host = ReceiverHost()
+        let host = ReceiverHost(legacyPairingForTests: true)
         host.start()
         host.execute(.load(try source("first"), title: "First"))
         let before = host.status()
@@ -186,7 +186,7 @@ final class ReceiverHostTests: XCTestCase {
         XCTAssertEqual(host.status().currentID, before.currentID)
     }
     func testEndNotificationAdvancesOnceAndStaleEndCannotSkip() async throws {
-        let host = ReceiverHost()
+        let host = ReceiverHost(legacyPairingForTests: true)
         host.observeEnd()
         defer { host.revoke() }
         host.execute(.load(try source("first"), title: "First"))
@@ -202,7 +202,7 @@ final class ReceiverHostTests: XCTestCase {
         XCTAssertEqual(host.status().queueCount, 3)
     }
     func testRetryPreservesIdentityAndRemovalChangesCurrentItem() throws {
-        let host = ReceiverHost()
+        let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }
         host.execute(.load(try source("first"), title: "First"))
         host.execute(.enqueue(try source("second"), title: "Second"))
