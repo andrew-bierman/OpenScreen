@@ -1,6 +1,6 @@
 # Compatibility and parity matrix
 
-Updated 2026-10-17. **Documentation-verified** means an official source describes the benchmark capability. It does not mean its behavior was reproduced. **Implemented** describes code in this repository. **Simulator-tested** and **hardware-tested** require their own evidence in [VERIFICATION.md](VERIFICATION.md). The benchmark app itself has not been exercised during this run.
+Updated 2026-10-18. **Documentation-verified** means an official source describes the benchmark capability. It does not mean its behavior was reproduced. **Implemented** describes code in this repository. **Simulator-tested** and **hardware-tested** require their own evidence in [VERIFICATION.md](VERIFICATION.md). The benchmark app itself has not been exercised during this run.
 
 ## Product features
 
@@ -14,17 +14,17 @@ Updated 2026-10-17. **Documentation-verified** means an official source describe
 | Pop-ups and site recovery | Verified homepage/FAQ | New-window policy and site-specific controls | No universal hostile same-tab navigation classifier; broader compatibility corpus open |
 | Dynamic/embedded discovery | Verified product claim; flawless reliability unverified | All-frame DOM/media/resource/API hints, navigation scope and exact deduplication | Workers, MSE/blob, inaccessible internals and DRM are limitations |
 | Quality/source details | Verified FAQ | Source method, URL origin, observed dimensions, adaptive HLS label; shared manifest parser | Full adaptive variant selection UI remains open |
-| Multiview | User request; benchmark behavior unverified | Native Apple TV grid, up to four streams, one audio focus | Simulator evidence only; physical capacity and other families open |
+| Multiview | User request; benchmark behavior unverified | Native Apple TV grid, up to four streams, one audio focus | Earlier physical SD smoke passed; changed approval-flow qualification, HD/4K capacity and other families remain open |
 | Progressive/HLS playback | Verified homepage | AVPlayer direct URL path | Device/session/codec differences remain; source observation is not playback proof |
 | DASH and other formats | Detailed benchmark format coverage unverified | DASH labeled; Apple AVPlayer path rejects it | Receiver-specific format support open |
 | Play/pause/seek | Benchmark detailed controls behavior unverified | System local player and native receiver controls | Live seek windows and each hardware route need qualification |
 | Queues | Verified homepage/FAQ | Ephemeral phone queue and separate TV-authoritative queue | Full multi-controller/revision reconciliation remains open |
 | Live streams | Verified homepage | HLS path and finite-duration guard in native receiver | Live DVR/window controls and endurance remain open |
 | Subtitles | Verified homepage | Not implemented | Lower-priority full-parity milestone retained |
-| Direct TV playback | Verified homepage/FAQ | Native tvOS receiver fetches selected source itself | Physical device proof remains open |
+| Direct TV playback | Verified homepage/FAQ | Native tvOS receiver fetches selected source itself | Earlier native physical SD playback passed; new approval protocol and broader source/device qualification remain open |
 | Phone/cloud relay | Verified FAQ | Neither implemented | Needs source-specific feasibility, privacy and cost decision |
 | Cookies/headers/expiry | FAQ relay context confirms source-dependent work | No browser credential export; errors retain source/retry | Full authenticated/expiring-source compatibility open |
-| Discovery/pairing | Verified supported-device docs | AirPlay system picker; native Bonjour + TLS-PSK pairing | SDK discovery is not interchangeable with native receiver discovery |
+| Discovery/pairing | Verified supported-device docs | AirPlay system picker; native Bonjour + mutual-certificate TLS, TV approval and remembered Keychain pins | New native approval flow has separate simulator/hardware gates; SDK discovery is not interchangeable |
 | Reconnection | FAQ troubleshooting verified; exact behavior unverified | Native status-first reconnection, no automatic restart, ephemeral source/queue | Full session identity/revision/takeover model and hardware background tests open |
 | Privacy | Verified FAQ privacy modes | No app analytics/backend, ephemeral sources/queues, redacted display, private storage isolation | Release audit covers crash reports, multiwindow, snapshots and distribution |
 | Monetization | Benchmark has paid features; not copied | Free code, no IAP | Optional future IAP is outside current implementation |
@@ -36,7 +36,7 @@ All iWebTV family claims below come from its official [device guide](https://iwe
 | Family / route | Documented benchmark support | OpenScreen code | Simulator evidence | Physical evidence / requirements |
 |---|---|---|---|---|
 | Apple TV system AirPlay | Apple TV listed | AVPlayer + public route picker | iOS player tests do not prove AirPlay | Open: iPhone + Apple TV, route selection, seek, queue, lock/background |
-| Apple TV native receiver | Apple TV companion path | SwiftUI tvOS AVPlayer + encrypted LAN control | Native integration/UI and simulator-to-TV sender pass | Physical tvOS26.6 installation, four visible SD live streams, audio/menu/expand/restore and simulator reconnect pass; HD capacity, physical-phone/background endurance open |
+| Apple TV native receiver | Apple TV companion path | SwiftUI tvOS AVPlayer + encrypted LAN control | Historical native integration/UI and simulator-to-TV sender pass; new certificate approval qualification pending | Earlier PSK route: physical tvOS26.6 installation, four visible SD live streams, audio/menu/expand/restore and simulator reconnect pass; HD capacity, physical-phone/background endurance open |
 | Chromecast | Listed | Official SDK sender, default receiver, controls and queue commands implemented | SDK builder/privacy/disconnected tests and UI route; physical playback pending | Official native iOS Cast SDK under its own terms; Default Media Receiver first, CORS/codecs/auth hardware tests |
 | Google TV / Cast-enabled Android TV | Chromecast/native Android paths | Same official Cast sender; native Android receiver pending | Simulator sender evidence only; device qualification pending | Validate Cast certification/receiver availability per device, distinct from native Android app |
 | Android TV native receiver | Listed | Not implemented | None | Media3 candidate; receiver app, store distribution, control/discovery, decoder matrix |
@@ -56,3 +56,5 @@ Sources and licensing details: [browser assessment](../Research/browser-research
 Physical Apple TV update (2026-10-17): native receiver installation, authenticated TV-hosted control, four live Playing statuses and four ready layers passed on tvOS26.6. Screenshot presentation remains unresolved; simulator sender pairing and physical-iPhone endurance are still separate gates. See VERIFICATION.md.
 
 2026-10-18 follow-up supersedes the initial capture uncertainty: direct Xcode Devices captures show four visible images, and physical remote-menu plus fresh sustained-status checks pass after fixing the owned live playlist. This qualifies the small fixture path only; see VERIFICATION.md for exact limits.
+
+Current local-TV approval limit: production iOS-hosted Bonjour/TLS tests pass; cross-app tvOS simulator Bonjour publication remains unresolved. The DEBUG localhost UI route qualifies approval/rendering only. Physical V2 qualification is pending. See [issue 15](issues/15-local-tv-approval-qualification.md).

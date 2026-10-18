@@ -9,6 +9,9 @@ Checkboxes mean implemented and evidenced at the stated gate. Simulator evidence
 - [x] Browser tabs, private data store, sanitized library, desktop and per-site recovery implementation.
 - [x] Dynamic/all-frame discovery and maintained filtering implementation.
 - [x] Phone AVPlayer/AirPlay route UI and encrypted native receiver implementation.
+- [x] Replace manual secret entry with nearby-TV selection, explicit TV approval and Keychain-backed certificate trust; remove the idle empty player.
+- [ ] Resolve/qualify cross-app TV Bonjour publication; a bound listener is insufficient. iOS-hosted discovery passes, tvOS simulator publication currently does not ([issue 15](issues/15-local-tv-approval-qualification.md)).
+- [ ] Qualify the changed approval protocol on physical Apple TV: fresh Allow/Decline, remembered relaunch, individual revocation and playback continuity. Earlier PSK hardware evidence does not close this gate.
 - [x] Complete and record native simulator integration/UI checks, including navigation recovery, production filtering and TV media failure recovery.
 - [ ] Physical iPhone → Apple TV AirPlay, direct TV receiver playback, seek and source failure.
 - [ ] Physical queue progression, network loss/reconnection and phone background endurance.
