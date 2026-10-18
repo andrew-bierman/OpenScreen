@@ -60,6 +60,7 @@ The receiver implementation now includes a single TV-owned queue. The broader re
 - [x] Native Apple TV Multiview: up to four independently playing tiles, one audio focus, fullscreen/grid, remove/retry and TV-owned playback.
 - [x] Keep the sender connected across browser source selection; clear private sender state independently of sheet dismissal.
 - [x] Simulator four-stream progress/failure/audio/queue-exit/expiry/revocation tests.
-- [ ] Physical Apple TV decoder/bandwidth/thermal capacity, remote navigation and accessibility qualification (issue 13).
+- [x] Physical Apple TV SD smoke: four visible live images, native remote menu audio/fullscreen/grid, fresh connected status and simulator reconnect preserve queue/position.
+- [ ] Physical Apple TV HD/4K decoder/bandwidth/thermal capacity, extended remote navigation and accessibility qualification (issue 13).
 - [ ] Receiver-specific multiview: standard Chromecast's single media element is not a multiview implementation.
 - [ ] Multiple-TV fan-out and synchronization: separate design and qualification, not implemented (issue 14).

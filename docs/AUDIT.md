@@ -32,3 +32,14 @@ Five simplification lenses found two indentation cleanups, applied to the native
 A full independent seven-persona review of the bounded Cast sender diff against 6dcc339 returned zero actionable findings. It inspected the final explicit framework link settings. Root subsequently verified 36 iOS tests and the unsigned arm64 build; reviewers did not run those checks. The receipt remains local at `/tmp/compound-engineering-501/ce-code-review/googlecast-20261018`. The external review provider remained unavailable, so native independent adversarial review supplied that lens.
 
 Five simplification lenses (reuse, quality, efficiency, tests, comments) were applied inline to this small SDK adapter scope. No behavior changes were warranted; proof tests were preserved. The main-thread Objective-C protocol explanation remains because its SDK constraint is not encoded by imported isolation annotations. No separate lint configuration exists; Swift 6 compiler checks, full native tests and diff whitespace checks pass. Connected SDK lifecycle/queue behavior and private restoration remain evidence gaps rather than a claim of parity.
+
+
+## Physical presentation follow-up
+
+Independent inspection found no layer-sharing defect. Physical measurement did establish inadequate video height, addressed by dedicated grid space and consolidated native menus. The direct Xcode Devices capture establishes four visible fixture images; AVPlayer status/readiness alone was not used for that conclusion.
+
+An independent review identified one P2 test gap: a steady-playback loop could repeatedly inspect cached status. The final test requires connection, newer status revisions, exactly four tiles and Playing in each interval. Review of the fixture correction found no additional actionable bugs. Native-menu navigation failures were diagnosed using captured focus geometry and menu cells; final assertions validate receiver audio/expansion state after real remote input.
+
+Five inline simplification lenses retained the bounded native view changes and proof assertions; no further behavior changes were warranted. Tests and this evidence already carry the non-obvious HLS/capture reasoning, so a separate learning document was unnecessary. Full iOS regression and physical TV UI results are in VERIFICATION.md; no hosted CI or whole-project parity claim is made.
+
+Final independent review of the reconnect assertions and native-menu test returned no actionable defects. The paused-state/queue identity/position checks and subsequent time advancement passed against the physical receiver. No new tests were weakened to obtain these outcomes.

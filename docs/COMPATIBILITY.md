@@ -36,7 +36,7 @@ All iWebTV family claims below come from its official [device guide](https://iwe
 | Family / route | Documented benchmark support | OpenScreen code | Simulator evidence | Physical evidence / requirements |
 |---|---|---|---|---|
 | Apple TV system AirPlay | Apple TV listed | AVPlayer + public route picker | iOS player tests do not prove AirPlay | Open: iPhone + Apple TV, route selection, seek, queue, lock/background |
-| Apple TV native receiver | Apple TV companion path | SwiftUI tvOS AVPlayer + encrypted LAN control | Separate tvOS target/tests | Open: receiver install/signing, LAN permission, paired playback/reconnect/endurance |
+| Apple TV native receiver | Apple TV companion path | SwiftUI tvOS AVPlayer + encrypted LAN control | Native integration/UI and simulator-to-TV sender pass | Physical tvOS26.6 installation, four visible SD live streams, audio/menu/expand/restore and simulator reconnect pass; HD capacity, physical-phone/background endurance open |
 | Chromecast | Listed | Official SDK sender, default receiver, controls and queue commands implemented | SDK builder/privacy/disconnected tests and UI route; physical playback pending | Official native iOS Cast SDK under its own terms; Default Media Receiver first, CORS/codecs/auth hardware tests |
 | Google TV / Cast-enabled Android TV | Chromecast/native Android paths | Same official Cast sender; native Android receiver pending | Simulator sender evidence only; device qualification pending | Validate Cast certification/receiver availability per device, distinct from native Android app |
 | Android TV native receiver | Listed | Not implemented | None | Media3 candidate; receiver app, store distribution, control/discovery, decoder matrix |
@@ -54,3 +54,5 @@ The current app needs no hosted service. Custom Google receivers would need regi
 Sources and licensing details: [browser assessment](../Research/browser-research.md), [receiver assessment](../Research/receiver-research.md), [notices](../THIRD_PARTY_NOTICES.md). This matrix is a roadmap and evidence inventory, not a support promise.
 
 Physical Apple TV update (2026-10-17): native receiver installation, authenticated TV-hosted control, four live Playing statuses and four ready layers passed on tvOS26.6. Screenshot presentation remains unresolved; simulator sender pairing and physical-iPhone endurance are still separate gates. See VERIFICATION.md.
+
+2026-10-18 follow-up supersedes the initial capture uncertainty: direct Xcode Devices captures show four visible images, and physical remote-menu plus fresh sustained-status checks pass after fixing the owned live playlist. This qualifies the small fixture path only; see VERIFICATION.md for exact limits.
