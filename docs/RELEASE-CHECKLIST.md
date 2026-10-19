@@ -28,7 +28,7 @@ Audited 2026-10-19. Goal: qualify the current iPhone/iPad + companion Apple TV s
 
 ## Never run or not established — not failures disguised as passes
 
-- [ ] Xcode aggregate privacy report, device/distribution signing, export and store validation. Unsigned archive success does not qualify installation or distribution.
+- [ ] Xcode aggregate privacy PDFs generated, but both flag missing NSPrivacyCollectedDataTypes in app manifests. Explicit empty arrays added in source; fresh archive/report verification pending. Device/distribution signing, export and store validation remain unrun. Unsigned archive success does not qualify installation or distribution.
 - [ ] Current V2 physical phone/tablet → physical TV discovery, permission, Allow/Decline, remembered reconnect/phone relaunch and background/foreground recovery.
 - [ ] Two approved controllers with selective revocation during actual queue/Multiview playback while the other continues controlling.
 - [ ] Physical AirPlay and Google Cast playback/reconnect for the routes currently exposed in the chooser.

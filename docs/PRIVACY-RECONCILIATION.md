@@ -59,3 +59,10 @@ Draft standalone tvOS answer: no developer/partner collection identified in the 
 | Store identity | Owner confirmation of bundle IDs, copyright identity/year and territories |
 
 Listing and page copy are ready in STORE-MATERIALS-DRAFT.md. These decisions do not block local builds, resource validation or independent tests. Export-compliance/age-rating answers also remain owner decisions based on the final app; no cryptography exemption is assumed.
+
+
+## Xcode aggregate report follow-up
+
+Xcode Organizer generated `artifacts/release-20261019/OpenScreen-PrivacyReport.pdf` and `OpenScreenTV-PrivacyReport.pdf` from the unchanged unsigned b1d170b archives. The iOS PDF lists Device ID, Product Interaction and Other Diagnostic Data, each NO tracking / NO linked, Analytics + App Functionality, attributed to GoogleCast.framework. TV lists no collected data. This agrees with the independently combined manifests in `privacy-aggregate.json`.
+
+Both PDFs also report an error: the app-owned manifest is missing `NSPrivacyCollectedDataTypes`. Syntax validation alone did not catch this. Source manifests now explicitly declare an empty array for app-owned collection. Vendor manifests are unchanged. Fresh archives and regenerated PDFs are required to verify the correction; the old archives/PDFs remain evidence of the failure. Full archived-file and PDF hashes are preserved in `preserved-archive-and-report-hashes.json`; original executable hashes still match inspection.json. No app signing/export occurred.

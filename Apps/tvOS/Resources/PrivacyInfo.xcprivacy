@@ -4,6 +4,8 @@
 <dict>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
 	<key>NSPrivacyTracking</key>
 	<false/>
 </dict>

@@ -56,3 +56,24 @@ Check current [Apple screenshot specifications](https://developer.apple.com/help
 - Determine export-compliance answers from the actual cryptography/dependency use; ITSAppUsesNonExemptEncryption is deliberately not guessed.
 - Confirm distribution signing/profiles and companion availability. A local Apple Development identity is present; no local Apple Distribution identity was found. No credentials or profiles were created.
 - Review SDK terms, attribution/source obligations and the final archive privacy report. Repository notices are an engineering inventory, not completed legal clearance.
+
+
+## Read-only signing and recommended owner decisions (2026-10-19)
+
+The default local codesigning identity inventory contains one valid Apple Development identity and no valid Apple Distribution or iPhone Distribution identity. Seven installed profiles were decoded read-only: three distribution profiles belong to unrelated app identifiers; none matches org.openscreen.browser or org.openscreen.receiver. Unexpired wildcard development profiles cover iOS and tvOS with registered-device lists, but their existence does not establish device eligibility, matching certificate/private-key access or distribution capability. No credential access prompt was granted.
+
+Local manual distribution export is blocked by: a confirmed owning team; an accessible valid distribution certificate/private key for that team; matching iOS and tvOS distribution profiles for the final registered identifiers; and corresponding signing/export configuration. The project currently has empty DEVELOPMENT_TEAM and CODE_SIGNING_ALLOWED=NO. Existing cloud-managed signing availability/role permissions were not established, so absence of a local identity must not be presented as proof that the account lacks all distribution capability. Do not create assets or assume credentials from another product can be reused. No signing/export was attempted.
+
+Recommended drafts based on this repository, requiring owner decisions:
+
+| Field | Draft recommendation / remaining decision |
+| --- | --- |
+| Names | Keep OpenScreen and OpenScreenTV; owner confirms clearance and listing availability. |
+| Subtitle | Browse and play web video (existing draft). |
+| Bundle IDs | Preserve org.openscreen.browser and org.openscreen.receiver if the owner's team controls them; otherwise decide before provisioning. |
+| Version/build | Retain 0.1.0 / 1 for local qualification; confirm unused build/version before any distribution. |
+| Copyright | 2026 OpenScreen contributors matches LICENSE; owner must confirm the legal store copyright holder and seller. Do not infer a company from other projects. |
+| Contacts/URLs | No repository-grounded public domain or contact is verified. Owner supplies privacy/support HTTPS URLs and a monitored contact. |
+| Companion distribution | Owner chooses and establishes access to both apps for reviewers; local fixtures alone are insufficient. |
+| Privacy labels | Retain the three Cast categories as provisional unlinked/nontracking Analytics + App Functionality; approve only after SDK behavior and corrected reports are reconciled. |
+| Age/export/territories | Owner completes unrestricted browsing and cryptography questionnaires and chooses territories; no numeric age rating or encryption exemption is guessed. |
