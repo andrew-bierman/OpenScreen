@@ -6,6 +6,8 @@ The app uses SwiftUI, WebKit and AVPlayer. It includes tabs, ephemeral private b
 
 See [compatibility and evidence](docs/COMPATIBILITY.md), [verification](docs/VERIFICATION.md), [checkbox roadmap](docs/ROADMAP.md) and [architecture](docs/ARCHITECTURE.md) and [audit](docs/AUDIT.md). The full multi-TV goal remains open; unimplemented families are not shown as working destinations.
 
+Release closeout: [current gates](docs/RELEASE-CHECKLIST.md), [reviewer guide](docs/REVIEWER.md), and [store-material drafts](docs/STORE-MATERIALS-DRAFT.md).
+
 ## Build
 
 Requires macOS, Xcode 26.5 or a compatible later SDK, Swift 6, and XcodeGen. iOS/tvOS deployment target is 18.0. The checked-in `project.yml` generates the project; generated Xcode project/user state is ignored.
@@ -22,7 +24,7 @@ For XcodeBuildMCP users, pass project, scheme, simulator ID and a repository-loc
 
 ## Use
 
-Enter a website address, play its video if necessary, then open **Detected videos**. Select a source to choose local/AirPlay, Google Cast or a native OpenScreen TV receiver. Sources are observations, not a promise that a TV can authenticate or decode them. `blob:`, MSE internals, DRM and paywalls are not bypassed.
+Enter a website address, play its video if necessary, then open **Media: N**. Select a source to choose local/AirPlay, Google Cast or a native OpenScreen TV receiver. Sources are observations, not a promise that a TV can authenticate or decode them. `blob:`, MSE internals, DRM and paywalls are not bypassed.
 
 For system AirPlay, select the route in Now Playing. For the native receiver, open OpenScreenTV, choose it under **Nearby TVs** on your phone, then select **Allow** on the TV. No code entry is required. Both apps remember certificate identities securely in Keychain; later connections read TV status before playback. Explicitly play the selected source after connecting. Use **Forget** on the phone or **Paired phones** on the TV to remove trust. Keep the receiver open and both devices on a trusted network; first-use approval does not independently verify physical device identity against an active LAN attacker.
 

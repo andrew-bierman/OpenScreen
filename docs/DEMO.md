@@ -1,5 +1,7 @@
 # Reproducible demo and screenshots
 
+For reviewer prerequisites, owned sample URLs, acceptance steps and current blockers, see [REVIEWER.md](REVIEWER.md).
+
 1. Generate the project with `python3 scripts/generate-project.py`.
 2. Start owned local media: `python3 scripts/serve-fixtures.py`.
 3. Run `OpenScreen` on an iPhone simulator with launch arguments `--fixture-url http://127.0.0.1:8765/dynamic` (DEBUG only).
@@ -23,11 +25,11 @@ Hardware evidence needs model/OS, app revision, route used, source fixture, obse
 
 ## Native Multiview demo
 
-Run the fixture server with `--lan` for physical devices; use the machine's LAN address rather than phone/TV loopback. On simulators, open `http://127.0.0.1:8765/multiview` to discover four distinct owned live streams. Pair the phone with OpenScreenTV, play the first source, then Continue browsing and add the next detected sources to Multiview using the retained connection. TV controls reopen from the browser's bottom button.
+Run the fixture server with `--lan` for physical devices; use the machine's LAN address rather than phone/TV loopback. On simulators, open `http://127.0.0.1:8765/multiview` to discover four distinct owned live URLs backed by the same synthetic 320×180 content. Pair the phone with OpenScreenTV, play the first source, then Continue browsing and add the next detected sources to Multiview using the retained connection. TV controls reopen from the browser's bottom button.
 
 Use Listen to select one audio track, Fullscreen/Return to grid to change layout, and Retry/Remove for individual failures. Exit restores the queue player; a queue-backed tile explicitly removed from Multiview remains available for Retry/Next. Closing a private browser session clears the phone's private connection/status; direct TV playback continues until stopped. Forgetting a phone revokes control while preserving TV-owned playback.
 
-Run the OpenScreenTV scheme's TVUITests for the automated four-live-stream demonstration. Its screenshot attachment is named `Four live Multiview tiles`; it contains no pairing code. The current test checks the idle screen has no code/spinner, discovers the V2 receiver, establishes mutual TLS and drives the TV Allow action before casting. This changed test requires a new passing result; historical code-reading runs do not qualify the new pairing flow. Simulator decoder success does not establish hardware capacity, sustained live performance or physical Siri Remote accessibility.
+Run the OpenScreenTV scheme's TVUITests for the automated four-live-stream demonstration. Its screenshot attachment is named `Four live Multiview tiles`; it contains no pairing code. The current deterministic test checks the idle screen has no code/spinner, connects through a DEBUG-only localhost port, establishes mutual TLS and drives the TV Allow action before casting. It passed on 2026-10-18 (see VERIFICATION.md); this is not Bonjour coverage. Historical code-reading runs do not qualify the new pairing flow. Simulator decoder success does not establish hardware capacity, sustained live performance or physical Siri Remote accessibility.
 
 Reproduce selected upstream cleanup resources with `python3 Tools/browser-protection/prepare.py --check`. Run the separate official uBO reference with `npm ci --ignore-scripts --prefix Tools/ubo-evaluation` followed by `npm test --prefix Tools/ubo-evaluation`.
 
