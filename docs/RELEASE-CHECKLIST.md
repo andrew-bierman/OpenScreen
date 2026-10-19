@@ -4,6 +4,8 @@ Audited 2026-10-19. Goal: qualify the current iPhone/iPad + companion Apple TV s
 
 ## Completed
 
+- [x] Corrected b33c4d1 archives and Xcode aggregate privacy PDFs verified. Missing collection-key errors are gone; iOS retains three Cast categories, TV has a valid blank report consistent with no declared collection. Evidence: artifacts/release-b33c4d1/privacy-report-verification.json. Final SDK behavior/owner privacy-label approval remains separate.
+
 - [x] Unsigned Release archives for both generic iOS and tvOS devices pass at b1d170b. Both are arm64 with expected icons/privacy/license resources and no test bundles. Inventory and binary hashes: artifacts/release-20261019/inspection.json.
 
 - [x] Reviewer guide covers setup, original owned MP4/HLS samples, first approval, Decline/expiry, reconnect, Forget, single/queue/four-tile playback, recovery and evidence limits. Independent review checked UI labels.
@@ -28,7 +30,7 @@ Audited 2026-10-19. Goal: qualify the current iPhone/iPad + companion Apple TV s
 
 ## Never run or not established — not failures disguised as passes
 
-- [ ] Xcode aggregate privacy PDFs generated, but both flag missing NSPrivacyCollectedDataTypes in app manifests. Explicit empty arrays added in source; fresh archive/report verification pending. Device/distribution signing, export and store validation remain unrun. Unsigned archive success does not qualify installation or distribution.
+- [ ] Device/distribution signing, export and store validation remain unrun. Unsigned archive success does not qualify installation or distribution.
 - [ ] Current V2 physical phone/tablet → physical TV discovery, permission, Allow/Decline, remembered reconnect/phone relaunch and background/foreground recovery.
 - [ ] Two approved controllers with selective revocation during actual queue/Multiview playback while the other continues controlling.
 - [ ] Physical AirPlay and Google Cast playback/reconnect for the routes currently exposed in the chooser.

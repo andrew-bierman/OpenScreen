@@ -66,3 +66,10 @@ Listing and page copy are ready in STORE-MATERIALS-DRAFT.md. These decisions do 
 Xcode Organizer generated `artifacts/release-20261019/OpenScreen-PrivacyReport.pdf` and `OpenScreenTV-PrivacyReport.pdf` from the unchanged unsigned b1d170b archives. The iOS PDF lists Device ID, Product Interaction and Other Diagnostic Data, each NO tracking / NO linked, Analytics + App Functionality, attributed to GoogleCast.framework. TV lists no collected data. This agrees with the independently combined manifests in `privacy-aggregate.json`.
 
 Both PDFs also report an error: the app-owned manifest is missing `NSPrivacyCollectedDataTypes`. Syntax validation alone did not catch this. Source manifests now explicitly declare an empty array for app-owned collection. Vendor manifests are unchanged. Fresh archives and regenerated PDFs are required to verify the correction; the old archives/PDFs remain evidence of the failure. Full archived-file and PDF hashes are preserved in `preserved-archive-and-report-hashes.json`; original executable hashes still match inspection.json. No app signing/export occurred.
+
+
+### Corrected report verification completed
+
+The b33c4d1 unsigned archives were opened in Xcode Organizer and Generate Privacy Report saved both PDFs under `artifacts/release-b33c4d1/`. PDFKit parses each as one page. The iOS report retains exactly the same three GoogleCast categories, purposes and NO linked / NO tracking flags, with no Errors Encountered section. TV's 805-byte report is a valid blank page with no text/errors, consistent with its six archived manifests declaring no collected data. This is report reconciliation, not runtime traffic measurement or final App Store label approval.
+
+`privacy-report-verification.json` records PDF sizes/hashes and the archived source revision. Both corrected executable hashes still match inspection.json. All 486 preserved original archive/report files remain unchanged. The missing-key packaging defect is verified resolved. No signing, app export, validation, upload or credentials were involved; the GUI lane has been released.
