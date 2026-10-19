@@ -37,6 +37,11 @@ targets:
         optional: true
       - path: Apps/iOS/Resources
         buildPhase: resources
+      - path: Licenses
+        type: folder
+        buildPhase: resources
+      - path: LICENSE
+        buildPhase: resources
     dependencies:
       - package: CastCore
         product: CastCore
@@ -67,6 +72,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.openscreen.browser
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # The official binary module map omits its own framework link directive.
         OTHER_LDFLAGS: ['$(inherited)', '-framework', GoogleCast]
         TARGETED_DEVICE_FAMILY: '1,2'
@@ -75,8 +81,16 @@ targets:
     platform: tvOS
     sources:
       - path: Apps/tvOS
+        excludes: [Resources]
+      - path: Apps/tvOS/Resources
+        buildPhase: resources
       - path: Apps/SharedReceiver
         optional: true
+      - path: Licenses/pairing
+        type: folder
+        buildPhase: resources
+      - path: LICENSE
+        buildPhase: resources
     dependencies:
       - package: CastCore
         product: CastCore
@@ -100,6 +114,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.openscreen.receiver
+        ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
   BrowserIntegrationTests:
     type: bundle.unit-test
     platform: iOS
