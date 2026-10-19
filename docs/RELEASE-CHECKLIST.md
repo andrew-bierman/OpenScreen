@@ -4,6 +4,8 @@ Audited 2026-10-19. Goal: qualify the current iPhone/iPad + companion Apple TV s
 
 ## Completed
 
+- [x] Unsigned Release archives for both generic iOS and tvOS devices pass at b1d170b. Both are arm64 with expected icons/privacy/license resources and no test bundles. Inventory and binary hashes: artifacts/release-20261019/inspection.json.
+
 - [x] Reviewer guide covers setup, original owned MP4/HLS samples, first approval, Decline/expiry, reconnect, Forget, single/queue/four-tile playback, recovery and evidence limits. Independent review checked UI labels.
 - [x] Fresh TV simulator regression before packaging-only changes: 14 passed, 0 failed, 1 coordinated-external-sender test explicitly skipped. No current hardware discovery claim. Exact bundle in VERIFICATION.md.
 - [x] Four HLS fixture regressions pass. Reviewer fixture endpoints return expected statuses and content types.
@@ -19,14 +21,14 @@ Audited 2026-10-19. Goal: qualify the current iPhone/iPad + companion Apple TV s
 
 - [ ] Cross-app TV simulator discovery fails on a fresh launch. Host registration stays pending, with no actionable permission prompt. Apple TN3179 excludes tvOS privacy prompts and simulator privacy qualification; do not request a blind permission reset.
 - [ ] Physical Apple TV is paired but currently unreachable to CoreDevice (error 1011, tunnel unavailable). Wake/confirm same local network before another bounded status check; do not unpair.
-- [x] App icon packaging gap fixed using the existing original mark. iOS and tvOS catalogs passed device-platform actool compilation at deployment 18.0 with no warnings/errors; project icon settings added. Full archive validation remains unrun. Reproduce using scripts/generate-app-icons.swift; local compiler evidence is in .build/icon-check/.
+- [x] App icon packaging gap fixed using the existing original mark. iOS and tvOS catalogs passed device-platform actool compilation at deployment 18.0 with no warnings/errors; project icon settings added. Unsigned Release archive resource inspection passes; signed export/store validation remains unrun. Reproduce using scripts/generate-app-icons.swift; local compiler evidence is in .build/icon-check/.
 - [ ] Native-resolution draft captures now exist for iPhone (1206×2622), iPad (2064×2752) and TV (3840×2160) under artifacts/release-screenshots and artifacts/release-tv-evidence. Visually inspected; still need final candidate capture/selection, playback states and removal of the iPad app-return breadcrumb. Original JPEG thumbnails must not be upscaled.
 - [ ] Final name clearance, bundle-ID ownership, support contact/URLs, privacy URL, copyright and store metadata decisions are missing.
 - [ ] External reviewer sample delivery and companion receiver distribution path are missing. Current instructions require local developer fixtures.
 
 ## Never run or not established — not failures disguised as passes
 
-- [ ] Release configuration build/archive for both targets (not started: shared lane became available, but fresh preflight showed 14 GiB internal / 206 GiB SSD, below the 15 GiB internal guard), archive privacy report, embedded frameworks/resource/license checks, device-signing/export and store validation. Prior Debug/device architecture evidence does not qualify Release.
+- [ ] Xcode aggregate privacy report, device/distribution signing, export and store validation. Unsigned archive success does not qualify installation or distribution.
 - [ ] Current V2 physical phone/tablet → physical TV discovery, permission, Allow/Decline, remembered reconnect/phone relaunch and background/foreground recovery.
 - [ ] Two approved controllers with selective revocation during actual queue/Multiview playback while the other continues controlling.
 - [ ] Physical AirPlay and Google Cast playback/reconnect for the routes currently exposed in the chooser.

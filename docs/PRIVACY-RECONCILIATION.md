@@ -1,6 +1,6 @@
 # Privacy reconciliation and draft store answers
 
-2026-10-19. This is an engineering draft, not a submitted questionnaire or proof of SDK network behavior. Scope: current pinned dependencies and app source, plus existing Debug bundle manifests. Repeat against the final Release archive; exclude test plug-ins from the shipping inventory.
+2026-10-19. This is an engineering draft, not a submitted questionnaire or proof of SDK network behavior. Scope: current pinned dependencies and app source, plus Debug and unsigned Release archive manifests. The 2026-10-19 archives at b1d170b contain no test plug-ins; repeat against the final signed distribution candidate.
 
 ## Data flow and retention
 
@@ -26,7 +26,7 @@
 | Swift Crypto 4.5.2 resource bundles | Empty collection lists, tracking false | Empty API lists in inspected bundles |
 | Swift Certificates 1.21.0 / ASN.1 1.7.3 | No independent collection behavior found in their certificate/DER use; no standalone manifest found in the inspected app | Do not infer manifest coverage of unrelated code from this bounded use |
 
-The existing Debug app contains test plug-ins and duplicate dependency resources; it is not an archive deliverable. The manifest inspection is evidence of declarations, not packet capture. Final archive inspection must confirm no test bundle is shipped and all expected privacy resources survive packaging.
+The existing Debug app contains test plug-ins and duplicate dependency resources; it is not an archive deliverable. The manifest inspection is evidence of declarations, not packet capture. Unsigned Release archive inspection now confirms no test bundles and all expected privacy resources: nine manifests on iOS, six on tvOS. Cast/GTMSessionFetcher/Crypto declarations match this inventory. Evidence: artifacts/release-20261019/inspection.json. This does not substitute for the Xcode aggregate privacy report or SDK traffic verification.
 
 ## Analytics switch versus privacy labels
 
@@ -44,7 +44,7 @@ Draft iOS label worksheet, conservatively retaining vendor declarations until re
 
 No app account/contact/location/advertising data collection was found in the reviewed app-owned code. This is not evidence about arbitrary websites. Do not add local history as developer-collected browsing history merely because it is stored on the device. Do not submit an unqualified Data Not Collected answer while the Cast declarations remain unreconciled. Conversely, do not treat a broad SDK declaration as measured collection by this configuration: the worksheet is deliberately pending owner review and final archive evidence.
 
-Draft standalone tvOS answer: no developer/partner collection identified in the reviewed native receiver scope; pending final archive dependency inventory. If iOS/tvOS share a store product's privacy answers, reconcile the union of shipped platform behavior rather than using the narrower receiver answer for the phone app.
+Draft standalone tvOS answer: no developer/partner collection identified in the reviewed native receiver scope; unsigned Release dependency inventory verified; final signed candidate and owner approval remain pending. If iOS/tvOS share a store product's privacy answers, reconcile the union of shipped platform behavior rather than using the narrower receiver answer for the phone app.
 
 ## Exact owner fields still missing
 
