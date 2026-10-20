@@ -40,10 +40,6 @@ Audited 2026-10-19. Goal: qualify the current iPhone/iPad + companion Apple TV s
 
 ## Shortest execution order
 
-1. Finish and validate privacy/license/icon resources; preserve runtime behavior. Review this diff independently.
-2. After Miradita cleanup/build work releases the shared Mini, recheck internal and SSD headroom and active xcodebuild processes. Run Release builds/archives with explicit SSD DerivedData, package cache, result/log/archive paths. Do not create profiles or use allowProvisioningUpdates without separate authorization. First unsigned Release builds qualify compilation only; distribution signing remains separate.
-3. When TV is reachable, run the existing opt-in V2 hardware test and TV remote walkthrough against owned LAN fixtures. Then use an available physical iPad specifically for iOS permission/network/background checks. Do not ask for hardware to rerun simulator-only checks.
-4. Capture native-resolution candidate screenshots and reconcile archive privacy/SDK notices. Owner supplies final identity, contacts, URLs and export/age answers; provision nothing implicitly.
-5. Freeze a reviewed revision and record exact build/test evidence. Only then call it a release candidate. Publication/submission remains out of scope.
+Follow [READINESS.md](READINESS.md): verify existing team/cloud-signing eligibility, confirm owner metadata and real public URLs, then perform the bounded hardware pass after stability clearance. Reuse the corrected b33c4d1 archives and verified privacy PDFs; do not repeat completed builds. Final screenshots and signed validation follow qualification. Submission remains separate.
 
 If same-day hardware/signing/metadata gates cannot close, the honest deliverable is a reviewed local development candidate plus explicit blocked gates, not an App Store-ready release.
