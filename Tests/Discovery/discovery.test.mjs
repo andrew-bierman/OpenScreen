@@ -6,15 +6,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 const script = readFileSync(new URL('../../Apps/iOS/Resources/Discovery.js', import.meta.url), 'utf8');
 const media = src => ({src, getAttribute: () => src});
-function browser(nodes = []) {
+function browser(nodes = [], {scope = '__NAVIGATION_SCOPE__', receive = () => {}} = {}) {
   const messages = [], events = {}, windowEvents = {}, timers = [];
   let mutation, timing;
   const document = {baseURI: 'https://fixture.test/path/', title: 'Fixture',
     querySelectorAll: () => nodes, addEventListener: (name, fn) => { events[name] = fn; }};
-  const window = {frames: [], parent: {}, webkit: {messageHandlers: {discovery: {postMessage: m => messages.push(m)}}},
+  const window = {frames: [], parent: {}, webkit: {messageHandlers: {discovery: {postMessage: m => { messages.push(m); receive(m); }}}},
     fetch: async response => response, addEventListener: (name, fn) => { windowEvents[name] = fn; }};
   class XHR { open() {} addEventListener() {} }
-  vm.runInNewContext(script, {window, document, location: {href: document.baseURI}, URL,
+  vm.runInNewContext(script.replaceAll('__NAVIGATION_SCOPE__', scope), {window, document, location: {href: document.baseURI}, URL,
     XMLHttpRequest: XHR, MutationObserver: class { constructor(fn) { mutation = fn; } observe() {} },
     PerformanceObserver: class { constructor(fn) { timing = fn; } observe() {} },
     performance: {getEntriesByType: () => []}, setTimeout: fn => timers.push(fn)});
@@ -80,4 +80,63 @@ test('rescan restores encrypted warning and a new document gets fresh limitation
   assert.equal(b.messages.length, 2);
   assert.equal(b.messages[0].limitation, b.messages[1].limitation);
   const next = browser(); next.events.encrypted(); assert.equal(next.messages.length, 1);
+});
+
+test('native reset can recover warnings without another media event', () => {
+  // Model only the native scope guard and display reset; actual WK ordering is an Apple gate.
+  let displayed;
+  const b = browser([media('blob:https://fixture.test/id')], {scope: 'document-a', receive: m => {
+    if (m.scope === 'document-a' && m.limitation) displayed = m.limitation;
+  }});
+  b.events.encrypted();
+  const expected = displayed;
+  displayed = undefined;
+  b.window.__openScreenDiscovery.rescan();
+  assert.equal(displayed, expected);
+  assert.equal(b.messages.length, 4);
+});
+test('new navigation gets fresh warnings while old document messages retain their old scope', () => {
+  let activeScope = 'document-a';
+  const accepted = [];
+  const receive = m => { if (m.scope === activeScope) accepted.push(m); };
+  const old = browser([media('blob:https://fixture.test/id')], {scope: activeScope, receive});
+  assert.equal(accepted.length, 1);
+  activeScope = 'document-b';
+  const next = browser([media('blob:https://fixture.test/id')], {scope: activeScope, receive});
+  old.events.encrypted(); old.window.__openScreenDiscovery.rescan();
+  assert.equal(accepted.length, 2);
+  next.events.encrypted();
+  assert.equal(accepted.length, 3);
+  assert.equal(accepted.at(-1).scope, 'document-b');
+});
+test('frame-local warning state does not suppress a sibling frame with the same navigation scope', () => {
+  const first = browser([media('blob:https://fixture.test/one')], {scope: 'shared-navigation'});
+  const second = browser([media('blob:https://fixture.test/two')], {scope: 'shared-navigation'});
+  for (let i = 0; i < 20; i++) { first.events.play(); second.events.loadedmetadata(); }
+  first.flush(); second.flush();
+  assert.equal(first.messages.length, 1); assert.equal(second.messages.length, 1);
+});
+test('repeated media events still discover changed sources after warnings', () => {
+  const b = browser([media('blob:https://fixture.test/id')]);
+  b.events.encrypted();
+  b.nodes[0] = media('stream.m3u8?token=first');
+  b.events.loadedmetadata(); b.flush();
+  b.events.play(); b.flush(); // Same source remains deduplicated.
+  b.nodes[0] = media('stream.m3u8?token=refreshed');
+  b.events.durationchange(); b.flush();
+  assert.deepEqual(b.messages.filter(m => m.url).map(m => m.url), [
+    'https://fixture.test/path/stream.m3u8?token=first',
+    'https://fixture.test/path/stream.m3u8?token=refreshed'
+  ]);
+  assert.equal(b.messages.filter(m => m.limitation).length, 2);
+});
+test('warnings do not consume the candidate budget and repeated events do not reopen either budget', () => {
+  const b = browser([media('blob:https://fixture.test/id')]);
+  b.events.encrypted();
+  b.nodes.splice(0, 1, ...Array.from({length: 500}, (_, i) => media(`${i}.mp4`)));
+  for (let i = 0; i < 20; i++) { b.events.encrypted(); b.mutate(); b.flush(); }
+  assert.equal(b.messages.filter(m => m.url).length, 160);
+  assert.equal(b.messages.filter(m => m.limitation).length, 2);
+  b.window.__openScreenDiscovery.rescan();
+  assert.equal(b.messages.length, 324);
 });
