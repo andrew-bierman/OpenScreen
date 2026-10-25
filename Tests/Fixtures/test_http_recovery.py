@@ -1,0 +1,62 @@
+"""Real loopback HTTP fixture contracts; these do not qualify AVPlayer recovery."""
+import http.client
+from http.server import ThreadingHTTPServer
+import threading
+import unittest
+from test_live_playlist import server
+
+
+class HTTPRecoveryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.http = ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
+        cls.thread = threading.Thread(target=cls.http.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.http.shutdown()
+        cls.http.server_close()
+        cls.thread.join(timeout=2)
+
+    def request(self, path, method='GET', headers=None):
+        connection = http.client.HTTPConnection(*self.http.server_address, timeout=3)
+        try:
+            connection.request(method, path, headers=headers or {})
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        finally:
+            connection.close()
+
+    def test_failure_then_fresh_media_remains_available(self):
+        status, _, _ = self.request('/expired.mp4')
+        self.assertEqual(status, 403)
+        status, headers, data = self.request('/broken.mp4')
+        self.assertEqual((status, headers['Content-Type'], data), (200, 'video/mp4', b'not media'))
+        status, headers, data = self.request('/media/sample.mp4')
+        self.assertEqual((status, headers['Content-Type']), (200, 'video/mp4'))
+        self.assertEqual(data, (server.ROOT / 'media/sample.mp4').read_bytes())
+
+    def test_redirect_points_to_owned_playable_fixture(self):
+        status, headers, _ = self.request('/redirect')
+        self.assertEqual(status, 302)
+        self.assertEqual(headers['Location'], '/media/sample.mp4')
+        self.assertEqual(self.request(headers['Location'])[0], 200)
+
+    def test_byte_ranges_and_head_support_player_probes(self):
+        data = (server.ROOT / 'media/sample.mp4').read_bytes()
+        status, headers, body = self.request('/media/sample.mp4', headers={'Range': 'bytes=4-15'})
+        self.assertEqual((status, body), (206, data[4:16]))
+        self.assertEqual(headers['Content-Range'], f'bytes 4-15/{len(data)}')
+        status, headers, body = self.request('/media/sample.mp4', method='HEAD')
+        self.assertEqual((status, body, int(headers['Content-Length'])), (200, b'', len(data)))
+        self.assertEqual(self.request('/media/sample.mp4', headers={'Range': f'bytes={len(data)}-'})[0], 416)
+
+    def test_session_fixture_rejects_anonymous_receiver(self):
+        self.assertEqual(self.request('/session.mp4')[0], 403)
+        self.assertEqual(self.request('/session.mp4', headers={'Cookie': 'fixture=authorized'})[0], 200)
+
+    def test_signed_query_preserves_fixture_and_missing_media_is_404(self):
+        self.assertEqual(self.request('/media/sample.mp4?token=a%2Fb')[2], self.request('/media/sample.mp4')[2])
+        self.assertEqual(self.request('/media/missing.mp4')[0], 404)
+        self.assertEqual(self.request('/media/../../Package.swift')[0], 404)

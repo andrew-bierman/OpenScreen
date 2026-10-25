@@ -3,11 +3,17 @@
   const scope = '__NAVIGATION_SCOPE__';
   const sent = new Set();
   let reports = 0;
+  const limitations = new Set();
+  const reportLimitation = limitation => {
+    if (limitations.has(limitation)) return;
+    limitations.add(limitation);
+    window.webkit.messageHandlers.discovery.postMessage({scope, limitation});
+  };
   const emit = (value, source, type = '', height = 0) => {
     if (reports >= 160 || typeof value !== 'string' || value.length > 8192) return;
     let url; try { url = new URL(value, document.baseURI); } catch { return; }
     if (!['http:', 'https:'].includes(url.protocol)) {
-      if (url.protocol === 'blob:') window.webkit.messageHandlers.discovery.postMessage({scope, limitation: 'This player uses browser-local media (blob/MSE). Direct TV playback is unavailable.'});
+      if (url.protocol === 'blob:') reportLimitation('This player uses browser-local media (blob/MSE). Direct TV playback is unavailable.');
       return;
     }
     if (sent.has(url.href)) return;
@@ -33,8 +39,11 @@
   new MutationObserver(schedule).observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'type']});
   ['loadedmetadata', 'play', 'durationchange'].forEach(event => document.addEventListener(event, schedule, true));
   try { new PerformanceObserver(list => list.getEntries().slice(-100).forEach(entry => hint(entry.name, '', 'Resource timing hint'))).observe({type: 'resource', buffered: true}); } catch {}
-  document.addEventListener('encrypted', () => window.webkit.messageHandlers.discovery.postMessage({scope, limitation: 'Encrypted media cannot be exported. Use the licensed player.'}), true);
+  document.addEventListener('encrypted', () => reportLimitation('Encrypted media cannot be exported. Use the licensed player.'), true);
   const rescan = () => {
+    // Native navigation reconciliation may have cleared UI messages. Replay the
+    // bounded known limitations once, without reopening the event-flood path.
+    limitations.forEach(limitation => window.webkit.messageHandlers.discovery.postMessage({scope, limitation}));
     sent.clear(); reports = 0; scan();
     performance.getEntriesByType('resource').slice(-100).forEach(entry => hint(entry.name, '', 'Resource timing hint'));
     for (let i = 0; i < Math.min(window.frames.length, 100); i++) window.frames[i].postMessage('openscreen-rescan', '*');
