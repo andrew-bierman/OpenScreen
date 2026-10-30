@@ -140,3 +140,8 @@ test('warnings do not consume the candidate budget and repeated events do not re
   b.window.__openScreenDiscovery.rescan();
   assert.equal(b.messages.length, 324);
 });
+test('resource timing does not mistake query or fragment media references for media paths', () => {
+  const b = browser();
+  b.timing(['https://fixture.test/track?next=movie.mp4', 'https://fixture.test/page#movie.m3u8', 'https://fixture.test/video.MP4?token=abc']);
+  assert.deepEqual(b.messages.map(m => m.url), ['https://fixture.test/video.MP4?token=abc']);
+});

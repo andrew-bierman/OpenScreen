@@ -28,7 +28,8 @@
     }
   };
   const hint = (url, type = '', source = 'Network hint') => {
-    if (/\.m3u8(?:[?#]|$)|\.(mp4|m4v|mov|mpd)(?:[?#]|$)/i.test(url) || /mpegurl|video\/|dash\+xml/i.test(type)) emit(url, source, type);
+    let path; try { path = new URL(url, document.baseURI).pathname; } catch { return; }
+    if (/\.(m3u8|mp4|m4v|mov|mpd)$/i.test(path) || /mpegurl|video\/|dash\+xml/i.test(type)) emit(url, source, type);
   };
   const originalFetch = window.fetch;
   window.fetch = function(...args) { return originalFetch.apply(this, args).then(response => { hint(response.url, response.headers.get('content-type') || '', 'Fetch response hint'); return response; }); };
