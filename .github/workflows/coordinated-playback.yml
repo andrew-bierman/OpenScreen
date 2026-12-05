@@ -1,0 +1,26 @@
+name: Coordinated simulator playback
+on:
+  push:
+    branches: [codex/t009-coordinated-playback]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: coordinated-playback-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  playback:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: python3 scripts/generate-project.py
+      - name: Pair and control playback from iPhone on Apple TV
+        run: bash scripts/test-coordinated-playback.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coordinated-playback-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/coordinated/
+          retention-days: 7

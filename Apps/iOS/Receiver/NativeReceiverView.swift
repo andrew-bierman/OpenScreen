@@ -17,6 +17,11 @@ struct NativeReceiverView: View {
                         "The TV fetches this public source directly. Cookies and browser credentials stay on your phone. Sources requiring a browser session may fail."
                     )
                     Text(model.message).accessibilityIdentifier("receiverStatus")
+                    #if DEBUG
+                        .accessibilityValue(model.status.map {
+                            "\($0.phase) \($0.position * 1000) \($0.currentID?.uuidString ?? "-")"
+                        } ?? "")
+                    #endif
                     if !model.awaitingApproval && !model.connected {
                         Button("Search again") { model.search() }
                         Button("Open Settings") {
