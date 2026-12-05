@@ -18,9 +18,9 @@ struct NativeReceiverView: View {
                     )
                     Text(model.message).accessibilityIdentifier("receiverStatus")
                     #if DEBUG
-                        .accessibilityValue(model.status.map {
-                            "\($0.phase) \($0.position * 1000) \($0.currentID?.uuidString ?? "-")"
-                        } ?? "")
+                        .accessibilityValue(Text(verbatim: model.status.map { status in
+                            "\(status.phase) \(status.position * 1000) \(status.currentID?.uuidString ?? "-")"
+                        } ?? ""))
                     #endif
                     if !model.awaitingApproval && !model.connected {
                         Button("Search again") { model.search() }
