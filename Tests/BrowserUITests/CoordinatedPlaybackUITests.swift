@@ -17,7 +17,11 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 30), .completed)
         media.tap()
         app.buttons["Play"].firstMatch.tap()
-        app.buttons["OpenScreen TV receiver"].tap()
+        let receiver = app.buttons["OpenScreen TV receiver"]
+        XCTAssertTrue(receiver.waitForExistence(timeout: 10), "Playback destination picker did not appear")
+        receiver.tap()
+        XCTAssertTrue(app.navigationBars["Native Apple TV"].waitForExistence(timeout: 10),
+                      "Playback destination picker did not hand off to the TV controls")
         let destination = app.buttons["OpenScreen TV"]
         XCTAssertTrue(app.staticTexts["Nearby TVs"].waitForExistence(timeout: 10))
         XCTAssertTrue(destination.waitForExistence(timeout: 45), "Bonjour did not discover the running TV simulator")
