@@ -63,21 +63,27 @@ curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1
 export TEST_RUNNER_OPENSCREEN_EXTERNAL_PHONE_TEST=1
 run_test() {
     local action=$1 target=$2 scheme=$3 platform=$4 device=$5 only_test=$6
-    local result_args=()
+    local arguments=(-project OpenScreen.xcodeproj -scheme "$scheme"
+        -destination "platform=$platform Simulator,id=$device"
+        -derivedDataPath "$RUNNER_TEMP/openscreen-$target"
+        -parallel-testing-enabled NO "-only-testing:$only_test"
+        CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-)
     if [[ "$action" == test-without-building ]]; then
-        result_args=(-resultBundlePath "$evidence/$target.xcresult")
+        arguments+=(-resultBundlePath "$evidence/$target.xcresult")
     fi
-    xcodebuild -project OpenScreen.xcodeproj -scheme "$scheme" \
-        -destination "platform=$platform Simulator,id=$device" \
-        -derivedDataPath "$RUNNER_TEMP/openscreen-$target" \
-        -parallel-testing-enabled NO "-only-testing:$only_test" \
-        "${result_args[@]}" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- "$action"
+    xcodebuild "${arguments[@]}" "$action"
 }
 
 tv_case=TVUITests/MultiviewUITests/testApproveExternalSimulatorSender
 phone_case=BrowserUITests/CoordinatedPlaybackUITests/testNearbyTVPlaybackAndControls
-run_test build-for-testing tv OpenScreenTV tvOS "$tv" "$tv_case" > "$evidence/tv-build.log" 2>&1
-run_test build-for-testing phone OpenScreen iOS "$phone" "$phone_case" > "$evidence/phone-build.log" 2>&1
+if ! run_test build-for-testing tv OpenScreenTV tvOS "$tv" "$tv_case" > "$evidence/tv-build.log" 2>&1; then
+    tail -n 60 "$evidence/tv-build.log"
+    exit 1
+fi
+if ! run_test build-for-testing phone OpenScreen iOS "$phone" "$phone_case" > "$evidence/phone-build.log" 2>&1; then
+    tail -n 60 "$evidence/phone-build.log"
+    exit 1
+fi
 xcrun simctl bootstatus "$tv" -b
 xcrun simctl bootstatus "$phone" -b
 
@@ -106,3 +112,4 @@ if (counts["passedTests"], counts["failedTests"], counts["skippedTests"]) != (1,
     sys.exit(f"Expected exactly one passing test in {sys.argv[1]}")
 PY
 done
+touch "$evidence/both-tests-passed"

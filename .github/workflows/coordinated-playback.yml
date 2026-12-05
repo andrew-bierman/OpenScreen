@@ -17,7 +17,9 @@ jobs:
       - run: brew install xcodegen
       - run: python3 scripts/generate-project.py
       - name: Pair and control playback from iPhone on Apple TV
-        run: bash scripts/test-coordinated-playback.sh
+        run: |
+          bash scripts/test-coordinated-playback.sh
+          test -f artifacts/coordinated/both-tests-passed
       - uses: actions/upload-artifact@v4
         if: always()
         with:
