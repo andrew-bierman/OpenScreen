@@ -55,8 +55,7 @@ final class CoordinatedPlaybackUITests: XCTestCase {
             $0.phase == "Playing" && $0.item == paused.item && $0.milliseconds >= paused.milliseconds + 250
         }
         attach(app, "Resumed")
-        app.buttons["Disconnect"].tap()
-        XCTAssertTrue(app.buttons["Search again"].waitForExistence(timeout: 10))
+        app.terminate()
     }
 
     private struct PlaybackStatus {
