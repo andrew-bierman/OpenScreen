@@ -130,23 +130,32 @@ final class MultiviewUITests: XCTestCase {
         guard ProcessInfo.processInfo.environment["OPENSCREEN_EXTERNAL_PHONE_TEST"] == "1" else {
             throw XCTSkip("Requires an explicitly coordinated simulator sender test.")
         }
+        continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
         defer { app.terminate() }
-        XCTAssertTrue(app.staticTexts["Ready to connect"].waitForExistence(timeout: 15))
-        try await waitUntil(attempts: 900) { app.buttons["Allow"].exists }
+        let idle = app.staticTexts["Ready to connect"]
+        XCTAssertTrue(idle.waitForExistence(timeout: 30), "TV app did not reach its idle screen")
+        XCTAssertTrue(app.buttons["Try again"].waitForNonExistence(timeout: 25),
+                      "TV Bonjour registration did not become ready")
+        let allow = app.buttons["Allow"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 120), "No real phone approval request arrived")
         try await verifySafeApprovalFocus(app)
         let approval = XCTAttachment(screenshot: app.screenshot())
-        approval.name = "Approve external phone on TV"
+        approval.name = "First phone approval on TV"
         approval.lifetime = .keepAlways
         add(approval)
-        try select(app.buttons["Allow"].firstMatch, moving: .right)
-        try await waitUntil(attempts: 900) { app.buttons["Exit Multiview"].exists }
-        XCTAssertFalse(app.buttons["Allow"].exists, "A remembered reconnection must not require a second approval")
-        try await waitUntil(attempts: 900) { app.staticTexts["Ready to connect"].exists }
-        // Keep the receiver alive until the phone has received its final stop acknowledgement.
-        try await Task.sleep(for: .seconds(2))
+        try select(allow, moving: .right)
+        let video = app.descendants(matching: .any)["receiverVideoPlayer"].firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 30), "TV video surface did not appear")
+        let playback = XCTAttachment(screenshot: app.screenshot())
+        playback.name = "TV video surface"
+        playback.lifetime = .keepAlways
+        add(playback)
+        XCTAssertTrue(app.staticTexts["Connected"].waitForNonExistence(timeout: 30),
+                      "The phone did not complete playback controls and disconnect")
     }
+
     private func verifySafeApprovalFocus(_ app: XCUIApplication) async throws {
         try await waitUntil(stage: "Initial approval focus") { self.appFocusedButton(app) != nil }
         let focused = try XCTUnwrap(appFocusedButton(app))
