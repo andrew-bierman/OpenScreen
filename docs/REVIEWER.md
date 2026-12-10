@@ -1,6 +1,20 @@
 # Reviewer setup and reproducible checks
 
-Status: development qualification, not ready-to-submit App Review notes. No hosted reviewer sample origin has been provisioned. The steps below require the local fixture server. No account, password or pairing code is required. Native Apple TV playback requires the separate OpenScreenTV app and approval using the TV remote.
+The [external reviewer path](#external-reviewer-walkthrough) is pending as of 2026-12-10. The [developer setup](#prerequisites-and-setup) uses a local fixture server. Native Apple TV playback requires OpenScreenTV and approval using the TV remote.
+
+## External reviewer walkthrough
+
+**2026-12-10 · External access pending.** The intended audience is an external store reviewer using an eligible iPhone or iPad and an Apple TV on the same local network. Use the matched OpenScreen sender (`org.openscreen.browser`) and OpenScreenTV receiver (`org.openscreen.receiver`). The [candidate record](RELEASE-CHECKLIST.md#platform-candidate-evidence) lists the proposed 0.1.0 (1) pair at `8a9aa5c`. The reviewer coordinator must confirm both actual build identities before handing over access instructions.
+
+| Input | Prerequisite and owner action |
+| --- | --- |
+| Owned MP4 and HLS | Andrew approves an externally reachable HTTPS origin for the owned [eight-second MP4](../Fixtures/media/sample.mp4) and [HLS master](../Fixtures/media/master.m3u8). The reviewer coordinator needs publication of the MP4, the [nested playlist](../Fixtures/media/vod.m3u8) and its segments with working relative paths, and supplies both exact playable URLs to the reviewer. [Fixture provenance](../Fixtures/README.md) |
+| Companion installation | Andrew approves the distribution method and reviewer access for the matched Apple TV build. The reviewer coordinator needs the approved install link or exact instructions and any required reviewer eligibility or invitation, then confirms that the intended audience can install and open that build alongside the matched sender. |
+
+1. Install the matched sender and companion using the approved access instructions. Open OpenScreenTV and leave it on the Ready to connect screen. Open OpenScreen on the iPhone or iPad and allow its Local Network prompt when requested.
+2. Open the approved sample page containing the MP4. In OpenScreen use **Media**, **Play**, then **OpenScreen TV receiver**. Select the TV under **Nearby TVs**. The sender shows **Waiting for TV approval**. Choose **Allow** with the TV remote.
+3. On the sender choose **Play selected source (replace TV queue)** and confirm moving video and audio on the TV. Repeat with the HLS sample on the matched pair. Use the approved sample pages or play links supplied with the review notes.
+4. The reviewer coordinator records the date, reviewer access context, device/OS and both build identities, the receiver installation and launch result, the MP4 and HLS playback results including nested playlist and segment access, and the on-TV approval result. Link the resulting receipts from the [readiness index](READINESS.md).
 
 ## Prerequisites and setup
 

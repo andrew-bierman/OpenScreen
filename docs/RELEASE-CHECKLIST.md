@@ -29,8 +29,7 @@ The release coordinator should inventory each final archive and regenerate the a
 **2026-12-10 status.** The record review stopped at the first preflight gate. This Linux worktree has no Xcode, and the records contain no current stability clearance or reserved native Mac lane. The last documented TV attempt was the 2026-10-19 read-only `devicectl device info lockState` check. It stopped at CoreDevice error 1011, tunnel unavailable. This review reached no device check. Local Network, discovery, Decline/Allow, MP4, remembered reconnect, Forget and recovery are all pending for the proposed iOS/iPadOS and tvOS pair. [Verification log](VERIFICATION.md) · [Readiness preflight](READINESS.md#bounded-qualification-after-stability-clearance)
 
 1. Andrew and the Mac/storage owner confirm stability clearance and reserve one native lane with no competing job. Check swap and memory pressure, internal free space above 15 GiB and SSD output capacity. Confirm authorized signing and installation for the matched pair, and availability of a physical iPhone or iPad on OS 18+. Wake the known Apple TV on the fixture Mac's trusted LAN and run one bounded read-only reachability check. If any prerequisite fails, retain the result and stop at that step.
-2. Allow up to 15 minutes for the first pass. Open the receiver and sender, serve only the owned fixtures on the trusted LAN, and have the device owner handle the expected Local Network prompt. Open Nearby TVs and record discovery within 30 seconds. Stop if discovery fails. Select the TV, Decline once and verify approval and playback stay blocked. Retry, Allow and play the owned eight-second MP4. Check moving video, audio and Pause/Play.
-3. Reconnect using remembered trust. Background the sender for 15 seconds and verify recovery without duplicate playback. Forget the TV and confirm that reconnect requires approval again. Stop on a crash or resource pressure, preserve logs and end the lane. Record the last attempted step, date, device/OS, both build identities and observed result. Leave trust, device enrollment and network/privacy settings intact. [Hardware walkthrough](release/APPROVAL-AND-HARDWARE.md) · [Reviewer walkthrough](REVIEWER.md)
+2. Allow up to 15 minutes for the first pass. Follow the [hardware walkthrough](release/APPROVAL-AND-HARDWARE.md#smallest-useful-ipad-check-15-minutes-one-sender--one-tv) for LAN setup, discovery, approval, MP4 playback, reconnect, recovery, Forget and cleanup. Stop on discovery failure, a crash or resource pressure. Preserve logs and record the last attempted step, date, device/OS, both build identities and each observed result. [Reviewer walkthrough](REVIEWER.md#external-reviewer-walkthrough)
 
 ## Separate capability evidence
 
@@ -59,7 +58,7 @@ The historical runtime notes do not establish build numbers or a source revision
 - [x] Both targets use deployment 18.0 and version 0.1.0/build 1. DEBUG fixture URL/explicit TV port are compilation guarded. No production manual-port bypass introduced.
 - [x] Read-only signing inventory: one Apple Development identity, no local Apple Distribution identity. Project intentionally has empty team/signing disabled by default; device/distribution overrides are not credentials.
 - [x] Bundled debug GoogleCast.framework contains its own privacy manifest. It declares device ID, diagnostic and interaction data; final privacy-label review cannot assume Data Not Collected merely because app logging is disabled.
-- [x] Store description/privacy/support text drafted in STORE-MATERIALS-DRAFT.md, with unresolved owner fields explicitly marked.
+- [x] Store descriptions, [public-page dispositions](STORE-MATERIALS-DRAFT.md#openscreen-page-dispositions) and pending owner decisions are documented.
 
 ## Open release gates from the October audit
 
@@ -68,7 +67,7 @@ The historical runtime notes do not establish build numbers or a source revision
 - [x] App icon packaging gap fixed using the existing original mark. iOS and tvOS catalogs passed device-platform actool compilation at deployment 18.0 with no warnings/errors; project icon settings added. Unsigned Release archive resource inspection passes; signed export/store validation remains unrun. Reproduce using scripts/generate-app-icons.swift; local compiler evidence is in .build/icon-check/.
 - [ ] Native-resolution draft captures now exist for iPhone (1206×2622), iPad (2064×2752) and TV (3840×2160) under artifacts/release-screenshots and artifacts/release-tv-evidence. Visually inspected; still need final candidate capture/selection, playback states and removal of the iPad app-return breadcrumb. Original JPEG thumbnails must not be upscaled.
 - [ ] Final name clearance, bundle-ID ownership, support contact/URLs, privacy URL, copyright and store metadata decisions are missing.
-- [ ] External reviewer sample delivery and companion receiver distribution path are missing. Current instructions require local developer fixtures.
+- [ ] External reviewer sample delivery and companion receiver distribution await [approval and access checks](REVIEWER.md#external-reviewer-walkthrough).
 
 ## Additional qualification and store gates
 
