@@ -54,6 +54,7 @@ jobs:
       - run: brew install xcodegen
       - run: python3 scripts/generate-project.py
       - name: Start owned fixtures
+        id: fixtures
         run: |
           python3 scripts/serve-fixtures.py > /tmp/openscreen-fixtures.log 2>&1 &
           curl --fail --silent --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/ > /dev/null
@@ -66,11 +67,22 @@ jobs:
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; d=json.load(sys.stdin); print(next(x["udid"] for runtime,items in d["devices"].items() if "iOS" in runtime for x in items if "iPhone" in x["name"]))')
           xcodebuild -project OpenScreen.xcodeproj -scheme OpenScreen -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath DerivedData -resultBundlePath artifacts/iOS.xcresult -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test
       - name: Test native tvOS receiver
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
           TV=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; d=json.load(sys.stdin); print(next(x["udid"] for runtime,items in d["devices"].items() if "tvOS" in runtime for x in items if "Apple TV" in x["name"]))')
-          xcodebuild -project OpenScreen.xcodeproj -scheme OpenScreenTV -destination "platform=tvOS Simulator,id=$TV" -derivedDataPath DerivedDataTV -resultBundlePath artifacts/tvOS.xcresult -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test
+          TV_BUILD_ARGS=(
+            -project OpenScreen.xcodeproj -scheme OpenScreenTV -configuration Debug
+            -destination "platform=tvOS Simulator,id=$TV" -derivedDataPath DerivedDataTV
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
+          )
+          xcodebuild "${TV_BUILD_ARGS[@]}" -resultBundlePath artifacts/tvOS-build.xcresult build-for-testing
+          # The hosted integration tests need the receiver registered before XCTest launches it.
+          xcrun simctl bootstatus "$TV" -b
+          xcrun simctl install "$TV" DerivedDataTV/Build/Products/Debug-appletvsimulator/OpenScreenTV.app
+          xcrun simctl get_app_container "$TV" org.openscreen.receiver app
+          xcodebuild "${TV_BUILD_ARGS[@]}" -resultBundlePath artifacts/tvOS.xcresult test-without-building
       - uses: actions/upload-artifact@v4
         if: always()
         with:
