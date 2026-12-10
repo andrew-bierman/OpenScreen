@@ -131,12 +131,20 @@ final class ReceiverApprovalServer {
               let request = pending, request.id == id,
               request.fingerprint == client.channel.peerFingerprint else { return }
         do {
-            try trustStore.remember(fingerprint: request.fingerprint, name: request.name)
-            authorize(id, client: client, hello: hello)
+            try Self.persistApproval(request, in: trustStore) {
+                authorize(id, client: client, hello: hello)
+            }
         } catch {
             message = "Could not remember this phone. Remove a saved phone or try again."
             reject(id, decision: .declined)
         }
+    }
+
+    // Keep authorization behind successful persistence; independently testable without a transport.
+    static func persistApproval(_ request: PendingApproval, in trustStore: DeviceTrustStore,
+                                authorize: () -> Void) throws {
+        try trustStore.remember(fingerprint: request.fingerprint, name: request.name)
+        authorize()
     }
 
     func declinePending(requestID: UUID) {

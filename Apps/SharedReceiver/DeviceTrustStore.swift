@@ -70,6 +70,7 @@ final class DeviceTrustStore {
     private(set) var records: [TrustedDevice]
     private let query: [String: Any]
     private let inMemory: Bool
+    private var persistenceWriter: ((Data) throws -> Void)?
 
     init(namespace: String, inMemory: Bool = false) throws {
         let service = try DeviceKeychain.service(namespace: namespace)
@@ -89,6 +90,12 @@ final class DeviceTrustStore {
             }
             records = decoded
         } else { records = [] }
+    }
+
+    // Synthetic persistence seam: initialization never reads the Keychain.
+    convenience init(namespace: String, persistenceWriter: @escaping (Data) throws -> Void) throws {
+        try self.init(namespace: namespace, inMemory: true)
+        self.persistenceWriter = persistenceWriter
     }
 
     func contains(fingerprint: String) -> Bool {
@@ -117,7 +124,11 @@ final class DeviceTrustStore {
     func forgetAll() throws { try persist([]) }
 
     private func persist(_ updated: [TrustedDevice]) throws {
-        if !inMemory { try DeviceKeychain.write(JSONEncoder().encode(updated), query: query) }
+        if let persistenceWriter {
+            try persistenceWriter(JSONEncoder().encode(updated))
+        } else if !inMemory {
+            try DeviceKeychain.write(JSONEncoder().encode(updated), query: query)
+        }
         records = updated
     }
 }

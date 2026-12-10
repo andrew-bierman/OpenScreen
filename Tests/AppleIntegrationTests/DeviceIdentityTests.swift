@@ -1,4 +1,5 @@
 import XCTest
+import Security
 @testable import OpenScreen
 
 @MainActor
@@ -36,6 +37,62 @@ final class DeviceIdentityTests: XCTestCase {
         try store.forgetAll()
         XCTAssertTrue(store.records.isEmpty)
     }
+
+    #if QUALIFICATION_SYNTHETIC_PERSISTENCE
+    func testPersistenceFailurePreservesTrustAndPreventsApproval() throws {
+        XCTAssertEqual(ProcessInfo.processInfo.environment["OPENSCREEN_SYNTHETIC_PERSISTENCE"], "1")
+        XCTAssertTrue(OpenScreenApp.syntheticHostInitialized, "Must run inside the inert qualification host")
+        var savedData: Data?
+        var writeAttempts = 0
+        var shouldFail = false
+        let store = try DeviceTrustStore(namespace: "tests.synthetic-write-failure", persistenceWriter: { data in
+            writeAttempts += 1
+            if shouldFail { throw DeviceTrustError.keychain(errSecNotAvailable) }
+            savedData = data
+        })
+        let existing = String(repeating: "a", count: 64)
+        let newcomer = String(repeating: "b", count: 64)
+        try store.remember(fingerprint: existing, name: "Existing phone")
+        let originalRecords = store.records
+        let originalData = try XCTUnwrap(savedData)
+        shouldFail = true
+        var authorizationCount = 0
+        let request = PendingApproval(id: UUID(), name: "New phone", fingerprint: newcomer)
+        XCTAssertThrowsError(try ReceiverApprovalServer.persistApproval(request, in: store) {
+            authorizationCount += 1
+        }) { error in
+            guard case DeviceTrustError.keychain(let status) = error else {
+                return XCTFail("Expected injected Keychain failure, got \(error)")
+            }
+            XCTAssertEqual(status, errSecNotAvailable)
+        }
+        XCTAssertEqual(writeAttempts, 2)
+        XCTAssertEqual(authorizationCount, 0)
+        XCTAssertFalse(store.contains(fingerprint: newcomer))
+        XCTAssertEqual(store.records, originalRecords)
+        XCTAssertEqual(savedData, originalData)
+
+        // Failed renames and removals must also leave existing trust intact.
+        XCTAssertThrowsError(try store.remember(fingerprint: existing, name: "Renamed phone"))
+        XCTAssertThrowsError(try store.forget(fingerprint: existing))
+        XCTAssertThrowsError(try store.forgetAll())
+        XCTAssertEqual(writeAttempts, 5)
+        XCTAssertEqual(store.records, originalRecords)
+        XCTAssertEqual(savedData, originalData)
+
+        // Positive control: authorization runs only after the synthetic write commits.
+        shouldFail = false
+        try ReceiverApprovalServer.persistApproval(request, in: store) {
+            authorizationCount += 1
+            XCTAssertTrue(store.contains(fingerprint: newcomer))
+            XCTAssertEqual(try? JSONDecoder().decode([TrustedDevice].self, from: savedData ?? Data()), store.records)
+        }
+        XCTAssertEqual(writeAttempts, 6)
+        XCTAssertEqual(authorizationCount, 1)
+        XCTAssertEqual(store.records.count, 2)
+    }
+
+    #endif
 
     func testInMemoryStoresStayIsolatedAndInvalidNamespacesFailClosed() throws {
         for invalid in ["", "../other", "shared namespace", String(repeating: "x", count: 129)] {

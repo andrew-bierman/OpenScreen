@@ -13,6 +13,7 @@ struct OpenScreenTVApp: App {
                     Text("OpenScreen").font(.largeTitle)
                     if host.hasMedia {
                         VideoPlayer(player: host.player)
+                            .accessibilityIdentifier("receiverVideoPlayer")
                     } else {
                         ContentUnavailableView("Ready to connect", systemImage: "tv", description: Text("Choose this TV in OpenScreen on your iPhone or iPad. Approve the first connection here."))
                             .accessibilityIdentifier("receiverReadyScreen")

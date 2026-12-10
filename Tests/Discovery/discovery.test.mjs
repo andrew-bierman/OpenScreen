@@ -1,0 +1,147 @@
+// Execute the production script with a minimal browser boundary, not a discovery rewrite.
+// Real WebKit, network and content-blocking acceptance remain Apple integration tests.
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+const script = readFileSync(new URL('../../Apps/iOS/Resources/Discovery.js', import.meta.url), 'utf8');
+const media = src => ({src, getAttribute: () => src});
+function browser(nodes = [], {scope = '__NAVIGATION_SCOPE__', receive = () => {}} = {}) {
+  const messages = [], events = {}, windowEvents = {}, timers = [];
+  let mutation, timing;
+  const document = {baseURI: 'https://fixture.test/path/', title: 'Fixture',
+    querySelectorAll: () => nodes, addEventListener: (name, fn) => { events[name] = fn; }};
+  const window = {frames: [], parent: {}, webkit: {messageHandlers: {discovery: {postMessage: m => { messages.push(m); receive(m); }}}},
+    fetch: async response => response, addEventListener: (name, fn) => { windowEvents[name] = fn; }};
+  class XHR { open() {} addEventListener() {} }
+  vm.runInNewContext(script.replaceAll('__NAVIGATION_SCOPE__', scope), {window, document, location: {href: document.baseURI}, URL,
+    XMLHttpRequest: XHR, MutationObserver: class { constructor(fn) { mutation = fn; } observe() {} },
+    PerformanceObserver: class { constructor(fn) { timing = fn; } observe() {} },
+    performance: {getEntriesByType: () => []}, setTimeout: fn => timers.push(fn)});
+  return {window, messages, events, windowEvents, nodes,
+    mutate() { mutation(); }, flush() { while (timers.length) timers.shift()(); },
+    timing(urls) { timing({getEntries: () => urls.map(name => ({name}))}); }};
+}
+
+test('relative URLs resolve and signed identities remain distinct without token rewriting', () => {
+  const b = browser([media('../a.mp4?token=a%2Fb&x=1'), media('../a.mp4?token=a%2Fb&x=1'), media('../a.mp4?token=b')]);
+  assert.deepEqual(b.messages.map(m => m.url), ['https://fixture.test/a.mp4?token=a%2Fb&x=1', 'https://fixture.test/a.mp4?token=b']);
+  assert.ok(b.messages.every(m => m.scope === '__NAVIGATION_SCOPE__'));
+});
+test('dynamic mutation batches scans and emits newly inserted media', () => {
+  const b = browser(); b.nodes.push(media('new.m3u8')); b.mutate(); b.mutate();
+  assert.equal(b.messages.length, 0); b.flush(); assert.equal(b.messages.length, 1);
+});
+test('unsupported schemes and malformed URLs are not cast candidates', () => {
+  const b = browser(['data:video/mp4,test', 'file:///test.mp4', 'javascript:alert(1)', 'http://[', 'blob:https://fixture.test/id'].map(media));
+  assert.equal(b.messages.filter(m => m.url).length, 0);
+  assert.equal(b.messages.filter(m => m.limitation).length, 1);
+});
+test('blob-heavy pages and repeated encrypted events emit each limitation once per document', () => {
+  const b = browser(Array.from({length: 500}, (_, i) => media(`blob:https://fixture.test/${i}`)));
+  for (let i = 0; i < 50; i++) { b.events.encrypted(); b.mutate(); b.flush(); }
+  assert.equal(b.messages.length, 2);
+});
+test('explicit rescans replay limitations for native reconciliation and rediscover valid media', () => {
+  const b = browser([media('blob:https://fixture.test/id'), media('a.mp4')]);
+  for (let i = 0; i < 10; i++) b.window.__openScreenDiscovery.rescan();
+  assert.equal(b.messages.filter(m => m.limitation).length, 11);
+  assert.equal(b.messages.filter(m => m.url).length, 11);
+});
+test('candidate report budget remains bounded and a deliberate rescan resets it', () => {
+  const b = browser(Array.from({length: 600}, (_, i) => media(`${i}.mp4`)));
+  assert.equal(b.messages.length, 160);
+  b.window.__openScreenDiscovery.rescan(); assert.equal(b.messages.length, 320);
+});
+test('fetch MIME hint discovers extensionless media and preserves the original response', async () => {
+  const b = browser();
+  const response = {url: 'https://fixture.test/stream?token=x', headers: {get: () => 'application/vnd.apple.mpegurl'}};
+  assert.equal(await b.window.fetch(response), response);
+  assert.equal(b.messages[0].url, response.url);
+});
+test('resource timing ignores ordinary requests and recognizes case-insensitive media extensions', () => {
+  const b = browser(); b.timing(['https://fixture.test/ad.js', 'https://fixture.test/a.M3U8?x=1']);
+  assert.deepEqual(b.messages.map(m => m.url), ['https://fixture.test/a.M3U8?x=1']);
+});
+test('unrelated window messages cannot trigger parent rescan', () => {
+  const b = browser([media('a.mp4')]);
+  b.windowEvents.message({data: 'openscreen-rescan', source: {}}); assert.equal(b.messages.length, 1);
+  b.windowEvents.message({data: 'openscreen-rescan', source: b.window.parent}); assert.equal(b.messages.length, 2);
+});
+test('limitation flood does not prevent a later playable source', () => {
+  const b = browser([media('blob:https://fixture.test/id')]);
+  for (let i = 0; i < 200; i++) b.events.encrypted();
+  b.nodes.push(media('recovered.mp4')); b.mutate(); b.flush();
+  assert.equal(b.messages.filter(m => m.url)[0].url, 'https://fixture.test/path/recovered.mp4');
+  assert.equal(b.messages.filter(m => m.limitation).length, 2);
+});
+test('rescan restores encrypted warning and a new document gets fresh limitation state', () => {
+  const b = browser(); b.events.encrypted(); b.window.__openScreenDiscovery.rescan();
+  assert.equal(b.messages.length, 2);
+  assert.equal(b.messages[0].limitation, b.messages[1].limitation);
+  const next = browser(); next.events.encrypted(); assert.equal(next.messages.length, 1);
+});
+
+test('native reset can recover warnings without another media event', () => {
+  // Model only the native scope guard and display reset; actual WK ordering is an Apple gate.
+  let displayed;
+  const b = browser([media('blob:https://fixture.test/id')], {scope: 'document-a', receive: m => {
+    if (m.scope === 'document-a' && m.limitation) displayed = m.limitation;
+  }});
+  b.events.encrypted();
+  const expected = displayed;
+  displayed = undefined;
+  b.window.__openScreenDiscovery.rescan();
+  assert.equal(displayed, expected);
+  assert.equal(b.messages.length, 4);
+});
+test('new navigation gets fresh warnings while old document messages retain their old scope', () => {
+  let activeScope = 'document-a';
+  const accepted = [];
+  const receive = m => { if (m.scope === activeScope) accepted.push(m); };
+  const old = browser([media('blob:https://fixture.test/id')], {scope: activeScope, receive});
+  assert.equal(accepted.length, 1);
+  activeScope = 'document-b';
+  const next = browser([media('blob:https://fixture.test/id')], {scope: activeScope, receive});
+  old.events.encrypted(); old.window.__openScreenDiscovery.rescan();
+  assert.equal(accepted.length, 2);
+  next.events.encrypted();
+  assert.equal(accepted.length, 3);
+  assert.equal(accepted.at(-1).scope, 'document-b');
+});
+test('frame-local warning state does not suppress a sibling frame with the same navigation scope', () => {
+  const first = browser([media('blob:https://fixture.test/one')], {scope: 'shared-navigation'});
+  const second = browser([media('blob:https://fixture.test/two')], {scope: 'shared-navigation'});
+  for (let i = 0; i < 20; i++) { first.events.play(); second.events.loadedmetadata(); }
+  first.flush(); second.flush();
+  assert.equal(first.messages.length, 1); assert.equal(second.messages.length, 1);
+});
+test('repeated media events still discover changed sources after warnings', () => {
+  const b = browser([media('blob:https://fixture.test/id')]);
+  b.events.encrypted();
+  b.nodes[0] = media('stream.m3u8?token=first');
+  b.events.loadedmetadata(); b.flush();
+  b.events.play(); b.flush(); // Same source remains deduplicated.
+  b.nodes[0] = media('stream.m3u8?token=refreshed');
+  b.events.durationchange(); b.flush();
+  assert.deepEqual(b.messages.filter(m => m.url).map(m => m.url), [
+    'https://fixture.test/path/stream.m3u8?token=first',
+    'https://fixture.test/path/stream.m3u8?token=refreshed'
+  ]);
+  assert.equal(b.messages.filter(m => m.limitation).length, 2);
+});
+test('warnings do not consume the candidate budget and repeated events do not reopen either budget', () => {
+  const b = browser([media('blob:https://fixture.test/id')]);
+  b.events.encrypted();
+  b.nodes.splice(0, 1, ...Array.from({length: 500}, (_, i) => media(`${i}.mp4`)));
+  for (let i = 0; i < 20; i++) { b.events.encrypted(); b.mutate(); b.flush(); }
+  assert.equal(b.messages.filter(m => m.url).length, 160);
+  assert.equal(b.messages.filter(m => m.limitation).length, 2);
+  b.window.__openScreenDiscovery.rescan();
+  assert.equal(b.messages.length, 324);
+});
+test('resource timing does not mistake query or fragment media references for media paths', () => {
+  const b = browser();
+  b.timing(['https://fixture.test/track?next=movie.mp4', 'https://fixture.test/page#movie.m3u8', 'https://fixture.test/video.MP4?token=abc']);
+  assert.deepEqual(b.messages.map(m => m.url), ['https://fixture.test/video.MP4?token=abc']);
+});

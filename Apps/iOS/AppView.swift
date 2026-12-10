@@ -11,6 +11,19 @@ struct AppView: View {
     @State private var showPlayer = false
     @State private var receiverSource: MediaCandidate?
     @State private var pendingSource: MediaCandidate?
+    @State private var selectedDestination: PlaybackDestination?
+
+    private enum PlaybackDestination {
+        case local(MediaCandidate)
+        case cast(MediaCandidate)
+        case receiver(MediaCandidate)
+
+        var source: MediaCandidate {
+            switch self {
+            case .local(let source), .cast(let source), .receiver(let source): source
+            }
+        }
+    }
     @Environment(\.scenePhase) private var scenePhase
     var body: some View {
         BrowserView(
@@ -23,27 +36,25 @@ struct AppView: View {
                 receiver.closePrivateSession()
             }
         )
-        .confirmationDialog(
-            "Play video",
-            isPresented: Binding(
-                get: { pendingSource != nil }, set: { if !$0 { pendingSource = nil } }),
-            presenting: pendingSource
-        ) { source in
-            Button("This device or AirPlay") {
-                playback.play(source)
-                showPlayer = true
-                pendingSource = nil
+        .sheet(item: $pendingSource, onDismiss: presentSelectedDestination) { source in
+            NavigationStack {
+                Form {
+                    Section {
+                        Button("This device or AirPlay") { selectDestination(.local(source)) }
+                        Button("Chromecast or Google TV") { selectDestination(.cast(source)) }
+                        Button("OpenScreen TV receiver") { selectDestination(.receiver(source)) }
+                    } footer: {
+                        Text("Choose where to play. A source may still require its website session.")
+                    }
+                }
+                .navigationTitle("Play video")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { pendingSource = nil }
+                    }
+                }
             }
-            Button("Chromecast or Google TV") {
-                castSource = source
-                pendingSource = nil
-            }
-            Button("OpenScreen TV receiver") {
-                receiverSource = source
-                pendingSource = nil
-            }
-        } message: { _ in
-            Text("Choose where to play. A source may still require its website session.")
         }
         .task { cast.start() }
         .sheet(isPresented: $showCastControls) { GoogleCastView(candidate: nil, controller: cast) }
@@ -86,8 +97,29 @@ struct AppView: View {
                     receiver.cancelPairing()
                 }
                 if castSource?.isPrivate == true { castSource = nil }
+                if selectedDestination?.source.isPrivate == true { selectedDestination = nil }
                 if pendingSource?.isPrivate == true { pendingSource = nil }
             }
+        }
+    }
+
+    private func selectDestination(_ destination: PlaybackDestination) {
+        selectedDestination = destination
+        pendingSource = nil
+    }
+
+    private func presentSelectedDestination() {
+        guard let destination = selectedDestination else { return }
+        selectedDestination = nil
+        guard scenePhase != .background || !destination.source.isPrivate else { return }
+        switch destination {
+        case .local(let source):
+            playback.play(source)
+            showPlayer = true
+        case .cast(let source):
+            castSource = source
+        case .receiver(let source):
+            receiverSource = source
         }
     }
 }

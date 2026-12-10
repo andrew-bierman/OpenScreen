@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run on a disposable GitHub-hosted VM. Never select simulators on a shared host.
+if [[ "${GITHUB_ACTIONS:-}" != true || "${RUNNER_ENVIRONMENT:-}" != github-hosted ]]; then
+    echo "This test requires an isolated GitHub-hosted macOS runner." >&2
+    exit 1
+fi
+
+evidence="$PWD/artifacts/coordinated"
+mkdir -p "$evidence"
+{
+    git rev-parse HEAD
+    xcodebuild -version
+    shasum -a 256 Fixtures/media/sample.mp4
+} > "$evidence/provenance.txt"
+
+xcrun simctl list devices available -j > "$evidence/devices.json"
+select_device() {
+    python3 - "$evidence/devices.json" "$1" "$2" <<'PY'
+import json
+import sys
+
+path, platform, prefix = sys.argv[1:]
+with open(path) as source:
+    devices = json.load(source)["devices"]
+for runtime, entries in devices.items():
+    if runtime.startswith("com.apple.CoreSimulator.SimRuntime." + platform + "-"):
+        for device in entries:
+            if device["name"].startswith(prefix):
+                print(device["udid"])
+                sys.exit()
+sys.exit(f"No available {prefix} in a {platform} runtime")
+PY
+}
+phone=$(select_device iOS iPhone)
+tv=$(select_device tvOS 'Apple TV')
+printf 'iOS device %s\ntvOS device %s\n' "$phone" "$tv" >> "$evidence/provenance.txt"
+
+fixture_pid=
+tv_test_pid=
+recording_pid=
+cleanup() {
+    if [[ -n "$recording_pid" ]]; then
+        kill -INT "$recording_pid" 2>/dev/null || true
+        wait "$recording_pid" 2>/dev/null || true
+    fi
+    if [[ -n "$tv_test_pid" ]]; then
+        kill "$tv_test_pid" 2>/dev/null || true
+        wait "$tv_test_pid" 2>/dev/null || true
+    fi
+    if [[ -n "$fixture_pid" ]]; then
+        kill "$fixture_pid" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+
+python3 scripts/serve-fixtures.py > "$evidence/fixture.log" 2>&1 &
+fixture_pid=$!
+curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 \
+    http://127.0.0.1:8765/media/sample.mp4 | cmp Fixtures/media/sample.mp4 -
+
+export TEST_RUNNER_OPENSCREEN_EXTERNAL_PHONE_TEST=1
+run_test() {
+    local action=$1 target=$2 scheme=$3 platform=$4 device=$5 only_test=$6
+    local arguments=(-project OpenScreen.xcodeproj -scheme "$scheme"
+        -destination "platform=$platform Simulator,id=$device"
+        -derivedDataPath "$RUNNER_TEMP/openscreen-$target"
+        -parallel-testing-enabled NO "-only-testing:$only_test"
+        CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-)
+    if [[ "$action" == test-without-building ]]; then
+        arguments+=(-resultBundlePath "$evidence/$target.xcresult")
+    fi
+    xcodebuild "${arguments[@]}" "$action"
+}
+
+tv_case=TVUITests/MultiviewUITests/testApproveExternalSimulatorSender
+phone_case=BrowserUITests/CoordinatedPlaybackUITests/testNearbyTVPlaybackAndControls
+if ! run_test build-for-testing tv OpenScreenTV tvOS "$tv" "$tv_case" > "$evidence/tv-build.log" 2>&1; then
+    tail -n 60 "$evidence/tv-build.log"
+    exit 1
+fi
+if ! run_test build-for-testing phone OpenScreen iOS "$phone" "$phone_case" > "$evidence/phone-build.log" 2>&1; then
+    tail -n 60 "$evidence/phone-build.log"
+    exit 1
+fi
+xcrun simctl bootstatus "$tv" -b
+xcrun simctl bootstatus "$phone" -b
+
+xcrun simctl io "$tv" recordVideo --codec=h264 "$evidence/tv-visual.mp4" > "$evidence/recording.log" 2>&1 &
+recording_pid=$!
+run_test test-without-building tv OpenScreenTV tvOS "$tv" "$tv_case" > "$evidence/tv-test.log" 2>&1 &
+tv_test_pid=$!
+phone_result=0
+run_test test-without-building phone OpenScreen iOS "$phone" "$phone_case" > "$evidence/phone-test.log" 2>&1 || phone_result=$?
+tv_result=0
+wait "$tv_test_pid" || tv_result=$?
+tv_test_pid=
+tail -n 35 "$evidence/phone-test.log" "$evidence/tv-test.log"
+[[ "$phone_result" == 0 && "$tv_result" == 0 ]]
+
+# xcodebuild can exit zero for an opted-out or accidentally unselected test.
+for target in phone tv; do
+    xcrun xcresulttool get test-results summary --path "$evidence/$target.xcresult" > "$evidence/$target-summary.json"
+    python3 - "$evidence/$target-summary.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    counts = json.load(source)
+if (counts["passedTests"], counts["failedTests"], counts["skippedTests"]) != (1, 0, 0):
+    sys.exit(f"Expected exactly one passing test in {sys.argv[1]}")
+PY
+done
+touch "$evidence/both-tests-passed"
