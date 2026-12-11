@@ -7,9 +7,12 @@ Local draft only. Nothing in this file has been published or submitted. Do not s
 - Name: OpenScreen (working name; final clearance/ownership decision remains open).
 - Subtitle: Browse and play web video
 - Keywords: browser,video,player,queue,bookmarks,multiview
-- Version/build currently configured: 0.1.0 / 1 for both apps. Valid format, not proof of availability in App Store Connect.
-- Support contact, support URL, privacy URL, copyright owner/year and territories: owner must confirm.
-- Bundle identifiers: org.openscreen.browser and org.openscreen.receiver. Account ownership/availability and companion distribution have not been verified.
+- Version/build currently configured: 1.0.0 / 1 for both apps.
+- Support URL: `https://biermancollective.com/support`
+- Privacy URL: `https://biermancollective.com/privacy-policy`
+- Support contact, copyright owner/year and territories: Bierman Collective LLC (admin@biermancollective.com / privacy@biermancollective.com); owner confirms territories.
+- Bundle identifiers: `com.biermancollective.openscreen.app` (iOS/iPadOS) and `com.biermancollective.openscreen.tv` (tvOS).
+- Export compliance: `ITSAppUsesNonExemptEncryption` set to `false` (`NO`) in both Info.plists.
 
 Description draft:
 
@@ -51,7 +54,7 @@ Check current [Apple screenshot specifications](https://developer.apple.com/help
 
 ## Owner/account decisions before distribution
 
-- Confirm final product name, bundle IDs, support contact and published URLs.
+- Confirm final product name, bundle IDs (`com.biermancollective.openscreen.app` / `com.biermancollective.openscreen.tv`), support contact, and published URLs (`https://biermancollective.com/support`, `https://biermancollective.com/privacy-policy`).
 - Complete age-rating answers for unrestricted web navigation; do not guess a rating from the video-player feature alone.
 - Determine export-compliance answers from the actual cryptography/dependency use; ITSAppUsesNonExemptEncryption is deliberately not guessed.
 - Confirm distribution signing/profiles and companion availability. A local Apple Development identity is present; no local Apple Distribution identity was found. No credentials or profiles were created.
@@ -70,10 +73,10 @@ Recommended drafts based on this repository, requiring owner decisions:
 | --- | --- |
 | Names | Keep OpenScreen and OpenScreenTV; owner confirms clearance and listing availability. |
 | Subtitle | Browse and play web video (existing draft). |
-| Bundle IDs | Preserve org.openscreen.browser and org.openscreen.receiver if the owner's team controls them; otherwise decide before provisioning. |
-| Version/build | Retain 0.1.0 / 1 for local qualification; confirm unused build/version before any distribution. |
-| Copyright | 2026 OpenScreen contributors matches LICENSE; owner must confirm the legal store copyright holder and seller. Do not infer a company from other projects. |
-| Contacts/URLs | No repository-grounded public domain or contact is verified. Owner supplies privacy/support HTTPS URLs and a monitored contact. |
+| Bundle IDs | `com.biermancollective.openscreen.app` (iOS/iPadOS) and `com.biermancollective.openscreen.tv` (tvOS). |
+| Version/build | `1.0.0 / 1` for both apps; confirm unused build/version before distribution. |
+| Copyright | 2026 Bierman Collective LLC (or confirm legal store copyright holder and seller). |
+| Contacts/URLs | Support: `https://biermancollective.com/support` (admin@biermancollective.com); Privacy: `https://biermancollective.com/privacy-policy` (privacy@biermancollective.com). |
 | Companion distribution | Owner chooses and establishes access to both apps for reviewers; local fixtures alone are insufficient. |
 | Privacy labels | Retain the three Cast categories as provisional unlinked/nontracking Analytics + App Functionality; approve only after SDK behavior and corrected reports are reconciled. |
 | Age/export/territories | Owner completes unrestricted browsing and cryptography questionnaires and chooses territories; no numeric age rating or encryption exemption is guessed. |

@@ -10,6 +10,10 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     let webView: WKWebView
     var title = "New Tab"
     var address = ""
+    var isLoading = false
+    var estimatedProgress: Double = 0
+    var canGoBack = false
+    var canGoForward = false
     var candidates: [MediaCandidate] = []
     var limitation: String?
     var errorMessage: String?
@@ -18,6 +22,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     var protectionReady = false
     var protectionError: String?
     var onVisit: ((BrowserTab) -> Void)?
+    private var kvoObservations: [NSKeyValueObservation] = []
     private var disabledHosts: Set<String> = []
     private var popupHosts: Set<String> = []
     private var scope = UUID().uuidString
@@ -40,6 +45,20 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         configuration.userContentController.add(WeakDiscoveryHandler(owner: self), name: "discovery")
+        kvoObservations = [
+            webView.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in self?.isLoading = view.isLoading }
+            },
+            webView.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in self?.estimatedProgress = view.estimatedProgress }
+            },
+            webView.observe(\.canGoBack, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in self?.canGoBack = view.canGoBack }
+            },
+            webView.observe(\.canGoForward, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in self?.canGoForward = view.canGoForward }
+            }
+        ]
         installScript()
         compileProtection()
     }
@@ -80,6 +99,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
 
     func close() {
         documentRevision += 1
+        kvoObservations.removeAll()
         webView.stopLoading()
         pendingURL = nil
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "discovery")

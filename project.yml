@@ -1,6 +1,6 @@
 name: OpenScreen
 options:
-  bundleIdPrefix: org.openscreen
+  bundleIdPrefix: com.biermancollective.openscreen
   deploymentTarget:
     iOS: '18.0'
     tvOS: '18.0'
@@ -57,8 +57,9 @@ targets:
       path: Apps/iOS/Info.plist
       properties:
         CFBundleDisplayName: OpenScreen
-        CFBundleShortVersionString: '0.1.0'
+        CFBundleShortVersionString: '1.0.0'
         CFBundleVersion: '1'
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
         NSLocalNetworkUsageDescription: Find Cast devices and control your paired OpenScreen TV receiver on your Wi-Fi network.
@@ -71,7 +72,7 @@ targets:
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.openscreen.browser
+        PRODUCT_BUNDLE_IDENTIFIER: com.biermancollective.openscreen.app
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # The official binary module map omits its own framework link directive.
         OTHER_LDFLAGS: ['$(inherited)', '-framework', GoogleCast]
@@ -104,8 +105,9 @@ targets:
       path: Apps/tvOS/Info.plist
       properties:
         CFBundleDisplayName: OpenScreen
-        CFBundleShortVersionString: '0.1.0'
+        CFBundleShortVersionString: '1.0.0'
         CFBundleVersion: '1'
+        ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: Accept encrypted playback commands from your explicitly paired phone.
         NSBonjourServices: ['_openscreen2._tcp', '_openscreen._tcp']
         NSAppTransportSecurity:
@@ -113,7 +115,7 @@ targets:
           NSAllowsLocalNetworking: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.openscreen.receiver
+        PRODUCT_BUNDLE_IDENTIFIER: com.biermancollective.openscreen.tv
         ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
   BrowserIntegrationTests:
     type: bundle.unit-test
