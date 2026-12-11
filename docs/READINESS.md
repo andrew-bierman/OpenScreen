@@ -12,9 +12,9 @@ Both unsigned arm64 Release archives and corrected Xcode privacy reports are ver
 | --- | --- | --- |
 | Name | OpenScreen | OpenScreenTV |
 | Subtitle | Browse and play web video | Approved playback on Apple TV |
-| Bundle ID | org.openscreen.browser | org.openscreen.receiver |
+| Bundle ID | `com.biermancollective.openscreen.app` | `com.biermancollective.openscreen.tv` |
 | Minimum OS | iOS/iPadOS 18 | tvOS 18 |
-| Version/build | 0.1.0 / 1 | 0.1.0 / 1 |
+| Version/build | 1.0.0 / 1 | 1.0.0 / 1 |
 | Primary role | Browser, media discovery and playback controller | Companion receiver requiring on-TV approval |
 | Keywords draft | browser,video,player,queue,bookmarks,multiview | video,receiver,queue,multiview,player |
 | Privacy draft | Three Cast categories, unlinked/nontracking; Analytics and App Functionality, pending owner SDK review | No collected-data declaration in corrected archive; final owner confirmation pending |
@@ -23,7 +23,7 @@ TV description draft: OpenScreenTV receives supported video selected in the sepa
 
 Phone description and shared privacy/support copy: STORE-MATERIALS-DRAFT.md. Do not describe TV as a standalone web browser or claim hardware qualification, 4K Multiview, subtitles or relay support. Distinct current bundle identifiers require an explicit owner decision on companion listing/distribution; do not assume a unified store record.
 
-Support/privacy links are intentionally not fake URLs: OWNER_SUPPORT_HTTPS_URL and OWNER_PRIVACY_HTTPS_URL remain unprovided. Recommended paths on an owner-confirmed existing domain are `/openscreen/support` and `/openscreen/privacy`; no domain ownership, hosting, publication or availability is claimed. Reviewer sample origin and companion installation link must also be supplied before external review.
+Generalized support and privacy URLs are live on Bierman Collective's domain: `https://biermancollective.com/support` and `https://biermancollective.com/privacy-policy` (used across OpenScreen's store metadata instead of per-app routes). Reviewer sample origin and companion installation link must still be supplied before external review.
 
 ## Signing: existing assets before new credentials
 
@@ -47,7 +47,6 @@ First do a bounded read-only physical TV reachability check. If reachable, use t
 
 ## Account/site evidence update
 
-Use Bierman Collective LLC as proposed release team. Existing coordinator audit confirms Account Holder/Admin and cloud-managed distribution access; exact identifier registration remains under read-only inspection. Existing site sources supply admin@biermancollective.com and privacy@biermancollective.com. General policy is live at https://biermancollective.com/privacy-policy . Proposed app-specific routes are /apps/openscreen/support and /apps/openscreen/privacy on that domain, not yet published. Concrete page drafts, narrowly scoped approval wording and the 15-minute iPad/TV pass are in [release/APPROVAL-AND-HARDWARE.md](release/APPROVAL-AND-HARDWARE.md). These findings replace the earlier wholly unspecified domain/contact/team placeholders; no assets or pages have been provisioned.
+Use Bierman Collective LLC as release team (`DEVELOPMENT_TEAM=666HGMV2LU`, `ITSAppUsesNonExemptEncryption=false` in both Info.plists). Existing site sources supply `admin@biermancollective.com` and `privacy@biermancollective.com`. Generalized support and privacy policy pages are live at `https://biermancollective.com/support` and `https://biermancollective.com/privacy-policy`. Concrete page drafts, narrowly scoped approval wording and the 15-minute iPad/TV pass are in [release/APPROVAL-AND-HARDWARE.md](release/APPROVAL-AND-HARDWARE.md).
 
-
-Exact identifier follow-up: the coordinator's official Developer App ID searches under Bierman Collective LLC found no org.openscreen.browser or org.openscreen.receiver. ASC name search found no OpenScreen record; differently named records and global identifier/name availability remain unverified. The approval document now proposes those two registrations and separate iOS/tvOS app records, with existing cloud signing and only required matching profiles. No account change was made.
+Bundle identifiers are updated to `com.biermancollective.openscreen.app` (iOS/iPadOS) and `com.biermancollective.openscreen.tv` (tvOS) at `1.0.0 (1)`. Explicit App IDs and separate iOS/tvOS App Store Connect records must be registered under Team `666HGMV2LU` before distribution upload.
