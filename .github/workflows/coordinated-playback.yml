@@ -1,15 +1,20 @@
 name: Coordinated simulator playback
+# Public CI runs on all refs. Private macOS jobs require manual dispatch on main.
 on:
   push:
-    branches: [codex/t009-coordinated-playback]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
+
 permissions:
   contents: read
 concurrency:
   group: coordinated-playback-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   playback:
+    if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') }}
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
