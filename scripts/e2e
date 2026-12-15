@@ -48,7 +48,14 @@ def run_tests(root, scratch, platform):
             "CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-",
         ]
         subprocess.run([*build, "build-for-testing"], check=True, cwd=root)
-        sim("bootstatus", device, "-b")
+        # CoreSimulator may report Booted while system services are still unavailable.
+        # Bound the wait so an unhealthy device cannot hold the shared Mac indefinitely.
+        try:
+            subprocess.run(["xcrun", "simctl", "bootstatus", device, "-b"],
+                           stdout=subprocess.PIPE, timeout=600, check=True)
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+            print((error.stdout or b"")[-2048:].decode(errors="replace"), flush=True)
+            raise
         sdk = "appletvsimulator" if tv else "iphonesimulator"
         app = derived / "Build/Products" / f"Debug-{sdk}" / f"{scheme}.app"
         with (app / "Info.plist").open("rb") as plist:
