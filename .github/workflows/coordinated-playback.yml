@@ -15,7 +15,7 @@ concurrency:
 jobs:
   playback:
     if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') }}
-    runs-on: macos-latest
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","factory","macOS"]' || '["macos-latest"]') }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4

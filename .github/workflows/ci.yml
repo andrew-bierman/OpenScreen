@@ -16,13 +16,13 @@ concurrency:
 jobs:
   core:
     if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') }}
-    runs-on: macos-latest
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","factory","macOS"]' || '["macos-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - run: swift test --scratch-path .build
   discovery:
     if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","factory","Linux"]' || '["ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,13 +31,13 @@ jobs:
       - run: node --test Tests/Discovery/*.test.mjs
   fixtures:
     if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","factory","Linux"]' || '["ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s Tests/Fixtures -v
   filters:
     if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","factory","Linux"]' || '["ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.90.0 --profile minimal
@@ -45,7 +45,7 @@ jobs:
       - run: python3 Tools/filters/generate.py --check
   ubo-reference:
     if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","factory","Linux"]' || '["ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -57,7 +57,7 @@ jobs:
         working-directory: Tools/ubo-evaluation
   browser-protection:
     if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","factory","Linux"]' || '["ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -66,7 +66,7 @@ jobs:
       - run: python3 Tools/browser-protection/prepare.py --check
   apple:
     if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') }}
-    runs-on: macos-latest
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","factory","macOS"]' || '["macos-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
