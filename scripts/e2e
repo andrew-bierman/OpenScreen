@@ -12,6 +12,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import traceback
 
 
 def sim(*args):
@@ -54,15 +55,20 @@ def run_tests(root, scratch, platform):
             bundle = plistlib.load(plist)["CFBundleIdentifier"]
         sim("install", device, app)
         sim("get_app_container", device, bundle, "app")
-        subprocess.run([*build, "test-without-building", "-resultBundlePath", result,
+        tests = subprocess.run([*build, "test-without-building", "-resultBundlePath", result,
                         "-testLanguage", "en", "-testRegion", "US",
-                        *[f"-only-testing:{suite}" for suite in suites]], check=True, cwd=root)
+                        *[f"-only-testing:{suite}" for suite in suites]], cwd=root)
+        if not result.exists():
+            tests.check_returncode()
         summary = json.loads(subprocess.check_output([
             "xcrun", "xcresulttool", "get", "test-results", "summary", "--path", result,
         ]))
-        if not expected or summary["passedTests"] != expected or summary["skippedTests"] or summary["failedTests"]:
-            raise SystemExit(f"{platform}: expected {expected} passes, got {summary['passedTests']} "
-                             f"with {summary['skippedTests']} skipped and {summary['failedTests']} failed")
+        if (tests.returncode or not expected or summary["passedTests"] != expected
+                or summary["skippedTests"] or summary["failedTests"]):
+            # The temporary result bundle is removed at exit. Preserve XCTest diagnostics in CI.
+            print(json.dumps(summary, indent=2), flush=True)
+            tests.check_returncode()
+            raise RuntimeError(f"{platform}: expected {expected} passes with no skips or failures")
         print(f"{platform}: {expected} passed", flush=True)
     finally:
         subprocess.run(["xcrun", "simctl", "shutdown", device], check=False)
@@ -92,8 +98,15 @@ with tempfile.TemporaryDirectory(dir=cache) as directory:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
+            failures = []
             for platform in ("iOS", "tvOS"):
-                run_tests(root, scratch, platform)
+                try:
+                    run_tests(root, scratch, platform)
+                except Exception:
+                    traceback.print_exc()
+                    failures.append(platform)
+            if failures:
+                raise SystemExit("Failed platforms: " + ", ".join(failures))
         finally:
             server.shutdown()
             thread.join()
