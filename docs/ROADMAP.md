@@ -2,6 +2,16 @@
 
 Checkboxes mean implemented and evidenced at the stated gate. Simulator evidence does not close a hardware gate. Open items retain the long-term goal; none implies support today.
 
+## Launch order · December 15, 2026
+
+The browser and receiver ship from the same source tree. The [release checklist](RELEASING.md) tracks the proposed 1.0.0 (1) pair. The October hardware results below cover the previous pairing flow.
+
+1. **Validate the candidate** (opsc-64q0). Coordinated playback, discovery bounds and tvOS registration landed in [#1](https://github.com/andrew-bierman/OpenScreen/pull/1), [#2](https://github.com/andrew-bierman/OpenScreen/pull/2) and [#3](https://github.com/andrew-bierman/OpenScreen/pull/3). Repeat both native suites after the identity change in [#5](https://github.com/andrew-bierman/OpenScreen/pull/5). Preserve the result bundles.
+2. **Confirm store access in parallel** (opsc-2zuh). Verify both current identifiers, record ownership, permitted signing and reviewer access. Finalize disclosures and screenshots after qualification.
+3. **Prove approval on hardware** (opsc-p8oy). Record discovery, Decline, Allow, playback, relaunch, Forget and recovery with a physical sender and TV.
+4. **Qualify the advertised routes** (opsc-mxev). Check AirPlay, Cast, queue, Multiview, selective revocation and accessibility. Remove unsupported claims before review.
+5. **Validate signed builds and hand off to TestFlight** (opsc-2oai). Match the two archives to the tested commit, verify privacy reports and obtain approval before upload.
+
 ## Apple milestone
 
 - [x] Separate SwiftUI iOS/iPadOS and native tvOS source targets; dependency-free shared core.
