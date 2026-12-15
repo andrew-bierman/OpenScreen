@@ -23,14 +23,15 @@ def run_tests(root, scratch, platform):
     scheme = "OpenScreenTV" if tv else "OpenScreen"
     model = "Apple-TV-4K-3rd-generation-1080p" if tv else "iPhone-16-Pro-Max"
     if tv:
-        suites = ["TVUITests/MultiviewUITests"]
-        files = ["TVUITests/MultiviewUITests.swift"]
+        # The external sender scenario needs the separately coordinated two-device run.
+        suites = ["TVUITests/MultiviewUITests/testActualGridKeepsFourLiveStreamsPlayingAcrossExpandAndRestore"]
+        expected = 1
     else:
         suites = ["BrowserUITests/BrowserUITests", "BrowserIntegrationTests/MediaFixturePlaybackTests",
                   "BrowserIntegrationTests/PlaybackTests"]
         files = ["BrowserUITests/BrowserUITests.swift", "PlaybackIntegrationTests/PlaybackTests.swift"]
-    expected = sum(len(re.findall(r"^\s*func (test\w+)\(", (root / "Tests" / file).read_text(), re.M))
-                   for file in files)
+        expected = sum(len(re.findall(r"^\s*func (test\w+)\(", (root / "Tests" / file).read_text(), re.M))
+                       for file in files)
     result = scratch / f"{scheme}.xcresult"
     derived = scratch / scheme
     print(f"Running {expected} {platform} tests", flush=True)
