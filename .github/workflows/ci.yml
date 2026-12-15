@@ -74,7 +74,7 @@ jobs:
       - name: Start owned fixtures
         id: fixtures
         run: |
-          python3 scripts/serve-fixtures.py > /tmp/openscreen-fixtures.log 2>&1 &
+          python3 scripts/serve-fixtures.py > "$RUNNER_TEMP/openscreen-fixtures.log" 2>&1 &
           curl --fail --silent --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/ > /dev/null
       # Ad-hoc signing is required for Security.framework Keychain identity tests.
       # No developer team or provisioning profile is required for simulators.
@@ -98,8 +98,10 @@ jobs:
           xcodebuild "${TV_BUILD_ARGS[@]}" -resultBundlePath artifacts/tvOS-build.xcresult build-for-testing
           # The hosted integration tests need the receiver registered before XCTest launches it.
           xcrun simctl bootstatus "$TV" -b
-          xcrun simctl install "$TV" DerivedDataTV/Build/Products/Debug-appletvsimulator/OpenScreenTV.app
-          xcrun simctl get_app_container "$TV" org.openscreen.receiver app
+          receiver=DerivedDataTV/Build/Products/Debug-appletvsimulator/OpenScreenTV.app
+          bundle_id=$(plutil -extract CFBundleIdentifier raw -o - "$receiver/Info.plist")
+          xcrun simctl install "$TV" "$receiver"
+          xcrun simctl get_app_container "$TV" "$bundle_id" app
           xcodebuild "${TV_BUILD_ARGS[@]}" -resultBundlePath artifacts/tvOS.xcresult test-without-building
       - uses: actions/upload-artifact@v4
         if: always()
