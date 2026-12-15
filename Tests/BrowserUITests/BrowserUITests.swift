@@ -19,13 +19,28 @@ import XCTest
         let playback = XCTAttachment(screenshot: app.screenshot()); playback.name = "Native playback"; playback.lifetime = .keepAlways; add(playback)
     }
     func testPrivateTabIsLabeledAndCanClose() {
-        let app = XCUIApplication(); app.launch()
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"]
+        app.launch()
+        let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
+        XCTAssertTrue(media.waitForExistence(timeout: 30))
         app.buttons["Tabs"].tap()
         app.buttons["New Private Tab"].tap()
         XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 5))
         let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = "Private browser"; attachment.lifetime = .keepAlways; add(attachment)
         app.buttons["Tabs"].tap()
-        app.buttons["Close"].firstMatch.tap()
+        let close = app.buttons.matching(identifier: "Close")
+        XCTAssertTrue(close.element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertEqual(close.count, 2)
+        // The new private tab follows the original browser tab.
+        close.element(boundBy: 1).tap()
+        XCTAssertTrue(close.element(boundBy: 1).waitForNonExistence(timeout: 5))
+        XCTAssertEqual(close.count, 1)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["OpenScreen"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.navigationBars["Private Browser"].exists)
+        XCTAssertTrue(media.waitForExistence(timeout: 5), "The original tab must retain its discovered video")
     }
     func testSelectedSourceRoutesToOfficialCastControlsWithoutAutoLoading() {
         let app = XCUIApplication()
