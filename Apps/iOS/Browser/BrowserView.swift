@@ -138,10 +138,21 @@ struct BrowserView: View {
         }
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var openedScreenshot = false
+    #endif
+
     private func connectHistory() {
         for tab in tabs { tab.onVisit = { library.visited($0) } }
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
+        #if targetEnvironment(simulator)
+        if !openedScreenshot {
+            openedScreenshot = true
+            if arguments.contains("--screenshot-private") { addTab(isPrivate: true) }
+            if arguments.contains("--screenshot-tabs") { showingTabs = true }
+        }
+        #endif
         if selected.webView.url == nil, let index = arguments.firstIndex(of: "--fixture-url"), arguments.indices.contains(index + 1), let url = URL(string: arguments[index + 1]) {
             selected.load(url)
         }
