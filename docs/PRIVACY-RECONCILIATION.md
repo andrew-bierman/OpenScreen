@@ -48,17 +48,17 @@ Draft standalone tvOS answer: no developer/partner collection identified in the 
 
 ## Exact owner fields still missing
 
-| Field | Placeholder only — do not publish |
+| Field | Pending verification |
 | --- | --- |
 | Final name/brand clearance | OpenScreen remains the working name; existing original screen/play mark used for icons |
-| Privacy policy URL | OWNER_PRIVACY_HTTPS_URL — must host the approved privacy text and contact |
-| Support URL | OWNER_SUPPORT_HTTPS_URL — must provide actual support/contact information |
-| Support/privacy contact | OWNER_SUPPORT_EMAIL_OR_FORM — no address inferred from local accounts |
+| Privacy policy URL | https://biermancollective.com/privacy-policy — must host the approved privacy text and contact |
+| Support URL | https://biermancollective.com/support — must provide actual support/contact information |
+| Support/privacy contact | Confirm monitoring of admin@biermancollective.com and privacy@biermancollective.com |
 | Reviewer sample URL | REVIEWER_OWNED_MEDIA_HTTPS_ORIGIN — none deployed; local Mac fixture origin is only for development |
 | Companion access | REVIEWER_TV_INSTALLATION_INSTRUCTIONS — account/distribution path not established |
 | Store identity | Owner confirmation of bundle IDs, copyright identity/year and territories |
 
-Listing and page copy are ready in STORE-MATERIALS-DRAFT.md. These decisions do not block local builds, resource validation or independent tests. Export-compliance/age-rating answers also remain owner decisions based on the final app; no cryptography exemption is assumed.
+See the [listing and public-page dispositions](STORE-MATERIALS-DRAFT.md#openscreen-page-dispositions) and the [candidate decision table](#candidate-disposition-by-platform). These decisions do not block local builds, resource validation or independent tests. Export-compliance/age-rating answers also remain owner decisions based on the final app; no cryptography exemption is assumed.
 
 
 ## Xcode aggregate report follow-up
@@ -73,3 +73,21 @@ Both PDFs also report an error: the app-owned manifest is missing `NSPrivacyColl
 The b33c4d1 unsigned archives were opened in Xcode Organizer and Generate Privacy Report saved both PDFs under `artifacts/release-b33c4d1/`. PDFKit parses each as one page. The iOS report retains exactly the same three GoogleCast categories, purposes and NO linked / NO tracking flags, with no Errors Encountered section. TV's 805-byte report is a valid blank page with no text/errors, consistent with its six archived manifests declaring no collected data. This is report reconciliation, not runtime traffic measurement or final App Store label approval.
 
 `privacy-report-verification.json` records PDF sizes/hashes and the archived source revision. Both corrected executable hashes still match inspection.json. All 486 preserved original archive/report files remain unchanged. The missing-key packaging defect is verified resolved. No signing, app export, validation, upload or credentials were involved; the GUI lane has been released.
+
+## Candidate disposition by platform
+
+**2026-12-15 · Pending for both builds.** The proposed source is `997f53fbb46d6cd1ed684bb2dbb0b977a74da736`. The [candidate checklist](RELEASE-CHECKLIST.md#platform-candidate-evidence) records the proposed 1.0.0 (1) identities and the unavailable candidate archives. The older unsigned receipts record their own builds.
+
+| Platform | Proposed identity | Unsigned baseline and draft disposition |
+| --- | --- | --- |
+| iPhone/iPad | OpenScreen · `com.biermancollective.openscreen.app` · 1.0.0 (1) | `OpenScreen.xcarchive`: the [b1d170b inspection](RELEASE-CHECKLIST.md#unsigned-archive-baselines) found nine manifests and the original aggregate report flagged the missing app key. The [corrected b33c4d1 report receipt](#corrected-report-verification-completed) records Cast Device ID, Other Diagnostic Data and Product Interaction. The SDK declares each unlinked and nontracking for Analytics and App Functionality. Retain these as draft disclosure inputs pending the candidate report and SDK behavior evidence. |
+| Apple TV | OpenScreenTV · `com.biermancollective.openscreen.tv` · 1.0.0 (1) | `OpenScreenTV.xcarchive`: the [b1d170b inspection](RELEASE-CHECKLIST.md#unsigned-archive-baselines) independently found six manifests, seven notices and no embedded third-party framework. The [corrected b33c4d1 report receipt](#corrected-report-verification-completed) records a valid blank report consistent with the six manifests. The receiver target ships the pairing dependencies. Its separate draft no-collected-data answer awaits its own candidate inventory and behavior evidence. |
+
+| Pending decision | Evidence prerequisite and owner action |
+| --- | --- |
+| iPhone/iPad privacy | The release coordinator inventories the matched archive and regenerates its Xcode privacy report, then supplies the Cast behavior evidence below. Andrew approves the iPhone/iPad disclosure against those records. |
+| iPhone/iPad SDK | The release coordinator records the embedded SDK versions, manifests, required notices, vendor behavior evidence and observed data flows in the shipped configuration. Andrew approves the SDK disclosure and terms/notice disposition. |
+| Apple TV privacy | The release coordinator inventories the matched tvOS archive, regenerates its report and records observed receiver data flows. Andrew approves the separate receiver answer, and reconciles the combined behavior if the selected record strategy uses shared answers. |
+| Apple TV SDK | The release coordinator confirms the receiver's pairing dependencies, manifests and notices from its matched archive. Andrew approves the receiver SDK and notice disposition. |
+| Export for each platform | The release coordinator supplies a per-binary encryption inventory for the selected territories, including native TLS, Keychain and pairing dependencies for both targets and vendor encryption details for iOS Cast. Andrew completes each store questionnaire and determines what documentation is required. |
+| Age for each platform | The listing owner checks the candidate's browser and receiver capabilities and remaining content descriptors. Andrew completes the two questionnaires for the selected territories. The [listing observations](STORE-MATERIALS-DRAFT.md#age-export-and-sdk-evidence) record the draft unrestricted-web-access answers for iPhone/iPad and Apple TV, along with the export inputs. |

@@ -1,82 +1,89 @@
-# Store materials — owner review required
+# OpenScreen store listing drafts
 
-Local draft only. Nothing in this file has been published or submitted. Do not submit placeholders or unqualified physical-route claims.
+Listing and evidence review dated 2026-12-15 against source `997f53f`. The separate records, public identity, questionnaire answers and final captures await the decisions and evidence below.
 
-## Identity and listing
+## iPhone and iPad listing
 
-- Name: OpenScreen (working name; final clearance/ownership decision remains open).
-- Subtitle: Browse and play web video
-- Keywords: browser,video,player,queue,bookmarks,multiview
-- Version/build currently configured: 1.0.0 / 1 for both apps.
-- Support URL: `https://biermancollective.com/support`
-- Privacy URL: `https://biermancollective.com/privacy-policy`
-- Support contact, copyright owner/year and territories: Bierman Collective LLC (admin@biermancollective.com / privacy@biermancollective.com); owner confirms territories.
-- Bundle identifiers: `com.biermancollective.openscreen.app` (iOS/iPadOS) and `com.biermancollective.openscreen.tv` (tvOS).
-- Export compliance: `ITSAppUsesNonExemptEncryption` set to `false` (`NO`) in both Info.plists.
-
-Description draft:
-
-OpenScreen brings a native browser and video controls to iPhone and iPad. Browse websites, keep tabs and bookmarks, and discover supported video sources. Play on your device or choose an available TV route.
-
-The separate OpenScreenTV app provides an Apple TV receiver with on-TV connection approval, queue controls and up to four video tiles with one selected audio track. Both devices must be on the same local network.
-
-Playback depends on the website, media format and receiving device. Videos requiring browser credentials, DRM or browser-local playback may not work on a TV. OpenScreen does not bypass subscriptions or content restrictions. Use only content you are authorized to access.
-
-Do not turn those capabilities into verified hardware/support promises before the release gates pass. Other native receiver families, subtitles, a relay service and HD/4K Multiview qualification are not part of this release claim.
-
-See [PRIVACY-RECONCILIATION.md](PRIVACY-RECONCILIATION.md) for the per-dependency declarations, actual app data flows and draft label worksheet.
-
-## Privacy page draft
-
-OpenScreen does not require an account and has no app-operated backend or analytics service. Browsing history and bookmarks are stored locally. Private tabs use nonpersistent website storage and do not add browsing history or bookmarks. Private browsing does not hide activity from websites, network operators or receiving devices.
-
-Websites you visit receive normal web requests and may use their own cookies and tracking. When you select TV playback, the media address is sent to the receiver so it can fetch the media. The native TV integration does not forward browser cookies or credentials.
-
-Native pairing identities and remembered devices are stored in Keychain. Forget controls remove remembered pairing trust. The Google Cast integration uses Google's SDK; app configuration disables its analytics logging and diagnostic logging. Its bundled privacy manifest nevertheless declares unlinked device IDs, diagnostics and product interaction for analytics/app functionality. Reconcile the final archive and applicable SDK behavior before answering the store privacy questionnaire. Do not claim Data Not Collected from app configuration alone.
-
-Privacy contact: OWNER-APPROVED CONTACT REQUIRED. This draft is not a published privacy policy.
-
-## Support page draft
-
-Connecting: Keep OpenScreenTV visible and use the same local network. Select the TV under Nearby TVs, then approve on TV. On a physical iPhone/iPad, check Local Network access if discovery fails. tvOS has no equivalent Local Network privacy switch; do not instruct users to reset permissions or disable network protections.
-
-Playback failure: Retry an authorized direct MP4 or HLS source. Browser cookies, DRM, expired links and unsupported codecs can prevent receiver playback. Pause/exit Multiview before ending a test. Use Forget and explicit approval when deliberately removing/replacing trust; do not bypass a changed-identity warning.
-
-Reporting: Supply app version, device models/OS, route and reproducible steps to OWNER-APPROVED CONTACT REQUIRED. Do not include passwords, pairing material, private screenshots or signed media URLs.
-
-## Reviewer and screenshots
-
-[REVIEWER.md](REVIEWER.md) covers setup, owned content, approval/decline/timeout, reconnect/forget, queue/single/Multiview playback and recovery limits. It currently requires a local Mac fixture server. An external reviewer-accessible sample origin and a companion receiver installation path are not available; neither has been published or provisioned.
-
-Original exported iPhone 368×800 and iPad 551×800 JPEGs are preview images, not submission screenshots. Native-resolution drafts now exist in artifacts/release-screenshots (1206×2622 iPhone and 2064×2752 iPad) and artifacts/release-tv-evidence (3840×2160 TV); they use the pre-packaging Debug build and still need final selection/capture. The iPad draft has an app-return breadcrumb; the iPhone browser draft has not started inline playback. Capture native-resolution fixture-only screens from the final candidate; do not upscale thumbnails. Required subjects: browser/media discovery, local playback, nearby-TV selection, approved receiver controls and actual TV Multiview. Avoid personal approval names and do not depict localhost testing as real discovery.
-
-Check current [Apple screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) when capturing. Current useful examples are iPhone 1320×2868, iPad 2064×2752, and TV 1920×1080. Final screenshot set must match enabled device families and the built UI.
-
-## Owner/account decisions before distribution
-
-- Confirm final product name, bundle IDs (`com.biermancollective.openscreen.app` / `com.biermancollective.openscreen.tv`), support contact, and published URLs (`https://biermancollective.com/support`, `https://biermancollective.com/privacy-policy`).
-- Complete age-rating answers for unrestricted web navigation; do not guess a rating from the video-player feature alone.
-- Determine export-compliance answers from the actual cryptography/dependency use; ITSAppUsesNonExemptEncryption is deliberately not guessed.
-- Confirm distribution signing/profiles and companion availability. A local Apple Development identity is present; no local Apple Distribution identity was found. No credentials or profiles were created.
-- Review SDK terms, attribution/source obligations and the final archive privacy report. Repository notices are an engineering inventory, not completed legal clearance.
-
-
-## Read-only signing and recommended owner decisions (2026-10-19)
-
-The default local codesigning identity inventory contains one valid Apple Development identity and no valid Apple Distribution or iPhone Distribution identity. Seven installed profiles were decoded read-only: three distribution profiles belong to unrelated app identifiers; none matches org.openscreen.browser or org.openscreen.receiver. Unexpired wildcard development profiles cover iOS and tvOS with registered-device lists, but their existence does not establish device eligibility, matching certificate/private-key access or distribution capability. No credential access prompt was granted.
-
-Local manual distribution export is blocked by: a confirmed owning team; an accessible valid distribution certificate/private key for that team; matching iOS and tvOS distribution profiles for the final registered identifiers; and corresponding signing/export configuration. The project currently has empty DEVELOPMENT_TEAM and CODE_SIGNING_ALLOWED=NO. Existing cloud-managed signing availability/role permissions were not established, so absence of a local identity must not be presented as proof that the account lacks all distribution capability. Do not create assets or assume credentials from another product can be reused. No signing/export was attempted.
-
-Recommended drafts based on this repository, requiring owner decisions:
-
-| Field | Draft recommendation / remaining decision |
+| Field | Proposed value |
 | --- | --- |
-| Names | Keep OpenScreen and OpenScreenTV; owner confirms clearance and listing availability. |
-| Subtitle | Browse and play web video (existing draft). |
-| Bundle IDs | `com.biermancollective.openscreen.app` (iOS/iPadOS) and `com.biermancollective.openscreen.tv` (tvOS). |
-| Version/build | `1.0.0 / 1` for both apps; confirm unused build/version before distribution. |
-| Copyright | 2026 Bierman Collective LLC (or confirm legal store copyright holder and seller). |
-| Contacts/URLs | Support: `https://biermancollective.com/support` (admin@biermancollective.com); Privacy: `https://biermancollective.com/privacy-policy` (privacy@biermancollective.com). |
-| Companion distribution | Owner chooses and establishes access to both apps for reviewers; local fixtures alone are insufficient. |
-| Privacy labels | Retain the three Cast categories as provisional unlinked/nontracking Analytics + App Functionality; approve only after SDK behavior and corrected reports are reconciled. |
-| Age/export/territories | Owner completes unrestricted browsing and cryptography questionnaires and chooses territories; no numeric age rating or encryption exemption is guessed. |
+| Name | OpenScreen |
+| Subtitle | Browse and play web video |
+| Keywords | browser,video,player,tabs,bookmarks,playback |
+| App record | iOS/iPadOS, `com.biermancollective.openscreen.app`, proposed SKU `openscreen-ios`, English (U.S.) |
+| Configured version/build | 1.0.0 / 1, iOS and iPadOS 18.0 minimum |
+| App display name | OpenScreen |
+| Support and privacy | Shared pages live, app-specific copy pending. [Page dispositions and publication checks](#openscreen-page-dispositions) |
+
+**Description draft**
+
+Browse the web on iPhone and iPad with tabs and bookmarks. Find supported video on a page and play it on your device.
+
+To watch on Apple TV, open the separate OpenScreenTV app on the same local network. Allow Local Network access on your iPhone or iPad, choose the receiver under Nearby TVs, and approve the connection on Apple TV.
+
+Playback depends on the website and media format. Use video you have permission to access. Media that requires browser credentials or DRM may be unavailable through the receiver.
+
+## Apple TV listing
+
+| Field | Proposed value |
+| --- | --- |
+| Name | OpenScreenTV |
+| Subtitle | Play video from OpenScreen |
+| Keywords | receiver,video,playback,companion |
+| App record | tvOS, `com.biermancollective.openscreen.tv`, proposed SKU `openscreen-tvos`, English (U.S.) |
+| Configured version/build | 1.0.0 / 1, tvOS 18.0 minimum |
+| App display name | OpenScreen in the current build |
+| Support and privacy | Shared pages live, app-specific copy pending. [Page dispositions and publication checks](#openscreen-page-dispositions) |
+
+**Description draft**
+
+OpenScreenTV receives compatible video selected in the OpenScreen app on iPhone or iPad. It requires that companion app on the same local network.
+
+Open OpenScreenTV, then allow Local Network access for OpenScreen on your iPhone or iPad. Select the Apple TV under Nearby TVs and choose Allow on the Apple TV prompt to approve the connection. Use the TV remote to control playback.
+
+The Local Network permission belongs to the sender. The Allow prompt in OpenScreenTV authorizes pairing. Use video you have permission to access.
+
+### Claims to check on the candidates
+
+The project defines the bundle IDs, display names, versions and separate dependency graphs. The copy above describes the intended native route and remains provisional until the matching candidates demonstrate discovery, permission, approval and owned MP4 playback on physical devices. Keep HLS, queue, Multiview, AirPlay and Google Cast claims out of the public descriptions until each advertised route or capability has its own qualification receipt. Keep HD/4K playback claims out of this scope. [XcodeGen project](../project.yml), [release checklist](RELEASE-CHECKLIST.md), [Apple Local Network privacy guidance](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)
+
+## Store identity and owner decisions
+
+The [account review](RELEASING.md) covers both current and historical IDs. No visible app record matched. Identifier registration and profile eligibility remain unresolved.
+
+| Pending field | Prerequisite and next action | Owner |
+| --- | --- | --- |
+| Team, bundle IDs and record strategy | Confirm Bierman Collective LLC. Use authorized read-only access to look up records tied to each exact bundle ID. Confirm reuse of any corresponding record or approve the specific missing record and App ID before creation. | Andrew and Apple account owner |
+| Listing names, language and SKUs | Check the two proposed names for clearance and availability and the SKUs for uniqueness. Confirm OpenScreen / OpenScreenTV, English (U.S.) and whether the receiver's built display name should match the listing. | Andrew |
+| Seller and copyright | Verify the seller shown by the selected Apple account. Confirm Bierman Collective LLC and proposed © 2026 Bierman Collective LLC as separate store inputs. Existing MIT notices apply to the repository and packaged code. | Andrew |
+| Territories | After reviewing regional age and export requirements and availability of both companion records, approve a territory list for each record with compatible availability for the sender and receiver. | Andrew |
+| Version and signing | After confirming the records, check that the proposed version/build pair is usable and approve only the required persistent setup and eligible signing route. Confirm access to the existing authorized cloud-managed signing route before preparing candidates. | Andrew and release owner |
+| Public contacts | Confirm admin@biermancollective.com and privacy@biermancollective.com are monitored. | Andrew |
+| Reviewer access | Approve an external origin for the owned MP4/HLS and an install path for the matching receiver. Verify sample playback, installation and the approval flow from the intended reviewer context. [External reviewer walkthrough](REVIEWER.md#external-reviewer-access) | Andrew and reviewer coordinator |
+
+## Age, export and SDK evidence
+
+Source observations checked on 2026-12-10. The corrected unsigned archive baseline is commit `b33c4d1`. Commit `b5567b7` records the two Xcode aggregate report checks and the receipt `artifacts/release-b33c4d1/privacy-report-verification.json`. Candidate checks refer to the matching signed build for each platform. [Verification log](VERIFICATION.md), [privacy worksheet](PRIVACY-RECONCILIATION.md#candidate-disposition-by-platform)
+
+| Input | Observed behavior and source | Pending decision and next action |
+| --- | --- | --- |
+| iPhone/iPad age | The address field and WKWebView accept user-selected HTTP/HTTPS sites without a site allowlist. Treat unrestricted web access as a draft **Yes**. [Browser implementation](../Apps/iOS/Browser/BrowserTab.swift), [Apple age-rating definitions](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/) | Andrew reviews the candidate and remaining content descriptors and confirms the resulting App Store Connect rating for the selected territories. |
+| Apple TV age | The receiver target plays a selected media URL sent by the companion. Its shipped target has no web navigation interface. Draft **No** for unrestricted web access on the separate TV record. The receiver can still play user-selected media. [Receiver host](../Apps/tvOS/ReceiverHost.swift), [target definition](../project.yml), [Apple age-rating definitions](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/) | Andrew checks the receiver candidate and completes its own content descriptors, taking companion-selected playback into account. |
+| Export, both apps | Native pairing uses Network.framework TLS, Security/Keychain for EC identity keys and remembered trust, and SHA-256 certificate fingerprints. Swift Certificates 1.21.0, Swift ASN.1 1.7.3 and Swift Crypto 4.5.2 are pinned for both targets. The Apple runtime assessment distinguishes CryptoKit-backed use from source shipped with Swift Crypto. iOS additionally loads GoogleCast 4.8.6 and its GTMSessionFetcher 3.5.0 dependency. [TLS implementation](../Apps/SharedReceiver/SecureReceiverChannel.swift), [identity implementation](../Apps/SharedReceiver/DeviceIdentity.swift), [dependency lock](../Dependencies/Package.resolved), [pairing dependency assessment](../Research/pairing-library-assessment.md) | Release owner inventories both candidate binaries, including linked crypto and the Cast binary's encryption details from its vendor. Andrew determines the correct Apple questionnaire answers and documentation for the approved territories. Both plists set `ITSAppUsesNonExemptEncryption` to false. Verify this against the final binaries. [Apple export process](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/), [Apple documentation guidance](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation/) |
+| iPhone/iPad privacy and SDK | The unsigned archive report retains Device ID, Other Diagnostic Data and Product Interaction, each declared unlinked and nontracking for Analytics and App Functionality. The app disables Cast discovery diagnostics and console/file SDK logging. The setting and manifest describe different evidence and do not establish actual network collection. [App configuration](../Apps/iOS/Cast/GoogleCastRuntime.swift), [Google Cast options](https://developers.google.com/cast/docs/reference/ios/interface_g_c_k_cast_options), [privacy worksheet](PRIVACY-RECONCILIATION.md#candidate-disposition-by-platform) | Release owner reconciles the candidate report with shipped SDK behavior. Andrew approves the disclosure and reviews the Cast binary SDK terms and required notices against the actual bundle before distribution. [Cast notices](../Licenses/cast/README.md), [Google Cast terms](https://developers.google.com/cast/docs/terms/) |
+| Apple TV privacy and SDK | The standalone unsigned receiver archive had six manifests with no declared collection and a valid blank Xcode report. Its target carries pairing dependencies and no Cast SDK. [Verification log](VERIFICATION.md), [target definition](../project.yml) | Release owner repeats the independent candidate and notices inspection and checks observed receiver data flows. Andrew approves the receiver answers. If record strategy changes to shared disclosures, reconcile the union of shipped platform behavior. [Pairing notices](../Licenses/pairing/README.md), [Apple app privacy guidance](https://developer.apple.com/app-store/app-privacy-details/) |
+
+## Screenshot plan and reviewer handoff
+
+Use owned fixtures, native captures and the matching candidate. For each final image record filename or receipt, date, device/OS, pixel dimensions, bundle ID, version/build and source revision. Examples below match Apple's published sizes as checked on 2026-12-10. Recheck the applicable slots at capture time. [Apple screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/), [owned media fixtures](../Fixtures/README.md)
+
+| Device | Intended screenshots and example size | Existing evidence and pending action |
+| --- | --- | --- |
+| iPhone | Browser/media discovery, active local playback and Nearby TVs with the approved receiver. Large-display portrait example 1320 × 2868. | Debug source image 1206 × 2622 shows the owned fixture before inline playback. After the iPhone candidate and native route qualify, capture the active states at a supported native size. |
+| iPad | Tablet browser/media discovery, active local playback and Nearby TVs with the approved receiver. 13-inch portrait example 2064 × 2752. | Debug image 2064 × 2752 contains an unrelated app-return breadcrumb. After the iPad candidate and native route qualify, recapture with a clean status bar and approved receiver. |
+| Apple TV | Approved receiver and playback controls, with a Multiview image conditional on separate qualification. 1920 × 1080 or 3840 × 2160. | Debug UI attachment exports at 3840 × 2160 document fixture rendering. After the matching TV candidate and native route qualify, capture approved single playback and controls. Capture Multiview only after its follow-up pass. |
+
+The release owner first needs stability clearance, an authorized signing/install path, a reachable physical Apple TV and eligible sender devices. Record the matching candidate identities and route results before scheduling captures. Verify that the images show owned content and contain no private names, private URLs or debug UI. The earlier 368 × 800 phone and 551 × 800 tablet images are previews. Capture at native resolution. [Qualification procedure](release/APPROVAL-AND-HARDWARE.md), [Debug screenshot receipt summary](VERIFICATION.md#release-resource-closeout-2026-10-19), [reviewer walkthrough](REVIEWER.md)
+
+## OpenScreen page dispositions
+
+Both listings use [support](https://biermancollective.com/support) and [privacy](https://biermancollective.com/privacy-policy). Both returned HTTP 200 on December 15, 2026. Verify coverage and contacts before submission. The dedicated [support](release/support.md) and [privacy](release/privacy.md) drafts still require approval before publication.
