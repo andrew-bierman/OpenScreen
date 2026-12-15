@@ -46,3 +46,15 @@ The integration suite requires the local fixture server at `127.0.0.1:8765`. It 
 Original code, vector mark and synthetic fixtures are MIT licensed. Bundled filtering data and converter dependencies have separate licenses and notices; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). MIT does not relicense those components.
 
 Pairing uses Apple Swift Certificates, Swift ASN.1 and Swift Crypto with pinned versions and separate Apache-2.0 notices. See the [pairing library assessment](Research/pairing-library-assessment.md) for the Xcode 26 package-linking fix and trust boundary.
+
+## App Store screenshot drafts
+
+On a Mac with XcodeGen, uv, Xcode 26.5 and matching iOS and tvOS simulators, run from a clean SSD checkout.
+
+```sh
+nice -n 10 uv run scripts/app_store_screenshots.py
+```
+
+The [spec](scripts/screenshots.json) follows [Cirque’s capture and framing layout](https://github.com/andrew-bierman/cirque/tree/db7f973/apps/apple/scripts) and adds an Apple TV target. The command builds ad-hoc Debug apps, creates one disposable simulator at a time, captures the actual app with simctl and removes only the devices it creates. It requires iPhone 17 Pro Max, iPad Pro 13-inch (M5) and Apple TV 4K (3rd generation, 1080p) device types. Set `IOS_RUNTIME` or `TVOS_RUNTIME` to a compatible simctl runtime identifier to pin a version.
+
+Raw PNGs stay in ignored `artifacts/app-store/raw`. Review the [framed drafts](docs/app-store/screenshots) at 1320×2868, 2064×2752 and 1920×1080 before committing. Check for system prompts, loading screens, personal information and clipping. For a slow boot, increase `SETTLE_SECONDS` and retry with `--target iphone-6-9`, `--target ipad-13` or `--target tvos`. Use `--skip-capture` only to reframe reviewed local captures. Final selection and playback shots require the qualified release candidate.

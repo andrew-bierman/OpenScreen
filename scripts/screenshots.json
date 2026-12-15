@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "app": {
+    "name": "OpenScreen",
+    "scheme": "OpenScreen",
+    "bundle_id": "com.biermancollective.openscreen.app"
+  },
+  "background": {"gradient": ["#0B183A", "#134879", "#126885"]},
+  "targets": {
+    "iphone-6-9": {
+      "device_family": "iphone", "width": 1320, "height": 2868,
+      "corner_radius": 115, "bezel_width": 16,
+      "device": "iPhone-17-Pro-Max"
+    },
+    "ipad-13": {
+      "device_family": "ipad", "width": 2064, "height": 2752,
+      "corner_radius": 52, "bezel_width": 24,
+      "device": "iPad-Pro-13-inch-M5-12GB"
+    },
+    "tvos": {
+      "device_family": "tv", "width": 1920, "height": 1080,
+      "corner_radius": 6, "bezel_width": 14,
+      "device": "Apple-TV-4K-3rd-generation-1080p",
+      "scheme": "OpenScreenTV", "bundle_id": "com.biermancollective.openscreen.tv",
+      "slides": [
+        {"id": "receiver", "filename": "01-receiver.png", "title": "Watch on Apple TV",
+         "subtitle": "Approve a connection from your phone to start streaming.", "accent": "#38BDF8"}
+      ]
+    }
+  },
+  "slides": [
+    {"id": "browser", "filename": "01-browser.png", "title": "Find videos as you browse",
+     "subtitle": "Open Media to see streams on the page.", "accent": "#38BDF8"},
+    {"id": "tabs", "filename": "02-tabs.png", "title": "Switch between tabs",
+     "subtitle": "Keep your place while you look for the next video.", "accent": "#38BDF8",
+     "arguments": ["--screenshot-private", "--screenshot-tabs"]},
+    {"id": "private", "filename": "03-private.png", "title": "Browse privately",
+     "subtitle": "Keep private tabs out of your saved history.", "accent": "#A78BFA",
+     "arguments": ["--screenshot-private", "-AppleInterfaceStyle", "Dark"]}
+  ]
+}
