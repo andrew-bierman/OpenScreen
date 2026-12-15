@@ -1,35 +1,71 @@
 #!/usr/bin/env python3
-"""Run the OpenScreen iPhone journeys on a new simulator with no saved user data."""
+"""Exercise browser and receiver journeys on disposable Apple simulators."""
+from http.server import ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
+import runpy
 import shutil
 import signal
 import subprocess
 import tempfile
-from http.server import ThreadingHTTPServer
-import runpy
 import threading
 
 
-def run_tests(root, scratch, device):
-    result = scratch / "ui.xcresult"
-    subprocess.run([
-        "nice", "-n", "10", "xcodebuild", "test", "-jobs", "3",
-        "-project", "OpenScreen.xcodeproj", "-scheme", "OpenScreen",
-        "-destination", f"platform=iOS Simulator,id={device}",
-        "-derivedDataPath", scratch / "DerivedData", "-resultBundlePath", result,
-        "-parallel-testing-enabled", "NO", "-testLanguage", "en", "-testRegion", "US",
-        "-only-testing:BrowserUITests/BrowserUITests",
-        "CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-",
-    ], check=True, cwd=root)
-    summary = json.loads(subprocess.check_output([
-        "xcrun", "xcresulttool", "get", "test-results", "summary", "--path", result,
-    ]))
-    expected = len(re.findall(r"\bfunc (test\w+)\(", (root / "Tests/BrowserUITests/BrowserUITests.swift").read_text()))
-    if not expected or summary["passedTests"] != expected or summary["skippedTests"]:
-        raise SystemExit(f"Expected {expected} UI passes, got {summary['passedTests']} with {summary['skippedTests']} skipped")
+def sim(*args):
+    return subprocess.check_output(["xcrun", "simctl", *args], text=True).strip()
+
+
+def run_tests(root, scratch, platform):
+    tv = platform == "tvOS"
+    scheme = "OpenScreenTV" if tv else "OpenScreen"
+    model = "Apple-TV-4K-3rd-generation-1080p" if tv else "iPhone-16-Pro-Max"
+    if tv:
+        suites = ["TVUITests/MultiviewUITests"]
+        files = ["TVUITests/MultiviewUITests.swift"]
+    else:
+        suites = ["BrowserUITests/BrowserUITests", "BrowserIntegrationTests/MediaFixturePlaybackTests",
+                  "BrowserIntegrationTests/PlaybackTests"]
+        files = ["BrowserUITests/BrowserUITests.swift", "PlaybackIntegrationTests/PlaybackTests.swift"]
+    expected = sum(len(re.findall(r"^\s*func (test\w+)\(", (root / "Tests" / file).read_text(), re.M))
+                   for file in files)
+    result = scratch / f"{scheme}.xcresult"
+    derived = scratch / scheme
+    print(f"Running {expected} {platform} tests", flush=True)
+    runtime = os.getenv(platform.upper() + "_RUNTIME")
+    device = sim("create", f"OpenScreen-E2E-{platform}", "com.apple.CoreSimulator.SimDeviceType." + model,
+                 *([runtime] if runtime else []))
+    try:
+        build = [
+            "nice", "-n", "10", "xcodebuild", "-jobs", "3", "-quiet",
+            "-project", "OpenScreen.xcodeproj", "-scheme", scheme,
+            "-destination", f"platform={platform} Simulator,id={device}",
+            "-derivedDataPath", derived, "-parallel-testing-enabled", "NO",
+            "CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-",
+        ]
+        subprocess.run([*build, "build-for-testing"], check=True, cwd=root)
+        sim("bootstatus", device, "-b")
+        sdk = "appletvsimulator" if tv else "iphonesimulator"
+        app = derived / "Build/Products" / f"Debug-{sdk}" / f"{scheme}.app"
+        with (app / "Info.plist").open("rb") as plist:
+            bundle = plistlib.load(plist)["CFBundleIdentifier"]
+        sim("install", device, app)
+        sim("get_app_container", device, bundle, "app")
+        subprocess.run([*build, "test-without-building", "-resultBundlePath", result,
+                        "-testLanguage", "en", "-testRegion", "US",
+                        *[f"-only-testing:{suite}" for suite in suites]], check=True, cwd=root)
+        summary = json.loads(subprocess.check_output([
+            "xcrun", "xcresulttool", "get", "test-results", "summary", "--path", result,
+        ]))
+        if not expected or summary["passedTests"] != expected or summary["skippedTests"] or summary["failedTests"]:
+            raise SystemExit(f"{platform}: expected {expected} passes, got {summary['passedTests']} "
+                             f"with {summary['skippedTests']} skipped and {summary['failedTests']} failed")
+        print(f"{platform}: {expected} passed", flush=True)
+    finally:
+        subprocess.run(["xcrun", "simctl", "shutdown", device], check=False)
+        sim("delete", device)
 
 
 def interrupt(signum, frame):
@@ -37,7 +73,7 @@ def interrupt(signum, frame):
 
 
 if not shutil.which("xcodebuild") or not shutil.which("xcrun"):
-    raise SystemExit("Requires macOS with Xcode and an iOS Simulator runtime")
+    raise SystemExit("Requires macOS with Xcode and iOS and tvOS Simulator runtimes")
 signal.signal(signal.SIGTERM, interrupt)
 root = Path(__file__).resolve().parents[1]
 cache = (Path.home() / "Library/Developer/Xcode/DerivedData").resolve() / "OpenScreen-e2e"
@@ -49,20 +85,14 @@ with tempfile.TemporaryDirectory(dir=cache) as directory:
     root = shutil.copytree(root, scratch / "source", ignore=shutil.ignore_patterns(
         ".git", ".build", "DerivedData*", "OpenScreen.xcodeproj", "node_modules", "artifacts", "target"))
     subprocess.run(["python3", "scripts/generate-project.py"], cwd=root, check=True)
-    device = subprocess.check_output([
-        "xcrun", "simctl", "create", "OpenScreen-E2E", "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max",
-    ], text=True).strip()
-    try:
-        handler = runpy.run_path(str(root / "scripts/serve-fixtures.py"))["Handler"]
-        # Bind synchronously. If the port is busy we must never test someone else's server.
-        with ThreadingHTTPServer(("127.0.0.1", 8765), handler) as server:
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
-            try:
-                run_tests(root, scratch, device)
-            finally:
-                server.shutdown()
-                thread.join()
-    finally:
-        subprocess.run(["xcrun", "simctl", "shutdown", device], check=False)
-        subprocess.run(["xcrun", "simctl", "delete", device], check=True)
+    handler = runpy.run_path(str(root / "scripts/serve-fixtures.py"))["Handler"]
+    # Bind synchronously. Never exercise another process's fixture server.
+    with ThreadingHTTPServer(("127.0.0.1", 8765), handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            for platform in ("iOS", "tvOS"):
+                run_tests(root, scratch, platform)
+        finally:
+            server.shutdown()
+            thread.join()
