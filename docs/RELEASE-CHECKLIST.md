@@ -1,6 +1,6 @@
 # Release candidate closeout
 
-Audited 2026-10-19. Goal: qualify the current iPhone/iPad + companion Apple TV scope without adding features. **Not release-ready yet.** A local debug demo is not a release archive. Nothing has been submitted or published.
+For 1.0.0 (1), follow [the current release gates](RELEASING.md). The audit below records the October 19 baseline. Goal: qualify the current iPhone/iPad + companion Apple TV scope without adding features. **Not release-ready yet.** A local debug demo is not a release archive. Nothing has been submitted or published.
 
 ## Completed
 

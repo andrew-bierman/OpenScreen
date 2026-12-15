@@ -18,7 +18,7 @@ open OpenScreen.xcodeproj
 swift test --scratch-path .build
 ```
 
-Select `OpenScreen` for iPhone/iPad or `OpenScreenTV` for Apple TV. Simulator tests use ad-hoc signing (`CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-`) so Security.framework can exercise app Keychain identities. This needs no developer team or provisioning profile; fully unsigned simulator tests cannot qualify persistent pairing. For devices, choose your own team and enable signing in a local Xcode build configuration; no team ID or provisioning profile is committed. Bundle identifiers use the neutral `org.openscreen` namespace and must be changed if unavailable for distribution.
+Select `OpenScreen` for iPhone/iPad or `OpenScreenTV` for Apple TV. Simulator tests use ad-hoc signing (`CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-`) so Security.framework can exercise app Keychain identities. This needs no developer team or provisioning profile; fully unsigned simulator tests cannot qualify persistent pairing. For devices, choose your own team and enable signing in a local Xcode build configuration; no team ID or provisioning profile is committed. The [release handoff](docs/RELEASING.md) lists the current bundle identifiers and remaining account checks.
 
 For XcodeBuildMCP users, pass project, scheme, simulator ID and a repository-local `--derived-data-path` explicitly. Do not inherit another project's defaults. See [demo workflow](docs/DEMO.md).
 

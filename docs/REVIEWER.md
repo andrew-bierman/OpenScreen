@@ -2,6 +2,12 @@
 
 Status: development qualification, not ready-to-submit App Review notes. No hosted reviewer sample origin has been provisioned. The steps below require the local fixture server. No account, password or pairing code is required. Native Apple TV playback requires the separate OpenScreenTV app and approval using the TV remote.
 
+## External reviewer access
+
+Before sending instructions, verify installation of the [matched builds](RELEASING.md) with the same access a reviewer will have. Provide the companion installation link, any invitation requirements and the approved public HTTPS sample page. Check the [MP4](../Fixtures/media/sample.mp4), [master playlist](../Fixtures/media/master.m3u8), nested playlist and every relative segment from outside the development network.
+
+Open the TV receiver first. In the phone or tablet browser, open the sample page and select **Media → Play → OpenScreen TV receiver**. Select the TV under **Nearby TVs**, choose **Allow** with the remote, then select **Play selected source** on the sender. Repeat for HLS. Record both app versions, device OS versions, approval and visible playback with audio. The reviewer links and installation proof are pending.
+
 ## Prerequisites and setup
 
 - Mac with Xcode 26.5 (the locally verified toolchain), Swift 6 and XcodeGen.
