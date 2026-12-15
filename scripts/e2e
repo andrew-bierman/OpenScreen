@@ -64,6 +64,9 @@ def run_tests(root, scratch, platform):
         sim("get_app_container", device, bundle, "app")
         tests = subprocess.run([*build, "test-without-building", "-resultBundlePath", result,
                         "-testLanguage", "en", "-testRegion", "US",
+                        # Preserve XCTest results without collecting a shared host sysdiagnose.
+                        "-collect-test-diagnostics", "never", "-test-timeouts-enabled", "YES",
+                        "-default-test-execution-time-allowance", "300",
                         *[f"-only-testing:{suite}" for suite in suites]], cwd=root)
         if not result.exists():
             tests.check_returncode()
