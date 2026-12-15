@@ -59,9 +59,28 @@ The [spec](scripts/screenshots.json) follows [Cirque’s capture and framing lay
 
 Raw PNGs stay in ignored `artifacts/app-store/raw`. Review the [framed drafts](docs/app-store/screenshots) at 1320×2868, 2064×2752 and 1920×1080 before committing. Check for system prompts, loading screens, personal information and clipping. For a slow boot, increase `SETTLE_SECONDS` and retry with `--target iphone-6-9`, `--target ipad-13` or `--target tvos`. Use `--skip-capture` only to reframe reviewed local captures. Final selection and playback shots require the qualified release candidate.
 
-## iPhone end-to-end tests
+## End-to-end tests
 
-Run `scripts/e2e` on macOS with Python 3.10+, Xcode 26 and a compatible iOS
-simulator runtime for iPhone 16 Pro Max. The command creates a fresh simulator,
-runs XCUITest serially, checks the pass count, and removes its simulator and build
-artifacts on exit. Also install XcodeGen and leave loopback port 8765 free. The script generates the pinned project in a scratch copy and serves the checked-in synthetic media for dynamic discovery, local playback, receiver pickers and private-tab isolation. The separate coordinated receiver test needs a second simulator and remains available via `scripts/test-coordinated-playback.sh`.
+Run `scripts/e2e` on macOS with Python 3.10+, XcodeGen, Xcode 26.5 and
+simulator runtimes for iPhone 16 Pro Max and Apple TV 4K (3rd generation,
+1080p). On a factory Linux host with the managed Mac bridge, run
+`mac-xcode --lock-wait 2400 --dir . -- scripts/e2e`. CI uses this command on
+private same-repository PRs to main and on pushes to main.
+
+The test harness reserves 127.0.0.1:8765 for the checked-in media server.
+It generates the pinned project in a temporary copy under Xcode's DerivedData
+directory, uses ad-hoc simulator signing, and removes its builds and disposable
+devices on exit. Leave the port free. Set `IOS_RUNTIME` or `TVOS_RUNTIME` to
+a compatible simulator runtime identifier if multiple versions are installed.
+
+- Browse to a dynamic video, open detected media, pick a player, manage the
+  queue, and verify private tabs leave the original discovery intact.
+- Check Cast and nearby TV pickers without initiating a connection. Verify
+  AVPlayer decoding, seeking, error handling and queue advancement with local
+  MP4 and HLS media.
+- On Apple TV, approve a local TLS sender, play four live streams, switch
+  audio, expand and restore the grid, then revoke the phone.
+
+A skipped or missing test fails the run. The separate two-device
+`scripts/test-coordinated-playback.sh` scenario needs an isolated hosted Mac.
+Physical network discovery, Cast hardware and AirPlay require device checks.

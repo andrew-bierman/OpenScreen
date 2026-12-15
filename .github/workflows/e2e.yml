@@ -1,19 +1,24 @@
 name: E2E
 on:
   pull_request:
+    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: openscreen-e2e-${{ github.ref }}
+  # Let the Mac release the simulator and shared build slot before the next run.
+  cancel-in-progress: false
 jobs:
   e2e:
-    if: github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.id == github.event.repository.id)
     runs-on: [self-hosted, factory]
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Run simulator journeys on Mac mini
-        run: mac-xcode --dir . -- scripts/e2e
+      - name: Run iPhone and Apple TV journeys on Mac mini
+        run: mac-xcode --lock-wait 2400 --dir . -- scripts/e2e
