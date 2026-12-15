@@ -1,6 +1,8 @@
 # OpenScreen readiness handoff
 
-Refreshed 2026-10-19 America/Denver (2026-10-20 UTC). Source archives: b33c4d195c80c914f7ddec2e776f04afd1f6111a. Documentation base: b5567b7. No app source changes or rebuild required by this refresh.
+[Current candidate and account checks](RELEASING.md) · [Integration review](release/CANDIDATE-REVIEW.md)
+
+Historical baseline refreshed 2026-10-19 America/Denver (2026-10-20 UTC). Source archives: b33c4d195c80c914f7ddec2e776f04afd1f6111a. Documentation base: b5567b7. No app source changes or rebuild required by this refresh.
 
 ## Ready locally
 
@@ -47,6 +49,6 @@ First do a bounded read-only physical TV reachability check. If reachable, use t
 
 ## Account/site evidence update
 
-Use Bierman Collective LLC as release team (`DEVELOPMENT_TEAM=666HGMV2LU`, `ITSAppUsesNonExemptEncryption=false` in both Info.plists). Existing site sources supply `admin@biermancollective.com` and `privacy@biermancollective.com`. Generalized support and privacy policy pages are live at `https://biermancollective.com/support` and `https://biermancollective.com/privacy-policy`. Concrete page drafts, narrowly scoped approval wording and the 15-minute iPad/TV pass are in [release/APPROVAL-AND-HARDWARE.md](release/APPROVAL-AND-HARDWARE.md).
+Bierman Collective LLC is the proposed release team. The project leaves DEVELOPMENT_TEAM empty and sets ITSAppUsesNonExemptEncryption to false for both apps. Existing site sources supply `admin@biermancollective.com` and `privacy@biermancollective.com`. Generalized support and privacy policy pages are live at `https://biermancollective.com/support` and `https://biermancollective.com/privacy-policy`. Concrete page drafts, narrowly scoped approval wording and the 15-minute iPad/TV pass are in [release/APPROVAL-AND-HARDWARE.md](release/APPROVAL-AND-HARDWARE.md).
 
-Bundle identifiers are updated to `com.biermancollective.openscreen.app` (iOS/iPadOS) and `com.biermancollective.openscreen.tv` (tvOS) at `1.0.0 (1)`. Explicit App IDs and separate iOS/tvOS App Store Connect records must be registered under Team `666HGMV2LU` before distribution upload.
+Bundle identifiers are updated to `com.biermancollective.openscreen.app` (iOS/iPadOS) and `com.biermancollective.openscreen.tv` (tvOS) at `1.0.0 (1)`. Verify the explicit App IDs and both records with the account owner before distribution.
