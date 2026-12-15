@@ -52,6 +52,10 @@ def capture(key, target, build):
         sim("get_app_container", udid, bundle, "app")
         if not tv:
             sim("status_bar", udid, "override", "--time", "9:41", "--batteryLevel", "100")
+        # Warm up the first launch before capturing. A successful simctl launch
+        # can still leave the simulator displaying a blank launch screen.
+        sim("launch", udid, bundle)
+        time.sleep(30)
         (RAW / key).mkdir(parents=True, exist_ok=True)
         for slide in target.get("slides", SPEC["slides"]):
             arguments = target.get("arguments", {}).get(slide["id"], slide.get("arguments", []))
@@ -69,6 +73,9 @@ def frame(key, target, slide):
         if raw.size != (width, height):
             raise ValueError(f"{key}: unexpected simulator dimensions {raw.size}")
         screen = raw.convert("RGB")
+    center = screen.crop((width // 10, height // 10, width * 9 // 10, height * 9 // 10))
+    if max(high - low for low, high in center.getextrema()) < 12:
+        raise ValueError(f"{key}: blank screen in {slide['filename']}, increase SETTLE_SECONDS")
     colors = SPEC["background"]["gradient"]
     gradient = Image.linear_gradient("L").resize((1, height))
     canvas = ImageOps.colorize(gradient, colors[0], colors[2], mid=colors[1]).resize(screen.size)
