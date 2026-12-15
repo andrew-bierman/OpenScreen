@@ -15,7 +15,8 @@
     "ipad-13": {
       "device_family": "ipad", "width": 2064, "height": 2752,
       "corner_radius": 52, "bezel_width": 24,
-      "device": "iPad-Pro-13-inch-M5-12GB"
+      "device": "iPad-Pro-13-inch-M5-12GB",
+      "arguments": {"tabs": ["--screenshot-tabs"]}
     },
     "tvos": {
       "device_family": "tv", "width": 1920, "height": 1080,
@@ -36,6 +37,6 @@
      "arguments": ["--screenshot-private", "--screenshot-tabs"]},
     {"id": "private", "filename": "03-private.png", "title": "Browse privately",
      "subtitle": "Keep private tabs out of your saved history.", "accent": "#A78BFA",
-     "arguments": ["--screenshot-private", "-AppleInterfaceStyle", "Dark"]}
+     "arguments": ["--screenshot-private"]}
   ]
 }

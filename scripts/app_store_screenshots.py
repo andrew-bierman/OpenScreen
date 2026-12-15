@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 import time
@@ -27,7 +28,7 @@ def capture(key, target, build):
     tv = target["device_family"] == "tv"
     platform, sdk = ("tvOS", "appletvsimulator") if tv else ("iOS", "iphonesimulator")
     scheme = target.get("scheme", SPEC["app"]["scheme"])
-    bundle = target.get("bundle_id", SPEC["app"]["bundle_id"])
+    expected_bundle = target.get("bundle_id", SPEC["app"]["bundle_id"])
     derived = ROOT / ".build" / platform.lower()
     if build:
         subprocess.run([
@@ -37,6 +38,10 @@ def capture(key, target, build):
             "CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-", "build",
         ], check=True)
     app = derived / "Build/Products" / f"Debug-{sdk}" / f"{scheme}.app"
+    with (app / "Info.plist").open("rb") as plist:
+        bundle = plistlib.load(plist)["CFBundleIdentifier"]
+    if bundle != expected_bundle:
+        raise ValueError(f"{scheme}: update screenshots.json for {bundle}")
     device = "com.apple.CoreSimulator.SimDeviceType." + target["device"]
     runtime = os.getenv(platform.upper() + "_RUNTIME")
     udid = sim("create", "OpenScreen-" + key, device, *([runtime] if runtime else []))
@@ -49,8 +54,9 @@ def capture(key, target, build):
             sim("status_bar", udid, "override", "--time", "9:41", "--batteryLevel", "100")
         (RAW / key).mkdir(parents=True, exist_ok=True)
         for slide in target.get("slides", SPEC["slides"]):
-            print(sim("launch", "--terminate-running-process", udid, bundle, *slide.get("arguments", [])))
-            time.sleep(int(os.getenv("SETTLE_SECONDS", "8")))
+            arguments = target.get("arguments", {}).get(slide["id"], slide.get("arguments", []))
+            print(sim("launch", "--terminate-running-process", udid, bundle, *arguments))
+            time.sleep(int(os.getenv("SETTLE_SECONDS", "20")))
             sim("io", udid, "screenshot", RAW / key / slide["filename"])
     finally:
         subprocess.run(["xcrun", "simctl", "shutdown", udid])
