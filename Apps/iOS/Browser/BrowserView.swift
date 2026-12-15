@@ -23,7 +23,7 @@ struct BrowserView: View {
     var body: some View {
         NavigationStack {
             BrowserPageView(tab: selected)
-                .navigationTitle(selected.isPrivate ? "Private Browser" : "Browser")
+                .navigationTitle(selected.isPrivate ? "Private Browser" : "OpenScreen")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -31,31 +31,82 @@ struct BrowserView: View {
                     }
                     ToolbarItemGroup(placement: .bottomBar) {
                         Button("Back", systemImage: "chevron.backward") { selected.webView.goBack() }
+                            .disabled(!selected.canGoBack)
                         Button("Forward", systemImage: "chevron.forward") { selected.webView.goForward() }
+                            .disabled(!selected.canGoForward)
                         Spacer()
                         Button("Library", systemImage: "book") { showingLibrary = true }
                         Button("Tabs", systemImage: "square.on.square") { showingTabs = true }
-                        Button("Media: \(selected.candidates.count)", systemImage: "play.rectangle") { showingMedia = true }
+                        Button {
+                            showingMedia = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: selected.candidates.isEmpty ? "play.rectangle" : "play.rectangle.fill")
+                                if !selected.candidates.isEmpty {
+                                    Text("\(selected.candidates.count)")
+                                        .font(.caption.bold())
+                                        .monospacedDigit()
+                                }
+                            }
+                            .foregroundStyle(selected.candidates.isEmpty ? Color.primary : Color.accentColor)
+                        }
+                        .accessibilityLabel("Media: \(selected.candidates.count)")
                     }
                 }
                 .sheet(isPresented: $showingTabs) {
                     NavigationStack {
                         List {
-                            ForEach(tabs) { tab in
-                                HStack {
-                                    Button { selectedID = tab.id; showingTabs = false } label: {
-                                        Label(tab.title, systemImage: tab.isPrivate ? "hand.raised" : "globe")
+                            Section("Open Tabs (\(tabs.count))") {
+                                ForEach(tabs) { tab in
+                                    HStack(spacing: 12) {
+                                        Button {
+                                            selectedID = tab.id
+                                            showingTabs = false
+                                        } label: {
+                                            HStack(spacing: 12) {
+                                                Image(systemName: tab.isPrivate ? "hand.raised.fill" : "globe")
+                                                    .font(.subheadline.weight(.semibold))
+                                                    .foregroundStyle(.white)
+                                                    .frame(width: 30, height: 30)
+                                                    .background((tab.isPrivate ? Color.purple : Color.blue).gradient, in: RoundedRectangle(cornerRadius: 8))
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(tab.title).font(.headline).lineLimit(1)
+                                                    if !tab.address.isEmpty {
+                                                        Text(tab.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                                    }
+                                                }
+                                                Spacer()
+                                                if tab.id == selected.id {
+                                                    Image(systemName: "checkmark")
+                                                        .font(.subheadline.weight(.semibold))
+                                                        .foregroundStyle(.tint)
+                                                }
+                                            }
+                                        }
+                                        .foregroundStyle(.primary)
+                                        Button("Close", systemImage: "xmark.circle.fill") { close(tab) }
+                                            .labelStyle(.iconOnly)
+                                            .foregroundStyle(.secondary)
+                                            .frame(minWidth: 44, minHeight: 44)
                                     }
-                                    Spacer()
-                                    Button("Close", systemImage: "xmark") { close(tab) }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
-                                }.buttonStyle(.borderless)
+                                    .buttonStyle(.borderless)
+                                }
                             }
-                            Button("New Tab", systemImage: "plus") { addTab(isPrivate: false) }
-                            Button("New Private Tab", systemImage: "hand.raised") { addTab(isPrivate: true) }
+                            Section {
+                                Button("New Tab", systemImage: "plus.circle.fill") { addTab(isPrivate: false) }
+                                Button("New Private Tab", systemImage: "hand.raised.fill") { addTab(isPrivate: true) }
+                                    .tint(.purple)
+                            }
                         }
                         .navigationTitle("Tabs")
-                        .toolbar { Button("Done") { showingTabs = false } }
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showingTabs = false }.bold()
+                            }
+                        }
                     }
+                    .presentationDetents([.medium, .large])
                 }
                 .sheet(isPresented: $showingLibrary) {
                     BrowserLibraryView(library: library, canBookmark: !selected.isPrivate, onBookmark: { library.bookmark(selected) }, onOpen: { url in selected.load(url); showingLibrary = false })
@@ -65,7 +116,14 @@ struct BrowserView: View {
                 }
                 .overlay {
                     if selected.isPrivate && scenePhase != .active {
-                        Color(.systemBackground).ignoresSafeArea().overlay { Label("Private Browsing", systemImage: "hand.raised").font(.title) }
+                        Color(.systemBackground).ignoresSafeArea().overlay {
+                            VStack(spacing: 12) {
+                                Image(systemName: "hand.raised.fill")
+                                    .font(.largeTitle)
+                                    .foregroundStyle(.purple)
+                                Text("Private Browsing").font(.title2.bold())
+                            }
+                        }
                     }
                 }
         }

@@ -1,6 +1,6 @@
 # OpenScreen store listing drafts
 
-Listing and evidence review dated 2026-12-10 against source `8a9aa5c`. The separate records, public identity, questionnaire answers and final captures await the decisions and evidence below.
+Listing and evidence review dated 2026-12-15 against source `997f53f`. The separate records, public identity, questionnaire answers and final captures await the decisions and evidence below.
 
 ## iPhone and iPad listing
 
@@ -9,10 +9,10 @@ Listing and evidence review dated 2026-12-10 against source `8a9aa5c`. The separ
 | Name | OpenScreen |
 | Subtitle | Browse and play web video |
 | Keywords | browser,video,player,tabs,bookmarks,playback |
-| App record | iOS/iPadOS, `org.openscreen.browser`, proposed SKU `openscreen-ios`, English (U.S.) |
-| Configured version/build | 0.1.0 / 1, iOS and iPadOS 18.0 minimum |
+| App record | iOS/iPadOS, `com.biermancollective.openscreen.app`, proposed SKU `openscreen-ios`, English (U.S.) |
+| Configured version/build | 1.0.0 / 1, iOS and iPadOS 18.0 minimum |
 | App display name | OpenScreen |
-| Support and privacy | Both pending as of 2026-12-10. [Page dispositions and publication checks](#openscreen-page-dispositions) |
+| Support and privacy | Shared pages live, app-specific copy pending. [Page dispositions and publication checks](#openscreen-page-dispositions) |
 
 **Description draft**
 
@@ -29,10 +29,10 @@ Playback depends on the website and media format. Use video you have permission 
 | Name | OpenScreenTV |
 | Subtitle | Play video from OpenScreen |
 | Keywords | receiver,video,playback,companion |
-| App record | tvOS, `org.openscreen.receiver`, proposed SKU `openscreen-tvos`, English (U.S.) |
-| Configured version/build | 0.1.0 / 1, tvOS 18.0 minimum |
+| App record | tvOS, `com.biermancollective.openscreen.tv`, proposed SKU `openscreen-tvos`, English (U.S.) |
+| Configured version/build | 1.0.0 / 1, tvOS 18.0 minimum |
 | App display name | OpenScreen in the current build |
-| Support and privacy | Both pending as of 2026-12-10. [Page dispositions and publication checks](#openscreen-page-dispositions) |
+| Support and privacy | Shared pages live, app-specific copy pending. [Page dispositions and publication checks](#openscreen-page-dispositions) |
 
 **Description draft**
 
@@ -48,7 +48,7 @@ The project defines the bundle IDs, display names, versions and separate depende
 
 ## Store identity and owner decisions
 
-The 2026-10-20 coordinator audit found no exact App IDs under the proposed Bierman Collective LLC team and no OpenScreen name match in App Store Connect across All Types and All Statuses. The receipt also records existing cloud-managed distribution signing access. The name search leaves differently named records unresolved. The earlier 2026-10-19 local inventory found one Apple Development identity, no local distribution identity and no matching distribution profiles. These scoped findings precede this draft. Sources are commits `4dba34e` and `b56eaa5` and the receipt indexed in the approval notes. [Approval and hardware notes](release/APPROVAL-AND-HARDWARE.md), [release checklist](RELEASE-CHECKLIST.md)
+The [account review](RELEASING.md) covers both current and historical IDs. No visible app record matched. Identifier registration and profile eligibility remain unresolved.
 
 | Pending field | Prerequisite and next action | Owner |
 | --- | --- | --- |
@@ -57,9 +57,8 @@ The 2026-10-20 coordinator audit found no exact App IDs under the proposed Bierm
 | Seller and copyright | Verify the seller shown by the selected Apple account. Confirm Bierman Collective LLC and proposed © 2026 Bierman Collective LLC as separate store inputs. Existing MIT notices apply to the repository and packaged code. | Andrew |
 | Territories | After reviewing regional age and export requirements and availability of both companion records, approve a territory list for each record with compatible availability for the sender and receiver. | Andrew |
 | Version and signing | After confirming the records, check that the proposed version/build pair is usable and approve only the required persistent setup and eligible signing route. Confirm access to the existing authorized cloud-managed signing route before preparing candidates. | Andrew and release owner |
-| Support URL and contact, both listings | Approve the proposed `https://biermancollective.com/apps/openscreen/support` and `admin@biermancollective.com`, authorize publication of the app-specific page, then verify the intended HTTPS page and contact as a public visitor. [Support draft](release/support.md) | Andrew and site owner |
-| Privacy URL and contact, both listings | Reconcile candidate privacy answers first. Approve the proposed `https://biermancollective.com/apps/openscreen/privacy` and `privacy@biermancollective.com`, authorize publication, then verify the intended HTTPS page and contact as a public visitor. [Privacy draft](release/privacy.md) | Andrew and site owner |
-| Reviewer access | Approve an external origin for the owned MP4/HLS and an install path for the matching receiver. Verify sample playback, installation and the approval flow from the intended reviewer context. [External reviewer walkthrough](REVIEWER.md#external-reviewer-walkthrough) | Andrew and reviewer coordinator |
+| Public contacts | Confirm admin@biermancollective.com and privacy@biermancollective.com are monitored. | Andrew |
+| Reviewer access | Approve an external origin for the owned MP4/HLS and an install path for the matching receiver. Verify sample playback, installation and the approval flow from the intended reviewer context. [External reviewer walkthrough](REVIEWER.md#external-reviewer-access) | Andrew and reviewer coordinator |
 
 ## Age, export and SDK evidence
 
@@ -69,7 +68,7 @@ Source observations checked on 2026-12-10. The corrected unsigned archive baseli
 | --- | --- | --- |
 | iPhone/iPad age | The address field and WKWebView accept user-selected HTTP/HTTPS sites without a site allowlist. Treat unrestricted web access as a draft **Yes**. [Browser implementation](../Apps/iOS/Browser/BrowserTab.swift), [Apple age-rating definitions](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/) | Andrew reviews the candidate and remaining content descriptors and confirms the resulting App Store Connect rating for the selected territories. |
 | Apple TV age | The receiver target plays a selected media URL sent by the companion. Its shipped target has no web navigation interface. Draft **No** for unrestricted web access on the separate TV record. The receiver can still play user-selected media. [Receiver host](../Apps/tvOS/ReceiverHost.swift), [target definition](../project.yml), [Apple age-rating definitions](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/) | Andrew checks the receiver candidate and completes its own content descriptors, taking companion-selected playback into account. |
-| Export, both apps | Native pairing uses Network.framework TLS, Security/Keychain for EC identity keys and remembered trust, and SHA-256 certificate fingerprints. Swift Certificates 1.21.0, Swift ASN.1 1.7.3 and Swift Crypto 4.5.2 are pinned for both targets. The Apple runtime assessment distinguishes CryptoKit-backed use from source shipped with Swift Crypto. iOS additionally loads GoogleCast 4.8.6 and its GTMSessionFetcher 3.5.0 dependency. [TLS implementation](../Apps/SharedReceiver/SecureReceiverChannel.swift), [identity implementation](../Apps/SharedReceiver/DeviceIdentity.swift), [dependency lock](../Dependencies/Package.resolved), [pairing dependency assessment](../Research/pairing-library-assessment.md) | Release owner inventories both candidate binaries, including linked crypto and the Cast binary's encryption details from its vendor. Andrew determines the correct Apple questionnaire answers and documentation for the approved territories. Keep `ITSAppUsesNonExemptEncryption` unset pending that decision. [Apple export process](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/), [Apple documentation guidance](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation/) |
+| Export, both apps | Native pairing uses Network.framework TLS, Security/Keychain for EC identity keys and remembered trust, and SHA-256 certificate fingerprints. Swift Certificates 1.21.0, Swift ASN.1 1.7.3 and Swift Crypto 4.5.2 are pinned for both targets. The Apple runtime assessment distinguishes CryptoKit-backed use from source shipped with Swift Crypto. iOS additionally loads GoogleCast 4.8.6 and its GTMSessionFetcher 3.5.0 dependency. [TLS implementation](../Apps/SharedReceiver/SecureReceiverChannel.swift), [identity implementation](../Apps/SharedReceiver/DeviceIdentity.swift), [dependency lock](../Dependencies/Package.resolved), [pairing dependency assessment](../Research/pairing-library-assessment.md) | Release owner inventories both candidate binaries, including linked crypto and the Cast binary's encryption details from its vendor. Andrew determines the correct Apple questionnaire answers and documentation for the approved territories. Both plists set `ITSAppUsesNonExemptEncryption` to false. Verify this against the final binaries. [Apple export process](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/), [Apple documentation guidance](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation/) |
 | iPhone/iPad privacy and SDK | The unsigned archive report retains Device ID, Other Diagnostic Data and Product Interaction, each declared unlinked and nontracking for Analytics and App Functionality. The app disables Cast discovery diagnostics and console/file SDK logging. The setting and manifest describe different evidence and do not establish actual network collection. [App configuration](../Apps/iOS/Cast/GoogleCastRuntime.swift), [Google Cast options](https://developers.google.com/cast/docs/reference/ios/interface_g_c_k_cast_options), [privacy worksheet](PRIVACY-RECONCILIATION.md#candidate-disposition-by-platform) | Release owner reconciles the candidate report with shipped SDK behavior. Andrew approves the disclosure and reviews the Cast binary SDK terms and required notices against the actual bundle before distribution. [Cast notices](../Licenses/cast/README.md), [Google Cast terms](https://developers.google.com/cast/docs/terms/) |
 | Apple TV privacy and SDK | The standalone unsigned receiver archive had six manifests with no declared collection and a valid blank Xcode report. Its target carries pairing dependencies and no Cast SDK. [Verification log](VERIFICATION.md), [target definition](../project.yml) | Release owner repeats the independent candidate and notices inspection and checks observed receiver data flows. Andrew approves the receiver answers. If record strategy changes to shared disclosures, reconcile the union of shipped platform behavior. [Pairing notices](../Licenses/pairing/README.md), [Apple app privacy guidance](https://developer.apple.com/app-store/app-privacy-details/) |
 
@@ -87,11 +86,4 @@ The release owner first needs stability clearance, an authorized signing/install
 
 ## OpenScreen page dispositions
 
-The dated dispositions apply to both platform listings. The dedicated drafts hold the proposed public copy.
-
-| Page and dated disposition | Prerequisite and owner action |
-| --- | --- |
-| [Support draft](release/support.md) · 2026-12-10 · Pending | Andrew approves the app-specific setup instructions, the proposed support URL and monitored contact in the store identity table, and publication. The site owner publishes the approved draft and records an unauthenticated HTTPS check of the intended OpenScreen page and contact. |
-| [Privacy draft](release/privacy.md) · 2026-12-10 · Pending | Andrew first approves the platform disclosures in the [privacy worksheet](PRIVACY-RECONCILIATION.md#candidate-disposition-by-platform), then approves the page, proposed privacy URL, monitored contact and publication. The site owner records an unauthenticated HTTPS check of the intended OpenScreen page and contact after publication. |
-
-For each public check, record the date, final URL, HTTP status, OpenScreen-specific content and displayed contact. Link the receipt and verified destination from both platform listings.
+Both listings use [support](https://biermancollective.com/support) and [privacy](https://biermancollective.com/privacy-policy). Both returned HTTP 200 on December 15, 2026. Verify coverage and contacts before submission. The dedicated [support](release/support.md) and [privacy](release/privacy.md) drafts still require approval before publication.

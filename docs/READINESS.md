@@ -1,24 +1,54 @@
-# OpenScreen release readiness
+# OpenScreen readiness handoff
 
-Reviewed 2026-12-10. Both release candidates and external review remain pending. This index follows the proposed 0.1.0 (1) pair at source revision `8a9aa5c`. The October unsigned archives and corrected privacy reports are baseline evidence. [Proposed build identities](RELEASE-CHECKLIST.md#platform-candidate-evidence), [unsigned baseline receipts](RELEASE-CHECKLIST.md#unsigned-archive-baselines)
+[Current candidate and account checks](RELEASING.md) · [Integration review](release/CANDIDATE-REVIEW.md)
 
-## Store inputs and approvals
+Historical baseline refreshed 2026-10-19 America/Denver (2026-10-20 UTC). Source archives: b33c4d195c80c914f7ddec2e776f04afd1f6111a. Documentation base: b5567b7. No app source changes or rebuild required by this refresh.
 
-| Item | Owner, prerequisite and next action |
-| --- | --- |
-| Account and records | The account coordinator needs authorized read-only App Store Connect and profile visibility, or a dated receipt with that scope. Check both exact bundle IDs, record matches or scoped absence and the matching profiles and capabilities. Andrew then confirms the team, reuse or creation for each record, the names, seller, copyright and permitted signing/install scope. [Scoped account receipt and decisions](release/APPROVAL-AND-HARDWARE.md#pending-account-decisions) |
-| iPhone/iPad and Apple TV listings | Andrew confirms each name, SKU, version/build and territory list after the record, availability and questionnaire checks. The listing owner revises each draft when candidate playback and the applicable capability receipts are available. [iPhone/iPad draft](STORE-MATERIALS-DRAFT.md#iphone-and-ipad-listing), [Apple TV draft](STORE-MATERIALS-DRAFT.md#apple-tv-listing), [claims gate](STORE-MATERIALS-DRAFT.md#claims-to-check-on-the-candidates) |
-| Privacy, SDK, export and age | The release coordinator needs each candidate archive, its aggregate report and SDK, notice, behavior and encryption evidence. The listing owner verifies the remaining age descriptors for each build. Andrew then completes the separate platform decisions and any required documentation for the selected territories. [Per-platform decision worksheet](PRIVACY-RECONCILIATION.md#candidate-disposition-by-platform), [corrected report receipt](PRIVACY-RECONCILIATION.md#corrected-report-verification-completed), [listing observations](STORE-MATERIALS-DRAFT.md#age-export-and-sdk-evidence) |
-| Public support page | Andrew approves the setup copy, proposed URL and monitored support contact, then authorizes publication. The site owner publishes and records a dated unauthenticated HTTPS check of the intended page and contact. The listing owner links the result from both platform listings. [Support draft](release/support.md), [publication disposition](STORE-MATERIALS-DRAFT.md#openscreen-page-dispositions) |
-| Public privacy page | Andrew needs the candidate-backed disclosures and approves the copy, proposed URL and monitored privacy contact before authorizing publication. The site owner publishes and records a dated unauthenticated HTTPS check of the intended page and contact. The listing owner links the result from both platform listings. [Privacy draft](release/privacy.md), [publication disposition](STORE-MATERIALS-DRAFT.md#openscreen-page-dispositions) |
-| External reviewer media | Andrew approves the external HTTPS origin and delivery of the owned MP4 and HLS samples. The reviewer coordinator needs the approved sample links, nested playlist and segment access to verify playback from the intended reviewer context and attach a dated receipt. [External reviewer walkthrough](REVIEWER.md#external-reviewer-walkthrough), [fixture provenance](../Fixtures/README.md) |
-| External companion access | Andrew approves a distribution path and reviewer access for the matched receiver. The reviewer coordinator needs the exact install instructions and reviewer eligibility for the selected build, then records actual installation, opening and remote approval alongside the matching sender. [Matched builds](RELEASE-CHECKLIST.md#platform-candidate-evidence), [external reviewer walkthrough](REVIEWER.md#external-reviewer-walkthrough) |
+## Ready locally
+
+Both unsigned arm64 Release archives and corrected Xcode privacy reports are verified. Reviewer walkthrough, original synthetic MP4/HLS media, icon assets, license notices and platform privacy inventories are available. The portable reviewer-development ZIP contains the fixture server and media, documentation, original license and privacy PDFs; it contains no credentials, device identifiers, private screenshots or installable app. Start its server using `python3 scripts/serve-fixtures.py` from the extracted root. Use `--lan` only for the bounded physical test on a trusted network. This package does not replace a reviewer-accessible installation or public sample origin.
+
+## Platform-specific draft listing
+
+| Field | iPhone/iPad | Apple TV |
+| --- | --- | --- |
+| Name | OpenScreen | OpenScreenTV |
+| Subtitle | Browse and play web video | Approved playback on Apple TV |
+| Bundle ID | `com.biermancollective.openscreen.app` | `com.biermancollective.openscreen.tv` |
+| Minimum OS | iOS/iPadOS 18 | tvOS 18 |
+| Version/build | 1.0.0 / 1 | 1.0.0 / 1 |
+| Primary role | Browser, media discovery and playback controller | Companion receiver requiring on-TV approval |
+| Keywords draft | browser,video,player,queue,bookmarks,multiview | video,receiver,queue,multiview,player |
+| Privacy draft | Three Cast categories, unlinked/nontracking; Analytics and App Functionality, pending owner SDK review | No collected-data declaration in corrected archive; final owner confirmation pending |
+
+TV description draft: OpenScreenTV receives supported video selected in the separate OpenScreen app on iPhone or iPad. Approve new connections on your TV, control the playback queue, or view up to four video tiles with one selected audio track. Both devices must be on the same local network. A phone or tablet running OpenScreen is required to select media. Media compatibility depends on the source and receiver; browser credentials and DRM may prevent playback. Use only content you are authorized to access.
+
+Phone description and shared privacy/support copy: STORE-MATERIALS-DRAFT.md. Do not describe TV as a standalone web browser or claim hardware qualification, 4K Multiview, subtitles or relay support. Distinct current bundle identifiers require an explicit owner decision on companion listing/distribution; do not assume a unified store record.
+
+Generalized support and privacy URLs are live on Bierman Collective's domain: `https://biermancollective.com/support` and `https://biermancollective.com/privacy-policy` (used across OpenScreen's store metadata instead of per-app routes). Reviewer sample origin and companion installation link must still be supplied before external review.
+
+## Signing: existing assets before new credentials
+
+Fresh read-only local inventory still finds one valid Apple Development identity, no valid local distribution identity, and no OpenScreen-specific installed profile. Unexpired wildcard development profiles exist for iOS and tvOS. They do not prove device eligibility or distribution capability.
+
+Apple documents cloud-managed distribution through Xcode Organizer when a local distribution certificate is absent: https://developer.apple.com/help/account/certificates/cloud-managed-certificates/ . This is a supported alternative, not proof that this account/team is entitled or that these identifiers are registered. Existing cloud-managed signing eligibility, team membership and ownership of both identifiers must be read-only verified before deciding any new asset is needed. Automatic provisioning/signing may create or rotate assets; do not initiate it just to discover whether it works. No new credentials or access grants are authorized by this handoff.
+
+## Shortest remaining decisions and gates
+
+1. Confirm owning team and both final identifiers; inspect existing account cloud-signing access and app registrations. Choose existing permitted signing route. If missing, request only the exact asset/access change needed, with scope and reason. No certificate creation by default.
+2. Confirm public product name, seller/copyright holder (repository draft: 2026 OpenScreen contributors), monitored support contact, privacy/support domain and reviewer distribution/sample delivery. Approve platform privacy answers and complete age/export questions; do not guess exemptions or numeric age rating.
+3. Qualify native discovery and approval on the known physical TV plus one physical iPhone/iPad. This is the specific unavoidable reason to request an iPad: simulator results cannot qualify iOS Local Network permission, real Bonjour or background recovery. Do not request a second device until selective-revocation testing is scheduled.
+4. Capture final candidate screenshots after functional qualification. Then validate signed artifacts using existing authorized assets. Submission remains a separate action.
 
 ## Bounded qualification after stability clearance
 
-The dated qualification record lists the native lane, storage, signing, device and reachability prerequisites. Andrew and the Mac/storage owner clear stability, reserve one native lane, confirm more than 15 GiB of internal free space and confirm SSD capacity. With authorized signing/install and an available sender and TV, the release coordinator records both matched archive, signing and export receipts, checks TV reachability, then runs the 15-minute discovery, approval and MP4 pass. [Qualification status and preflight](RELEASE-CHECKLIST.md#bounded-physical-qualification), [hardware walkthrough](release/APPROVAL-AND-HARDWARE.md#smallest-useful-ipad-check-15-minutes-one-sender--one-tv)
+No UI automation, new build, simulator boot or device installation is started by this document. Coordinate one native lane with the storage owner; require internal free space above the existing 15 GiB guard and no competing job. Check swap/memory pressure and obtain explicit clearance after the recent ChatGPT/XCTAutomationSupport crashes; free disk alone is not a stability clearance.
 
-| Item | Owner, prerequisite and next action |
-| --- | --- |
-| Capability claims | After the first matched-device pass, the release coordinator records separate HLS, queue and Multiview results for that build pair. The listing owner waits for route-specific receipts before adding the corresponding claims, including AirPlay or Cast if proposed. [Capability gates](RELEASE-CHECKLIST.md#separate-capability-evidence), [listing claims gate](STORE-MATERIALS-DRAFT.md#claims-to-check-on-the-candidates) |
-| Final captures | The listing owner needs the matched candidate receipts and qualifying playback states for iPhone, iPad and Apple TV. Capture at native resolution using owned media and record date, device/OS, dimensions, bundle ID, version/build and source revision for each capture. A Multiview capture also requires the separate capability pass. [Device capture plan](STORE-MATERIALS-DRAFT.md#screenshot-plan-and-reviewer-handoff), [historical capture evidence](VERIFICATION.md#release-resource-closeout-2026-10-19) |
+First do a bounded read-only physical TV reachability check. If reachable, use the existing test and reviewer walkthrough for one pass: discovery, initial Decline then Allow, MP4/HLS, remembered reconnect, Forget, and background/foreground recovery on a physical sender. Reuse existing assets where valid; installation needs appropriate existing signing. Limit the first pass to 15 minutes, stop on crash/pressure/discovery failure, preserve logs, and normally shut down only the lane's unused simulator afterward. Do not reset privacy, pairing or network security. Add four-tile, selective revocation and physical Cast/AirPlay checks only after the primary path passes. Record results separately; no simulator pass substitutes for these gates.
+
+
+## Account/site evidence update
+
+Bierman Collective LLC is the proposed release team. The project leaves DEVELOPMENT_TEAM empty and sets ITSAppUsesNonExemptEncryption to false for both apps. Existing site sources supply `admin@biermancollective.com` and `privacy@biermancollective.com`. Generalized support and privacy policy pages are live at `https://biermancollective.com/support` and `https://biermancollective.com/privacy-policy`. Concrete page drafts, narrowly scoped approval wording and the 15-minute iPad/TV pass are in [release/APPROVAL-AND-HARDWARE.md](release/APPROVAL-AND-HARDWARE.md).
+
+Bundle identifiers are updated to `com.biermancollective.openscreen.app` (iOS/iPadOS) and `com.biermancollective.openscreen.tv` (tvOS) at `1.0.0 (1)`. Verify the explicit App IDs and both records with the account owner before distribution.

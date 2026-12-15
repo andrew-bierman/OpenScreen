@@ -1,14 +1,27 @@
 name: Native validation
-on: [push, pull_request]
+# Public CI runs on all refs. Private macOS jobs require manual dispatch on main.
+on:
+  push:
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   core:
+    if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: swift test --scratch-path .build
   discovery:
+    if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,11 +30,13 @@ jobs:
           node-version: '22'
       - run: node --test Tests/Discovery/*.test.mjs
   fixtures:
+    if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s Tests/Fixtures -v
   filters:
+    if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +44,7 @@ jobs:
       - run: cargo +1.90.0 test --locked --manifest-path Tools/filters/Cargo.toml
       - run: python3 Tools/filters/generate.py --check
   ubo-reference:
+    if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,6 +56,7 @@ jobs:
       - run: npm test
         working-directory: Tools/ubo-evaluation
   browser-protection:
+    if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +65,7 @@ jobs:
           node-version: '22'
       - run: python3 Tools/browser-protection/prepare.py --check
   apple:
+    if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,7 +74,7 @@ jobs:
       - name: Start owned fixtures
         id: fixtures
         run: |
-          python3 scripts/serve-fixtures.py > /tmp/openscreen-fixtures.log 2>&1 &
+          python3 scripts/serve-fixtures.py > "$RUNNER_TEMP/openscreen-fixtures.log" 2>&1 &
           curl --fail --silent --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/ > /dev/null
       # Ad-hoc signing is required for Security.framework Keychain identity tests.
       # No developer team or provisioning profile is required for simulators.
@@ -80,8 +98,10 @@ jobs:
           xcodebuild "${TV_BUILD_ARGS[@]}" -resultBundlePath artifacts/tvOS-build.xcresult build-for-testing
           # The hosted integration tests need the receiver registered before XCTest launches it.
           xcrun simctl bootstatus "$TV" -b
-          xcrun simctl install "$TV" DerivedDataTV/Build/Products/Debug-appletvsimulator/OpenScreenTV.app
-          xcrun simctl get_app_container "$TV" org.openscreen.receiver app
+          receiver=DerivedDataTV/Build/Products/Debug-appletvsimulator/OpenScreenTV.app
+          bundle_id=$(plutil -extract CFBundleIdentifier raw -o - "$receiver/Info.plist")
+          xcrun simctl install "$TV" "$receiver"
+          xcrun simctl get_app_container "$TV" "$bundle_id" app
           xcodebuild "${TV_BUILD_ARGS[@]}" -resultBundlePath artifacts/tvOS.xcresult test-without-building
       - uses: actions/upload-artifact@v4
         if: always()

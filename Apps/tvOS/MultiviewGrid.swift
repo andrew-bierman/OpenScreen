@@ -4,52 +4,103 @@ import AVKit
 struct MultiviewGrid: View {
     let playback: MultiviewPlayback
     let onExit: () -> Void
+
     var body: some View {
-        VStack {
+        VStack(spacing: 20) {
             if let expanded = playback.tiles.first(where: { $0.id == playback.expandedTileID }) {
-                tile(expanded)
-                Button("Return to grid") { playback.restoreGrid() }
+                tile(expanded, expanded: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                HStack(spacing: 20) {
+                    Button("Return to grid", systemImage: "rectangle.grid.2x2") { playback.restoreGrid() }
+                    transportControls
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+                .background(.ultraThinMaterial, in: Capsule())
+                .frame(maxWidth: .infinity)
+                .focusSection()
             } else {
                 GeometryReader { geometry in
                     let rows = playback.tiles.count > 2 ? 2 : 1
-                    let rowHeight = max(0, (geometry.size.height - Double(rows - 1) * 16) / Double(rows))
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: playback.tiles.count > 1 ? 2 : 1), spacing: 16) {
-                        ForEach(playback.tiles) { tile($0).frame(height: rowHeight) }
+                    let columns = playback.tiles.count > 1 ? 2 : 1
+                    let gutter: CGFloat = 20
+                    let rowHeight = max(0, (geometry.size.height - CGFloat(rows - 1) * gutter) / CGFloat(rows))
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: gutter), count: columns),
+                        spacing: gutter
+                    ) {
+                        ForEach(playback.tiles) { item in
+                            tile(item, expanded: false)
+                                .frame(height: rowHeight)
+                        }
                     }
                 }
-            }
-            HStack {
-                Button("Play all") { playback.play() }
-                Button("Pause all") { playback.pause() }
-                Button("Exit Multiview", action: onExit)
+                HStack(spacing: 20) {
+                    transportControls
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+                .background(.ultraThinMaterial, in: Capsule())
+                .frame(maxWidth: .infinity)
+                .focusSection()
             }
         }
     }
-    private func tile(_ tile: MultiviewTile) -> some View {
-        VStack {
+
+    @ViewBuilder
+    private var transportControls: some View {
+        Button("Play all", systemImage: "play.fill") { playback.play() }
+        Button("Pause all", systemImage: "pause.fill") { playback.pause() }
+        Button("Exit Multiview", systemImage: "xmark") { onExit() }
+    }
+
+    private func tile(_ tile: MultiviewTile, expanded: Bool) -> some View {
+        let isAudioSelected = playback.audioFocusID == tile.id
+        let shape = RoundedRectangle(cornerRadius: expanded ? 24 : 20)
+        return ZStack(alignment: .bottomLeading) {
             MultiviewVideoSurface(player: tile.player)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
+                .clipShape(shape)
+                .overlay {
+                    shape.strokeBorder(
+                        isAudioSelected ? Color.white.opacity(0.92) : Color.white.opacity(0.16),
+                        lineWidth: isAudioSelected ? 3.5 : 1.25
+                    )
+                }
+                .shadow(color: isAudioSelected ? Color.white.opacity(0.16) : .clear, radius: 14)
+
             Menu {
-                Button(playback.audioFocusID == tile.id ? "Audio selected" : "Listen") { playback.focusAudio(tile.id) }
-                    .accessibilityLabel("Listen to \(tile.title)")
-                Button("Fullscreen") { playback.expand(tile.id) }
-                Button("Retry") { playback.retry(tile.id) }
-                Button("Remove", role: .destructive) { playback.remove(tile.id) }
+                Button(isAudioSelected ? "Audio selected" : "Listen", systemImage: isAudioSelected ? "speaker.wave.2.fill" : "speaker.wave.2") {
+                    playback.focusAudio(tile.id)
+                }
+                .accessibilityLabel("Listen to \(tile.title)")
+                Button("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right") { playback.expand(tile.id) }
+                Button("Retry", systemImage: "arrow.clockwise") { playback.retry(tile.id) }
+                Button("Remove", systemImage: "trash", role: .destructive) { playback.remove(tile.id) }
             } label: {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     let status = ReceiverPlaybackStatus.observe(tile.player)
-                    Label {
-                        VStack {
-                            Text(tile.title).font(.headline).lineLimit(1)
-                            Text(status.message ?? status.phase).font(.caption).lineLimit(1)
+                    HStack(spacing: 12) {
+                        Image(systemName: isAudioSelected ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                            .foregroundStyle(isAudioSelected ? Color.accentColor : Color.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tile.title)
+                                .font(.headline)
+                                .lineLimit(1)
+                            Text(status.message ?? status.phase)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
-                    } icon: {
-                        Image(systemName: playback.audioFocusID == tile.id ? "speaker.wave.2.fill" : "speaker.slash")
                     }
-                    .accessibilityLabel("\(tile.title), \(status.message ?? status.phase), \(playback.audioFocusID == tile.id ? "Audio selected" : "Audio muted")")
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .accessibilityLabel("\(tile.title), \(status.message ?? status.phase), \(isAudioSelected ? "Audio selected" : "Audio muted")")
                 }
             }
             .accessibilityIdentifier("multiviewMenu-\(tile.id.uuidString)")
+            .padding(18)
         }
     }
 }

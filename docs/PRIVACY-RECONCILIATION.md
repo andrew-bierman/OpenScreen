@@ -48,12 +48,12 @@ Draft standalone tvOS answer: no developer/partner collection identified in the 
 
 ## Exact owner fields still missing
 
-| Field | Placeholder only — do not publish |
+| Field | Pending verification |
 | --- | --- |
 | Final name/brand clearance | OpenScreen remains the working name; existing original screen/play mark used for icons |
-| Privacy policy URL | OWNER_PRIVACY_HTTPS_URL — must host the approved privacy text and contact |
-| Support URL | OWNER_SUPPORT_HTTPS_URL — must provide actual support/contact information |
-| Support/privacy contact | OWNER_SUPPORT_EMAIL_OR_FORM — no address inferred from local accounts |
+| Privacy policy URL | https://biermancollective.com/privacy-policy — must host the approved privacy text and contact |
+| Support URL | https://biermancollective.com/support — must provide actual support/contact information |
+| Support/privacy contact | Confirm monitoring of admin@biermancollective.com and privacy@biermancollective.com |
 | Reviewer sample URL | REVIEWER_OWNED_MEDIA_HTTPS_ORIGIN — none deployed; local Mac fixture origin is only for development |
 | Companion access | REVIEWER_TV_INSTALLATION_INSTRUCTIONS — account/distribution path not established |
 | Store identity | Owner confirmation of bundle IDs, copyright identity/year and territories |
@@ -76,12 +76,12 @@ The b33c4d1 unsigned archives were opened in Xcode Organizer and Generate Privac
 
 ## Candidate disposition by platform
 
-**2026-12-10 · Pending for both builds.** The proposed source is `8a9aa5c5b8ffaac7b22691ae0cb5a7bd44a62260`. The [candidate checklist](RELEASE-CHECKLIST.md#platform-candidate-evidence) records the proposed 0.1.0 (1) identities and the unavailable candidate archives. The older unsigned receipts record their own builds.
+**2026-12-15 · Pending for both builds.** The proposed source is `997f53fbb46d6cd1ed684bb2dbb0b977a74da736`. The [candidate checklist](RELEASE-CHECKLIST.md#platform-candidate-evidence) records the proposed 1.0.0 (1) identities and the unavailable candidate archives. The older unsigned receipts record their own builds.
 
 | Platform | Proposed identity | Unsigned baseline and draft disposition |
 | --- | --- | --- |
-| iPhone/iPad | OpenScreen · `org.openscreen.browser` · 0.1.0 (1) | `OpenScreen.xcarchive`: the [b1d170b inspection](RELEASE-CHECKLIST.md#unsigned-archive-baselines) found nine manifests and the original aggregate report flagged the missing app key. The [corrected b33c4d1 report receipt](#corrected-report-verification-completed) records Cast Device ID, Other Diagnostic Data and Product Interaction. The SDK declares each unlinked and nontracking for Analytics and App Functionality. Retain these as draft disclosure inputs pending the candidate report and SDK behavior evidence. |
-| Apple TV | OpenScreenTV · `org.openscreen.receiver` · 0.1.0 (1) | `OpenScreenTV.xcarchive`: the [b1d170b inspection](RELEASE-CHECKLIST.md#unsigned-archive-baselines) independently found six manifests, seven notices and no embedded third-party framework. The [corrected b33c4d1 report receipt](#corrected-report-verification-completed) records a valid blank report consistent with the six manifests. The receiver target ships the pairing dependencies. Its separate draft no-collected-data answer awaits its own candidate inventory and behavior evidence. |
+| iPhone/iPad | OpenScreen · `com.biermancollective.openscreen.app` · 1.0.0 (1) | `OpenScreen.xcarchive`: the [b1d170b inspection](RELEASE-CHECKLIST.md#unsigned-archive-baselines) found nine manifests and the original aggregate report flagged the missing app key. The [corrected b33c4d1 report receipt](#corrected-report-verification-completed) records Cast Device ID, Other Diagnostic Data and Product Interaction. The SDK declares each unlinked and nontracking for Analytics and App Functionality. Retain these as draft disclosure inputs pending the candidate report and SDK behavior evidence. |
+| Apple TV | OpenScreenTV · `com.biermancollective.openscreen.tv` · 1.0.0 (1) | `OpenScreenTV.xcarchive`: the [b1d170b inspection](RELEASE-CHECKLIST.md#unsigned-archive-baselines) independently found six manifests, seven notices and no embedded third-party framework. The [corrected b33c4d1 report receipt](#corrected-report-verification-completed) records a valid blank report consistent with the six manifests. The receiver target ships the pairing dependencies. Its separate draft no-collected-data answer awaits its own candidate inventory and behavior evidence. |
 
 | Pending decision | Evidence prerequisite and owner action |
 | --- | --- |

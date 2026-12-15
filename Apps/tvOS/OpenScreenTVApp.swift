@@ -4,44 +4,166 @@ import AVKit
 @main
 struct OpenScreenTVApp: App {
     @State private var host = ReceiverHost()
+
     var body: some Scene {
         WindowGroup {
-            VStack(spacing: 24) {
+            ZStack {
+                ambientBackdrop
                 if host.multiview.isActive {
                     MultiviewGrid(playback: host.multiview, onExit: { host.execute(.exitMultiview) })
-                } else {
-                    Text("OpenScreen").font(.largeTitle)
-                    if host.hasMedia {
+                        .padding(.horizontal, 48)
+                        .padding(.vertical, 36)
+                } else if host.hasMedia {
+                    VStack(spacing: 16) {
                         VideoPlayer(player: host.player)
+                            .clipShape(RoundedRectangle(cornerRadius: 24))
                             .accessibilityIdentifier("receiverVideoPlayer")
-                    } else {
-                        ContentUnavailableView("Ready to connect", systemImage: "tv", description: Text("Choose this TV in OpenScreen on your iPhone or iPad. Approve the first connection here."))
-                            .accessibilityIdentifier("receiverReadyScreen")
-                    }
-                    if host.connectionMessage != "Ready to connect" {
-                        Text(host.connectionMessage).font(.headline)
-                    }
-                    if host.approvalServer?.isAdvertised != true {
-                        Button("Try again") { host.retryDiscovery() }
-                    }
-                    if !host.pairedDevices.isEmpty {
-                        Menu("Paired phones") {
-                            ForEach(host.pairedDevices) { phone in
-                                Button("Forget \(phone.name) (\(phone.fingerprint.prefix(6).uppercased()))", role: .destructive) { host.forgetPhone(phone.fingerprint) }
+                        if !host.pairedDevices.isEmpty {
+                            HStack {
+                                if host.connectionMessage != "Ready to connect" {
+                                    Label(host.connectionMessage, systemImage: "checkmark.shield.fill")
+                                        .font(.callout.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                pairedPhonesMenu
                             }
-                            Button("Forget all phones", role: .destructive) { host.forgetAllPhones() }
+                            .padding(.horizontal, 8)
                         }
                     }
+                    .padding(40)
+                } else {
+                    readyStage
                 }
             }
-            .padding(40)
             .task { host.start() }
             .background {
-                TVApprovalPresenter(request: host.approvalServer?.pending,
+                TVApprovalPresenter(
+                    request: host.approvalServer?.pending,
                     onAllow: { host.approvalServer?.approvePending(requestID: $0) },
-                    onDecline: { host.approvalServer?.declinePending(requestID: $0) })
-                    .frame(width: 0, height: 0)
+                    onDecline: { host.approvalServer?.declinePending(requestID: $0) }
+                )
+                .frame(width: 0, height: 0)
             }
+        }
+    }
+
+    private var ambientBackdrop: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.05, green: 0.07, blue: 0.12),
+                    Color(red: 0.03, green: 0.04, blue: 0.07)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            RadialGradient(
+                colors: [Color.blue.opacity(0.22), Color.indigo.opacity(0.08), .clear],
+                center: .top,
+                startRadius: 40,
+                endRadius: 900
+            )
+        }
+        .ignoresSafeArea()
+    }
+
+    private var readyStage: some View {
+        VStack(spacing: 36) {
+            VStack(spacing: 22) {
+                ZStack {
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.blue.opacity(0.32), Color.indigo.opacity(0.18)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 144, height: 144)
+                        .overlay {
+                            Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 1.5)
+                        }
+                    Image(systemName: "play.tv.fill")
+                        .font(.system(size: 58, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .accessibilityHidden(true)
+
+                VStack(spacing: 12) {
+                    Text("OpenScreen")
+                        .font(.system(size: 58, weight: .bold, design: .rounded))
+                        .foregroundStyle(.primary)
+
+                    Text("Ready to connect")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(.primary)
+
+                    Text("Choose this TV in OpenScreen on your iPhone or iPad. Approve the first connection here.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 780)
+                }
+
+                statusPill
+            }
+            .padding(.horizontal, 64)
+            .padding(.vertical, 52)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 36))
+            .overlay {
+                RoundedRectangle(cornerRadius: 36)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.25
+                    )
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("receiverReadyScreen")
+
+            HStack(spacing: 24) {
+                if host.approvalServer?.isAdvertised != true {
+                    Button("Try again") { host.retryDiscovery() }
+                }
+                if !host.pairedDevices.isEmpty {
+                    pairedPhonesMenu
+                }
+            }
+        }
+        .padding(48)
+    }
+
+    private var statusPill: some View {
+        let isReady = host.approvalServer?.isAdvertised == true
+        let message = host.connectionMessage == "Ready to connect"
+            ? (isReady ? "Discoverable on your local Wi-Fi" : "Starting local discovery…")
+            : host.connectionMessage
+        return HStack(spacing: 10) {
+            Circle()
+                .fill(isReady ? Color.green : Color.orange)
+                .frame(width: 10, height: 10)
+                .accessibilityHidden(true)
+            Text(message)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.primary)
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 12)
+        .background(Color.white.opacity(0.08), in: Capsule())
+    }
+
+    private var pairedPhonesMenu: some View {
+        Menu("Paired phones") {
+            ForEach(host.pairedDevices) { phone in
+                Button("Forget \(phone.name) (\(phone.fingerprint.prefix(6).uppercased()))", role: .destructive) {
+                    host.forgetPhone(phone.fingerprint)
+                }
+            }
+            Button("Forget all phones", role: .destructive) { host.forgetAllPhones() }
         }
     }
 }
