@@ -58,3 +58,10 @@ nice -n 10 uv run scripts/app_store_screenshots.py
 The [spec](scripts/screenshots.json) follows [Cirque’s capture and framing layout](https://github.com/andrew-bierman/cirque/tree/db7f973/apps/apple/scripts) and adds an Apple TV target. The command builds ad-hoc Debug apps, creates one disposable simulator at a time, captures the actual app with simctl and removes only the devices it creates. It requires iPhone 17 Pro Max, iPad Pro 13-inch (M5) and Apple TV 4K (3rd generation, 1080p) device types. Set `IOS_RUNTIME` or `TVOS_RUNTIME` to a compatible simctl runtime identifier to pin a version.
 
 Raw PNGs stay in ignored `artifacts/app-store/raw`. Review the [framed drafts](docs/app-store/screenshots) at 1320×2868, 2064×2752 and 1920×1080 before committing. Check for system prompts, loading screens, personal information and clipping. For a slow boot, increase `SETTLE_SECONDS` and retry with `--target iphone-6-9`, `--target ipad-13` or `--target tvos`. Use `--skip-capture` only to reframe reviewed local captures. Final selection and playback shots require the qualified release candidate.
+
+## iPhone end-to-end tests
+
+Run `scripts/e2e` on macOS with Python 3.10+, Xcode 26 and a compatible iOS
+simulator runtime for iPhone 16 Pro Max. The command creates a fresh simulator,
+runs XCUITest serially, checks the pass count, and removes its simulator and build
+artifacts on exit. Also install XcodeGen and leave loopback port 8765 free. The script generates the pinned project in a scratch copy and serves the checked-in synthetic media for dynamic discovery, local playback, receiver pickers and private-tab isolation. The separate coordinated receiver test needs a second simulator and remains available via `scripts/test-coordinated-playback.sh`.
