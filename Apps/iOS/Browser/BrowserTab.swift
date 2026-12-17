@@ -200,7 +200,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         let expectedURL = webView.url
         let revision = documentRevision
         webView.evaluateJavaScript("window.__openScreenDiscovery?.scope") { [weak self] value, _ in
-            guard let self, self.documentRevision == revision, self.webView.url == expectedURL, !self.webView.isLoading,
+            guard let self, self.documentRevision == revision, self.webView.url == expectedURL,
                   let documentScope = value as? String else { return }
             self.scope = documentScope
             self.installScript()
