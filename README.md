@@ -63,9 +63,8 @@ Raw PNGs stay in ignored `artifacts/app-store/raw`. Review the [framed drafts](d
 
 Run `scripts/e2e` on macOS with Python 3.10+, XcodeGen, Xcode 26.5 and
 simulator runtimes for iPhone 16 Pro Max and Apple TV 4K (3rd generation,
-1080p). On a factory Linux host with the managed Mac bridge, run
-`mac-xcode --lock-wait 2400 --dir . -- scripts/e2e`. CI uses this command on
-private same-repository PRs to main and on pushes to main.
+1080p). CI runs `python3 scripts/e2e` on `macos-latest` for same-repository
+PRs to main and pushes to main.
 
 The test harness reserves 127.0.0.1:8765 for the checked-in media server.
 It generates the pinned project in a temporary copy under Xcode's DerivedData
