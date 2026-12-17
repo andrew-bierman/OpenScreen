@@ -148,7 +148,7 @@ final class BrowserIntegrationTests: XCTestCase {
         tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/hls")))
         try await waitUntil { tab.candidates.contains { $0.url.path == "/media/master.m3u8" } }
         tab.webView.goBack()
-        try await waitUntil { tab.webView.url?.path == "/dynamic" && !tab.webView.isLoading }
+        try await waitUntil { tab.webView.url?.path == "/dynamic" && !tab.webView.isLoading && tab.candidates.contains { $0.url.query == "dynamic=1" } }
         _ = try await tab.webView.evaluateJavaScript("(()=>{const media=document.createElement('video');media.src='http://127.0.0.1:8765/media/sample.mp4?afterback=1';document.body.append(media);return true})()")
         try await waitUntil { tab.candidates.contains { $0.url.query == "afterback=1" } }
         XCTAssertFalse(tab.candidates.contains { $0.url.path == "/media/master.m3u8" })
