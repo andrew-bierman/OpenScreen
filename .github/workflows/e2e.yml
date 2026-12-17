@@ -9,12 +9,11 @@ permissions:
   contents: read
 concurrency:
   group: openscreen-e2e-${{ github.ref }}
-  # Let the Mac release the simulator and shared build slot before the next run.
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   e2e:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.id == github.event.repository.id
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
