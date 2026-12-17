@@ -15,14 +15,14 @@ import XCTest
 
     private func openMedia(_ app: XCUIApplication) {
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
-        tap(media)
+        XCTAssertTrue(media.waitForExistence(timeout: 10))
+        // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
+        media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.navigationBars["Detected Media"].waitForExistence(timeout: 10))
     }
 
     private func tap(_ button: XCUIElement) {
         XCTAssertTrue(button.waitForExistence(timeout: 10))
-        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: button)
-        XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: 10), .completed)
         button.tap()
     }
 
