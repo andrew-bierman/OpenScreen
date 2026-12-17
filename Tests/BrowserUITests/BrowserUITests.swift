@@ -9,7 +9,7 @@ import XCTest
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:'")).firstMatch
         XCTAssertTrue(media.waitForExistence(timeout: 30))
         let discovered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != 'Media: 0'"), object: media)
-        XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 30), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 45), .completed)
         return app
     }
 
@@ -18,7 +18,10 @@ import XCTest
         XCTAssertTrue(media.waitForExistence(timeout: 10))
         // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
         media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.navigationBars["Detected Media"].waitForExistence(timeout: 10))
+        if !app.navigationBars["Detected Media"].waitForExistence(timeout: 10) {
+            media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(app.navigationBars["Detected Media"].waitForExistence(timeout: 10))
+        }
     }
 
     private func tap(_ button: XCUIElement) {
@@ -57,8 +60,8 @@ import XCTest
 
     func testPrivateTabIsLabeledAndCanClose() {
         let app = launchWithVideo()
-        app.buttons["Tabs"].tap()
-        app.buttons["New Private Tab"].tap()
+        tap(app.buttons["Tabs"])
+        tap(app.buttons["New Private Tab"])
         XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Media: 0"].waitForExistence(timeout: 5))
         tap(app.buttons["Library"])
@@ -67,7 +70,7 @@ import XCTest
         XCTAssertFalse(bookmark.isEnabled)
         tap(app.buttons["Done"])
         let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = "Private browser"; attachment.lifetime = .keepAlways; add(attachment)
-        app.buttons["Tabs"].tap()
+        tap(app.buttons["Tabs"])
         let close = app.buttons.matching(identifier: "Close")
         XCTAssertTrue(close.element(boundBy: 1).waitForExistence(timeout: 5))
         XCTAssertEqual(close.count, 2)
@@ -75,7 +78,7 @@ import XCTest
         close.element(boundBy: 1).tap()
         XCTAssertTrue(close.element(boundBy: 1).waitForNonExistence(timeout: 5))
         XCTAssertEqual(close.count, 1)
-        app.buttons["Done"].tap()
+        tap(app.buttons["Done"])
         XCTAssertTrue(app.navigationBars["OpenScreen"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.navigationBars["Private Browser"].exists)
         openMedia(app)

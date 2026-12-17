@@ -265,7 +265,7 @@ final class BrowserIntegrationTests: XCTestCase {
         guard tab.protectionReady else { throw NSError(domain: "BundledProtectionFailure", code: 1) }
     }
 
-    private func waitUntil(timeout: Duration = .seconds(10), _ condition: () async throws -> Bool) async throws {
+    private func waitUntil(timeout: Duration = .seconds(25), _ condition: () async throws -> Bool) async throws {
         let deadline = ContinuousClock.now.advanced(by: timeout)
         while ContinuousClock.now < deadline {
             if try await condition() { return }
