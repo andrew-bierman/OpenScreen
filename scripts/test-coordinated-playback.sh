@@ -37,11 +37,6 @@ phone=$(select_device iOS iPhone)
 tv=$(select_device tvOS 'Apple TV')
 printf 'iOS device %s\ntvOS device %s\n' "$phone" "$tv" >> "$evidence/provenance.txt"
 
-# Kick off simulator cold-boot (including first-boot Data Migration) before compilation
-# so both simulators warm up concurrently with build-for-testing.
-xcrun simctl boot "$tv" >/dev/null 2>&1 || true
-xcrun simctl boot "$phone" >/dev/null 2>&1 || true
-
 fixture_pid=
 tv_test_pid=
 recording_pid=
@@ -61,14 +56,21 @@ cleanup() {
 }
 trap cleanup EXIT
 
-python3 scripts/serve-fixtures.py > "$evidence/fixture.log" 2>&1 &
+# Start and verify the fixture server before simulator cold-boot so first-boot
+# Data Migration I/O cannot starve Python startup.
+python3 -u scripts/serve-fixtures.py > "$evidence/fixture.log" 2>&1 &
 fixture_pid=$!
 if ! curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 \
     http://127.0.0.1:8765/media/sample.mp4 | cmp Fixtures/media/sample.mp4 -; then
-    echo "Fixture server failed to start or serve sample.mp4:" >&2
+    echo "Fixture server failed to start or serve sample.mp4 (pid=$fixture_pid alive=$(kill -0 "$fixture_pid" 2>/dev/null && echo yes || echo no)):" >&2
     cat "$evidence/fixture.log" >&2 || true
     exit 1
 fi
+
+# Kick off simulator cold-boot (including first-boot Data Migration) before compilation
+# so both simulators warm up concurrently with build-for-testing.
+xcrun simctl boot "$tv" >/dev/null 2>&1 || true
+xcrun simctl boot "$phone" >/dev/null 2>&1 || true
 
 export TEST_RUNNER_OPENSCREEN_EXTERNAL_PHONE_TEST=1
 run_test() {
