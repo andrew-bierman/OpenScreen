@@ -1,0 +1,84 @@
+"""Deterministic loopback HTTP corpus fixtures for discovery edge cases."""
+import http.client
+from http.server import ThreadingHTTPServer
+import threading
+import time
+import unittest
+from test_live_playlist import server
+
+
+class DiscoveryCorpusTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.http = ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
+        cls.thread = threading.Thread(target=cls.http.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.http.shutdown()
+        cls.http.server_close()
+        cls.thread.join(timeout=2)
+
+    def request(self, path, method='GET', headers=None):
+        connection = http.client.HTTPConnection(*self.http.server_address, timeout=3)
+        try:
+            connection.request(method, path, headers=headers or {})
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        finally:
+            connection.close()
+
+    def test_extensionless_stream_serves_expected_mime_and_bytes(self):
+        sample = (server.ROOT / 'media/sample.mp4').read_bytes()
+        master = (server.ROOT / 'media/master.m3u8').read_bytes()
+
+        status, headers, body = self.request('/stream/extensionless?token=a%2Fb')
+        self.assertEqual((status, headers['Content-Type'], body), (200, 'video/mp4', sample))
+
+        status, headers, body = self.request('/stream/extensionless?format=hls&token=a%2Fb')
+        self.assertEqual((status, headers['Content-Type'], body), (200, 'application/vnd.apple.mpegurl', master))
+
+        status, headers, body = self.request('/stream/extensionless?format=dash')
+        self.assertEqual((status, headers['Content-Type']), (200, 'application/dash+xml'))
+        self.assertIn(b'<MPD', body)
+
+    def test_redirect_chain_preserves_encoded_query_to_extensionless_media(self):
+        status, headers, _ = self.request('/redirect-chain?token=a%2Fb&v=2')
+        self.assertEqual(status, 302)
+        self.assertEqual(headers['Location'], '/redirect-hop?token=a%2Fb&v=2')
+
+        status, headers, _ = self.request(headers['Location'])
+        self.assertEqual(status, 307)
+        self.assertEqual(headers['Location'], '/stream/extensionless?token=a%2Fb&v=2')
+
+        status, headers, body = self.request(headers['Location'])
+        self.assertEqual((status, headers['Content-Type']), (200, 'video/mp4'))
+        self.assertEqual(body, (server.ROOT / 'media/sample.mp4').read_bytes())
+
+    def test_expiring_url_enforces_timestamp_boundary(self):
+        now = int(time.time())
+        self.assertEqual(self.request('/expiring.mp4')[0], 403)
+        self.assertEqual(self.request('/expiring.mp4?exp=not-a-number')[0], 403)
+        self.assertEqual(self.request(f'/expiring.mp4?exp={now - 10}')[0], 403)
+
+        status, headers, body = self.request(f'/expiring.mp4?exp={now + 120}')
+        self.assertEqual((status, headers['Content-Type']), (200, 'video/mp4'))
+        self.assertEqual(body, (server.ROOT / 'media/sample.mp4').read_bytes())
+
+    def test_corpus_html_pages_include_extensionless_and_multi_embed_patterns(self):
+        status, headers, body = self.request('/extensionless')
+        self.assertEqual(status, 200)
+        self.assertIn('text/html', headers['Content-Type'])
+        self.assertIn(b'/stream/extensionless?format=hls&token=a%2Fb', body)
+
+        status, headers, body = self.request('/embeds')
+        self.assertEqual(status, 200)
+        self.assertIn('text/html', headers['Content-Type'])
+        self.assertIn(b'<video src=""', body)
+        self.assertIn(b'srcdoc=', body)
+        self.assertIn(b'blob:https://fixture.test/mse-demo', body)
+
+
+if __name__ == '__main__':
+    unittest.main()
