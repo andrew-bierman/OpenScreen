@@ -63,8 +63,12 @@ trap cleanup EXIT
 
 python3 scripts/serve-fixtures.py > "$evidence/fixture.log" 2>&1 &
 fixture_pid=$!
-curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 \
-    http://127.0.0.1:8765/media/sample.mp4 | cmp Fixtures/media/sample.mp4 -
+if ! curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 \
+    http://127.0.0.1:8765/media/sample.mp4 | cmp Fixtures/media/sample.mp4 -; then
+    echo "Fixture server failed to start or serve sample.mp4:" >&2
+    cat "$evidence/fixture.log" >&2 || true
+    exit 1
+fi
 
 export TEST_RUNNER_OPENSCREEN_EXTERNAL_PHONE_TEST=1
 run_test() {
