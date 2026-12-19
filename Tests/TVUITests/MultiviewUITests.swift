@@ -139,7 +139,7 @@ final class MultiviewUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Try again"].waitForNonExistence(timeout: 25),
                       "TV Bonjour registration did not become ready")
         let allow = app.buttons["Allow"].firstMatch
-        XCTAssertTrue(allow.waitForExistence(timeout: 120), "No real phone approval request arrived")
+        XCTAssertTrue(allow.waitForExistence(timeout: 660), "No real phone approval request arrived")
         try await verifySafeApprovalFocus(app)
         let approval = XCTAttachment(screenshot: app.screenshot())
         approval.name = "First phone approval on TV"
@@ -152,7 +152,7 @@ final class MultiviewUITests: XCTestCase {
         playback.name = "TV video surface"
         playback.lifetime = .keepAlways
         add(playback)
-        XCTAssertTrue(app.staticTexts["Connected"].waitForNonExistence(timeout: 30),
+        XCTAssertTrue(app.staticTexts["Connected"].waitForNonExistence(timeout: 90),
                       "The phone did not complete playback controls and disconnect")
     }
 

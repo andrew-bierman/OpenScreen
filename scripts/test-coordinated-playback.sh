@@ -91,11 +91,21 @@ xcrun simctl io "$tv" recordVideo --codec=h264 "$evidence/tv-visual.mp4" > "$evi
 recording_pid=$!
 run_test test-without-building tv OpenScreenTV tvOS "$tv" "$tv_case" > "$evidence/tv-test.log" 2>&1 &
 tv_test_pid=$!
+for _ in $(seq 1 90); do
+    if grep -q 'Waiting .* for "Allow" Button' "$evidence/tv-test.log" 2>/dev/null; then
+        break
+    fi
+    if ! kill -0 "$tv_test_pid" 2>/dev/null; then
+        break
+    fi
+    sleep 1
+done
 phone_result=0
 run_test test-without-building phone OpenScreen iOS "$phone" "$phone_case" > "$evidence/phone-test.log" 2>&1 || phone_result=$?
 tv_result=0
 wait "$tv_test_pid" || tv_result=$?
 tv_test_pid=
+grep -E 'error:|XCTAssert|Failing tests' "$evidence/phone-test.log" "$evidence/tv-test.log" | tail -n 20 || true
 tail -n 35 "$evidence/phone-test.log" "$evidence/tv-test.log"
 [[ "$phone_result" == 0 && "$tv_result" == 0 ]]
 

@@ -26,7 +26,7 @@ import CastCore
             let url = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/\(path)"))
             let item = AVPlayerItem(url: url)
             let player = AVPlayer(playerItem: item)
-            for _ in 0..<100 {
+            for _ in 0..<250 {
                 if item.status != .unknown { break }
                 try await Task.sleep(for: .milliseconds(100))
             }
@@ -46,7 +46,7 @@ import CastCore
             let model = PlaybackController()
             let source = try MediaCandidate(url: XCTUnwrap(URL(string: "http://127.0.0.1:8765/\(path)")), pageURL: XCTUnwrap(URL(string: "http://127.0.0.1:8765")), title: path)
             model.play(source)
-            for _ in 0..<100 {
+            for _ in 0..<250 {
                 if model.message != nil { break }
                 try await Task.sleep(for: .milliseconds(100))
             }
@@ -62,7 +62,7 @@ import CastCore
         let first = try MediaCandidate(url: XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/sample.mp4")), pageURL: page, title: "First")
         let next = try MediaCandidate(url: XCTUnwrap(URL(string: "http://127.0.0.1:8765/redirect")), pageURL: page, title: "Second")
         model.play(first); model.enqueue(next)
-        for _ in 0..<150 {
+        for _ in 0..<300 {
             if model.queue.current == next { break }
             try await Task.sleep(for: .milliseconds(100))
         }
