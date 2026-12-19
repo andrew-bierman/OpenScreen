@@ -77,6 +77,7 @@ struct PlaybackView: View {
                         playback.stop()
                         dismiss()
                     }
+                    .accessibilityIdentifier("Stop")
                     .accessibilityLabel("Stop playback")
                     .accessibilityHint("Stops playback and closes Now Playing")
                 }

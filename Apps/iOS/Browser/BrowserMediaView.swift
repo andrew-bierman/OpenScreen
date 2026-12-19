@@ -128,6 +128,7 @@ struct BrowserMediaView: View {
         Button("Play", systemImage: "play.fill") { onPlay(candidate) }
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)
+            .accessibilityIdentifier("Play")
             .accessibilityLabel("Play \(title)")
             .accessibilityHint("Starts playing this video")
     }
@@ -136,6 +137,7 @@ struct BrowserMediaView: View {
         Button("Add to Queue", systemImage: "text.badge.plus") { onEnqueue(candidate) }
             .buttonStyle(.bordered)
             .controlSize(.regular)
+            .accessibilityIdentifier("Add to Queue")
             .accessibilityLabel("Add \(title) to Queue")
             .accessibilityHint("Adds this video to the playback queue")
     }
