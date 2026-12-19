@@ -9,11 +9,13 @@
     limitations.add(limitation);
     window.webkit.messageHandlers.discovery.postMessage({scope, limitation});
   };
+  const localMediaLimitation = 'This player uses browser-local media (blob/MSE). Direct TV playback is unavailable.';
   const emit = (value, source, type = '', height = 0) => {
-    if (reports >= 160 || typeof value !== 'string' || value.length > 8192) return;
-    let url; try { url = new URL(value, document.baseURI); } catch { return; }
+    const trimmed = typeof value === 'string' ? value.trim() : '';
+    if (reports >= 160 || !trimmed || trimmed.length > 8192) return;
+    let url; try { url = new URL(trimmed, document.baseURI); } catch { return; }
     if (!['http:', 'https:'].includes(url.protocol)) {
-      if (url.protocol === 'blob:') reportLimitation('This player uses browser-local media (blob/MSE). Direct TV playback is unavailable.');
+      if (url.protocol === 'blob:') reportLimitation(localMediaLimitation);
       return;
     }
     if (sent.has(url.href)) return;
@@ -24,17 +26,36 @@
     const nodes = document.querySelectorAll('video, audio, video source, audio source');
     for (let i = 0; i < Math.min(nodes.length, 500); i++) {
       const node = nodes[i];
-      emit(node.currentSrc || node.src || node.getAttribute('src'), 'DOM media', node.type, node.videoHeight);
+      if (node.srcObject) { reportLimitation(localMediaLimitation); continue; }
+      const attrSrc = node.getAttribute('src');
+      const src = node.currentSrc || (attrSrc && attrSrc.trim() ? (node.src || attrSrc) : '');
+      if (src && src.trim()) emit(src, 'DOM media', node.type, node.videoHeight);
     }
   };
   const hint = (url, type = '', source = 'Network hint') => {
-    let path; try { path = new URL(url, document.baseURI).pathname; } catch { return; }
-    if (/\.(m3u8|mp4|m4v|mov|mpd)$/i.test(path) || /mpegurl|video\/|dash\+xml/i.test(type)) emit(url, source, type);
+    const trimmed = typeof url === 'string' ? url.trim() : '';
+    if (!trimmed) return;
+    let path; try { path = new URL(trimmed, document.baseURI).pathname; } catch { return; }
+    if (/\.(m3u8|mp4|m4v|mov|mpd)$/i.test(path) || /mpegurl|video\/|dash\+xml/i.test(type)) emit(trimmed, source, type);
   };
   const originalFetch = window.fetch;
-  window.fetch = function(...args) { return originalFetch.apply(this, args).then(response => { hint(response.url, response.headers.get('content-type') || '', 'Fetch response hint'); return response; }); };
+  window.fetch = function(...args) {
+    return originalFetch.apply(this, args).then(response => {
+      if (response && !(typeof response.status === 'number' && response.status >= 400)) {
+        hint(response.url, response.headers?.get?.('content-type') || '', 'Fetch response hint');
+      }
+      return response;
+    });
+  };
   const originalOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function(...args) { this.addEventListener('load', () => hint(this.responseURL, this.getResponseHeader('content-type') || '', 'XHR response hint'), {once: true}); return originalOpen.apply(this, args); };
+  XMLHttpRequest.prototype.open = function(...args) {
+    this.addEventListener('load', () => {
+      if (!(typeof this.status === 'number' && this.status >= 400)) {
+        hint(this.responseURL, this.getResponseHeader('content-type') || '', 'XHR response hint');
+      }
+    }, {once: true});
+    return originalOpen.apply(this, args);
+  };
   let scheduled = false;
   const schedule = () => { if (!scheduled) { scheduled = true; setTimeout(() => { scheduled = false; scan(); }, 100); } };
   new MutationObserver(schedule).observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'type']});
@@ -47,7 +68,9 @@
     limitations.forEach(limitation => window.webkit.messageHandlers.discovery.postMessage({scope, limitation}));
     sent.clear(); reports = 0; scan();
     performance.getEntriesByType('resource').slice(-100).forEach(entry => hint(entry.name, '', 'Resource timing hint'));
-    for (let i = 0; i < Math.min(window.frames.length, 100); i++) window.frames[i].postMessage('openscreen-rescan', '*');
+    for (let i = 0; i < Math.min(window.frames.length, 100); i++) {
+      try { window.frames[i].postMessage('openscreen-rescan', '*'); } catch {}
+    }
   };
   window.__openScreenDiscovery = {scope, rescan};
   window.addEventListener('message', event => { if (event.data === 'openscreen-rescan' && event.source === window.parent) rescan(); });
