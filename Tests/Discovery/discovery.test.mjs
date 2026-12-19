@@ -13,14 +13,23 @@ function browser(nodes = [], {scope = '__NAVIGATION_SCOPE__', receive = () => {}
     querySelectorAll: () => nodes, addEventListener: (name, fn) => { events[name] = fn; }};
   const window = {frames: [], parent: {}, webkit: {messageHandlers: {discovery: {postMessage: m => { messages.push(m); receive(m); }}}},
     fetch: async response => response, addEventListener: (name, fn) => { windowEvents[name] = fn; }};
-  class XHR { open() {} addEventListener() {} }
+  class XHR {
+    open() {}
+    addEventListener(name, fn) { if (name === 'load') this._onload = fn; }
+    getResponseHeader(name) { return name.toLowerCase() === 'content-type' ? (this._contentType ?? '') : null; }
+  }
   vm.runInNewContext(script.replaceAll('__NAVIGATION_SCOPE__', scope), {window, document, location: {href: document.baseURI}, URL,
     XMLHttpRequest: XHR, MutationObserver: class { constructor(fn) { mutation = fn; } observe() {} },
     PerformanceObserver: class { constructor(fn) { timing = fn; } observe() {} },
     performance: {getEntriesByType: () => []}, setTimeout: fn => timers.push(fn)});
   return {window, messages, events, windowEvents, nodes,
     mutate() { mutation(); }, flush() { while (timers.length) timers.shift()(); },
-    timing(urls) { timing({getEntries: () => urls.map(name => ({name}))}); }};
+    timing(urls) { timing({getEntries: () => urls.map(name => ({name}))}); },
+    xhr(responseURL, contentType = '', status = 200) {
+      const req = new XHR(); req.open('GET', responseURL);
+      req.responseURL = responseURL; req._contentType = contentType; req.status = status;
+      req._onload?.();
+    }};
 }
 
 test('relative URLs resolve and signed identities remain distinct without token rewriting', () => {
@@ -144,4 +153,63 @@ test('resource timing does not mistake query or fragment media references for me
   const b = browser();
   b.timing(['https://fixture.test/track?next=movie.mp4', 'https://fixture.test/page#movie.m3u8', 'https://fixture.test/video.MP4?token=abc']);
   assert.deepEqual(b.messages.map(m => m.url), ['https://fixture.test/video.MP4?token=abc']);
+});
+
+test('empty or whitespace src attributes and opaque fetch responses do not emit the page URL', async () => {
+  const b = browser([
+    media(''),
+    media('   '),
+    {src: 'https://fixture.test/path/', getAttribute: () => '', type: 'video/mp4'},
+    {src: 'https://fixture.test/path/', getAttribute: () => '   ', type: 'video/mp4'},
+    {src: '/stream/extensionless?format=hls&token=a%2Fb', getAttribute: () => '/stream/extensionless?format=hls&token=a%2Fb', type: 'application/vnd.apple.mpegurl'}
+  ]);
+  await b.window.fetch({url: '', status: 0, headers: {get: () => 'video/mp4'}});
+  await b.window.fetch({url: '   ', status: 200, headers: {get: () => 'application/vnd.apple.mpegurl'}});
+  assert.deepEqual(b.messages.map(m => ({url: m.url, type: m.type})), [
+    {url: 'https://fixture.test/stream/extensionless?format=hls&token=a%2Fb', type: 'application/vnd.apple.mpegurl'}
+  ]);
+});
+
+test('srcObject MSE or MediaStream emits browser-local limitation once and takes precedence over stale src', () => {
+  const b = browser([
+    {src: '', getAttribute: () => null, srcObject: {}},
+    {src: 'https://fixture.test/stale.mp4', getAttribute: () => 'https://fixture.test/stale.mp4', srcObject: {}}
+  ]);
+  b.mutate(); b.flush();
+  assert.equal(b.messages.filter(m => m.url).length, 0);
+  assert.equal(b.messages.filter(m => m.limitation).length, 1);
+  assert.match(b.messages[0].limitation, /blob\/MSE/);
+});
+
+test('fetch and XHR ignore HTTP error responses and discover extensionless MIME hints', async () => {
+  const b = browser();
+  await b.window.fetch({url: 'https://fixture.test/expiring.mp4?exp=0', status: 403, headers: {get: () => 'video/mp4'}});
+  b.xhr('https://fixture.test/expired-stream', 'application/vnd.apple.mpegurl', 403);
+  assert.equal(b.messages.length, 0);
+
+  await b.window.fetch({url: 'https://fixture.test/stream/extensionless?format=dash&sig=a%2Fb', status: 200, headers: {get: () => 'application/dash+xml'}});
+  b.xhr('https://fixture.test/stream/extensionless?format=hls&sig=x%3Dy', 'application/vnd.apple.mpegurl; charset=utf-8', 200);
+  assert.deepEqual(b.messages.map(m => ({url: m.url, source: m.source, type: m.type})), [
+    {url: 'https://fixture.test/stream/extensionless?format=dash&sig=a%2Fb', source: 'Fetch response hint', type: 'application/dash+xml'},
+    {url: 'https://fixture.test/stream/extensionless?format=hls&sig=x%3Dy', source: 'XHR response hint', type: 'application/vnd.apple.mpegurl; charset=utf-8'}
+  ]);
+});
+
+test('network hints with blob URLs trigger local limitation without emitting a candidate', async () => {
+  const b = browser();
+  await b.window.fetch({url: 'blob:https://fixture.test/segment-buffer', status: 200, headers: {get: () => 'video/mp4'}});
+  b.xhr('blob:https://fixture.test/another-buffer', 'application/vnd.apple.mpegurl', 200);
+  assert.equal(b.messages.filter(m => m.url).length, 0);
+  assert.equal(b.messages.filter(m => m.limitation).length, 1);
+});
+
+test('rescan continues notifying sibling frames if one frame postMessage throws', () => {
+  const b = browser([media('a.mp4')]);
+  const notified = [];
+  b.window.frames.push(
+    {postMessage() { throw new Error('detached'); }},
+    {postMessage(msg, target) { notified.push([msg, target]); }}
+  );
+  b.window.__openScreenDiscovery.rescan();
+  assert.deepEqual(notified, [['openscreen-rescan', '*']]);
 });

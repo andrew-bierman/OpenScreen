@@ -2,7 +2,7 @@
 """Owned media fixtures. Local by default; --lan explicitly exposes authorized media to TVs."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 import argparse, re, time
 ROOT = Path(__file__).resolve().parents[1] / 'Fixtures'
 START = time.monotonic()
@@ -31,12 +31,33 @@ class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self): self.respond(False)
     def do_GET(self): self.respond(True)
     def respond(self, body):
-        path = urlsplit(self.path).path
+        parts = urlsplit(self.path)
+        path = parts.path
+        query = parse_qs(parts.query)
         if path == '/redirect':
             self.send_response(302); self.send_header('Location', '/media/sample.mp4'); self.end_headers(); return
+        if path == '/redirect-chain':
+            suffix = f'?{parts.query}' if parts.query else '?hop=1'
+            self.send_response(302); self.send_header('Location', f'/redirect-hop{suffix}'); self.end_headers(); return
+        if path == '/redirect-hop':
+            suffix = f'?{parts.query}' if parts.query else ''
+            self.send_response(307); self.send_header('Location', f'/stream/extensionless{suffix}'); self.end_headers(); return
+        if path == '/expiring.mp4':
+            try: exp = int(query.get('exp', [''])[0])
+            except ValueError: exp = -1
+            if exp < int(time.time()):
+                self.send_bytes(403,b'Source expired or missing expiry','text/plain',body); return
+            path='/media/sample.mp4'
         if path == '/expired.mp4' or (path == '/session.mp4' and 'fixture=authorized' not in self.headers.get('Cookie','')):
             self.send_bytes(403,b'Source expired or session required','text/plain',body); return
         if path == '/session.mp4': path='/media/sample.mp4'
+        if path == '/stream/extensionless':
+            fmt = query.get('format', ['mp4'])[0]
+            if fmt == 'hls':
+                self.send_bytes(200,(ROOT / 'media/master.m3u8').read_bytes(),'application/vnd.apple.mpegurl',body); return
+            if fmt == 'dash':
+                self.send_bytes(200,b'<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011"></MPD>','application/dash+xml',body); return
+            self.send_bytes(200,(ROOT / 'media/sample.mp4').read_bytes(),'video/mp4',body); return
         if path == '/broken.mp4': self.send_bytes(200,b'not media','video/mp4',body); return
         if path in ['/advertising/banner.js', '/vendor/doubleclick.min.js']: self.send_bytes(200,b'window.fixtureAdvertisementLoaded = true','text/javascript',body); return
         if path == '/popup': self.send_bytes(200,b'<title>Unwanted window</title><h1>Pop-up fixture</h1>','text/html',body); return
@@ -49,6 +70,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/live': data=PAGE.replace(b'/media/sample.mp4',b'/media/live.m3u8')
         elif path == '/dynamic': data=PAGE.replace(b'<video controls playsinline preload="metadata" src="/media/sample.mp4"></video>', b'<div id="mount"></div><script>setTimeout(()=>{let v=document.createElement("video");v.controls=true;v.src="/media/sample.mp4?dynamic=1";document.querySelector("#mount").append(v)},500)</script>')
         elif path == '/embedded': data=b'<title>Embedded player</title><iframe src="http://localhost:8765/hls" title="Cross-origin video" style="width:100%;height:600px"></iframe>'
+        elif path == '/extensionless': data=b'<!doctype html><title>Extensionless media fixture</title><video controls playsinline><source src="/stream/extensionless?format=hls&token=a%2Fb" type="application/vnd.apple.mpegurl"><source src="/stream/extensionless?token=a%2Fb" type="video/mp4"></video><script>fetch("/stream/extensionless?fetch=1")</script>'
+        elif path == '/embeds': data=b'<!doctype html><title>Multiple embedding patterns</title><video src=""></video><video controls playsinline><source src="/media/sample.mp4?embed=source" type="video/mp4"></video><iframe srcdoc="<video src=\'/media/master.m3u8?embed=srcdoc\'></video>"></iframe><video src="blob:https://fixture.test/mse-demo"></video>'
         elif path == '/media/live.m3u8':
             seq=int((time.monotonic()-START)//2)
             self.send_bytes(200,live_playlist(seq),'application/vnd.apple.mpegurl',body);return
