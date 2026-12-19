@@ -121,16 +121,23 @@ struct NativeReceiverView: View {
                             )
                             ForEach(tiles) { tile in
                                 VStack(alignment: .leading) {
-                                    Text(tile.title).font(.headline)
-                                    Text(tile.message ?? tile.phase)
+                                    VStack(alignment: .leading) {
+                                        Text(tile.title).font(.headline)
+                                        Text(tile.message ?? tile.phase)
+                                    }
+                                    .accessibilityElement(children: .combine)
                                     Button(tile.hasAudio ? "Audio selected" : "Listen") {
                                         model.send(.focusAudio(tile.id))
                                     }
+                                    .accessibilityLabel("\(tile.hasAudio ? "Audio selected for" : "Listen to") \(tile.title)")
                                     Button("Fullscreen") { model.send(.expandView(tile.id)) }
+                                        .accessibilityLabel("Fullscreen \(tile.title)")
                                     Button("Retry stream") { model.send(.retryView(tile.id)) }
+                                        .accessibilityLabel("Retry \(tile.title)")
                                     Button("Remove stream", role: .destructive) {
                                         model.send(.removeView(tile.id))
                                     }
+                                    .accessibilityLabel("Remove \(tile.title)")
                                 }
                             }
                             Button("Return to grid") { model.send(.restoreGrid) }
