@@ -5,6 +5,7 @@ import CastCore
 struct PlaybackView: View {
     let playback: PlaybackController
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack {
@@ -20,10 +21,21 @@ struct PlaybackView: View {
                         } label: {
                             Label("Playing on", systemImage: "play.tv")
                         }
-                        HStack {
-                            Label("Choose an AirPlay TV", systemImage: "airplayvideo")
-                            Spacer()
-                            RoutePicker().frame(width: 60, height: 44)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Playing on")
+                        .accessibilityValue(playback.destination)
+                        .accessibilityHint("Shows the current playback destination")
+
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                Label("Choose an AirPlay TV", systemImage: "airplayvideo")
+                                Spacer()
+                                RoutePicker().frame(width: 60, height: 44)
+                            }
+                            VStack(alignment: .leading, spacing: 8) {
+                                Label("Choose an AirPlay TV", systemImage: "airplayvideo")
+                                RoutePicker().frame(minWidth: 60, minHeight: 44, alignment: .leading)
+                            }
                         }
                     } footer: {
                         Text("AirPlay uses the system player. Keep this phone available; native OpenScreen receivers fetch the stream themselves.")
@@ -32,34 +44,20 @@ struct PlaybackView: View {
                         Section("Playback needs attention") {
                             Label(message, systemImage: "exclamationmark.triangle.fill")
                                 .foregroundStyle(.orange)
+                                .accessibilityLabel("Playback warning: \(message)")
                             Button("Retry source", systemImage: "arrow.clockwise", action: playback.retry)
+                                .accessibilityHint("Retries loading the current video")
                             Button("Skip source", systemImage: "forward.end", action: playback.skip)
+                                .accessibilityHint("Skips to the next video in the queue")
                         }
                     }
                     Section("Queue (\(playback.queue.items.count))") {
                         if playback.queue.phase == .idle && playback.queue.current != nil {
                             Button("Play queue", systemImage: "play.fill", action: playback.retry)
+                                .accessibilityHint("Starts playing the queued videos")
                         }
                         ForEach(playback.queue.items) { item in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.title.isEmpty ? "Video" : item.title)
-                                    .font(.headline)
-                                    .lineLimit(2)
-                                HStack(spacing: 6) {
-                                    Text(item.qualityLabel)
-                                        .font(.caption.weight(.semibold))
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(Color.accentColor.opacity(0.14), in: Capsule())
-                                        .foregroundStyle(.tint)
-                                    Text(item.safeDescription)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                            .padding(.vertical, 2)
-                            .swipeActions { Button("Remove", role: .destructive) { playback.remove(id: item.id) } }
+                            queueRow(item)
                         }
                         if playback.queue.items.isEmpty {
                             Text("No videos queued").foregroundStyle(.secondary)
@@ -70,14 +68,63 @@ struct PlaybackView: View {
             .navigationTitle("Now Playing")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityHint("Closes Now Playing")
+                }
                 ToolbarItem(placement: .destructiveAction) {
                     Button("Stop", systemImage: "stop.fill") {
                         playback.stop()
                         dismiss()
                     }
+                    .accessibilityIdentifier("Stop")
+                    .accessibilityLabel("Stop playback")
+                    .accessibilityHint("Stops playback and closes Now Playing")
                 }
             }
         }
+    }
+
+    private func queueRow(_ item: MediaCandidate) -> some View {
+        let title = item.title.isEmpty ? "Video" : item.title
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.headline)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    queueQualityBadge(for: item)
+                    Text(item.safeDescription)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    queueQualityBadge(for: item)
+                    Text(item.safeDescription)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(item.qualityLabel), \(item.safeDescription)")
+        .accessibilityHint("Swipe left to remove from queue")
+        .swipeActions {
+            Button("Remove", role: .destructive) { playback.remove(id: item.id) }
+                .accessibilityLabel("Remove \(title) from queue")
+        }
+    }
+
+    private func queueQualityBadge(for item: MediaCandidate) -> some View {
+        Text(item.qualityLabel)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.accentColor.opacity(0.14), in: Capsule())
+            .foregroundStyle(.tint)
     }
 }
