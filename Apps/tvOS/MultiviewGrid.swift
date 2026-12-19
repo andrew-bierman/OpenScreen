@@ -12,6 +12,7 @@ struct MultiviewGrid: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 HStack(spacing: 20) {
                     Button("Return to grid", systemImage: "rectangle.grid.2x2") { playback.restoreGrid() }
+                        .accessibilityHint("Shows all multiview streams")
                     transportControls
                 }
                 .padding(.horizontal, 24)
@@ -50,8 +51,11 @@ struct MultiviewGrid: View {
     @ViewBuilder
     private var transportControls: some View {
         Button("Play all", systemImage: "play.fill") { playback.play() }
+            .accessibilityHint("Plays all multiview streams")
         Button("Pause all", systemImage: "pause.fill") { playback.pause() }
+            .accessibilityHint("Pauses all multiview streams")
         Button("Exit Multiview", systemImage: "xmark") { onExit() }
+            .accessibilityHint("Exits multiview and returns to standard playback")
     }
 
     private func tile(_ tile: MultiviewTile, expanded: Bool) -> some View {
@@ -100,6 +104,7 @@ struct MultiviewGrid: View {
                 }
             }
             .accessibilityIdentifier("multiviewMenu-\(tile.id.uuidString)")
+            .accessibilityHint("Opens playback options for \(tile.title)")
             .padding(18)
         }
     }
