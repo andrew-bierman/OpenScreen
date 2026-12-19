@@ -1,5 +1,5 @@
 import Foundation
-public struct MediaCandidate: Identifiable, Equatable, Sendable {
+public struct MediaCandidate: Identifiable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     // Deliberately not Codable: signed URLs are session-only data.
     public let url: URL
     public let pageURL: URL
@@ -10,6 +10,8 @@ public struct MediaCandidate: Identifiable, Equatable, Sendable {
     public let isPrivate: Bool
     public var id: String { url.absoluteString }
     public var safeDescription: String { SafeURL.display(url) }
+    public var description: String { "\(safeDescription) [\(kind.rawValue), private: \(isPrivate)]" }
+    public var debugDescription: String { description }
     public var qualityLabel: String { height.map { "\($0)p" } ?? (kind == .hls ? "Adaptive HLS" : kind.rawValue.capitalized) }
     public init(url: URL, pageURL: URL, title: String, kind: MediaKind? = nil, source: String = "Page video", height: Int? = nil, isPrivate: Bool = false) throws {
         guard SafeURL.isNetworkMedia(url), SafeURL.isNetworkMedia(pageURL) else { throw MediaValidationError.unsupportedURL }
