@@ -28,6 +28,12 @@ struct BrowserLibraryView: View {
                     } else {
                         ForEach(library.bookmarks) { record in
                             recordRow(record, icon: "bookmark.fill", tint: .blue)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                    Button("Delete", systemImage: "trash", role: .destructive) {
+                                        library.removeBookmark(id: record.id)
+                                    }
+                                    .accessibilityLabel("Delete bookmark \(displayTitle(for: record))")
+                                }
                         }
                     }
                 }
@@ -37,6 +43,12 @@ struct BrowserLibraryView: View {
                         Button("Clear History", systemImage: "trash", role: .destructive, action: library.clearHistory)
                         ForEach(library.history) { record in
                             recordRow(record, icon: "clock", tint: .secondary)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                    Button("Delete", systemImage: "trash", role: .destructive) {
+                                        library.removeHistoryItem(id: record.id)
+                                    }
+                                    .accessibilityLabel("Delete history item \(displayTitle(for: record))")
+                                }
                         }
                     } else {
                         Text("No recent history")
@@ -65,7 +77,7 @@ struct BrowserLibraryView: View {
                     .frame(width: 24)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(record.title.isEmpty ? (record.url.host ?? "Website") : record.title)
+                    Text(displayTitle(for: record))
                         .font(.body)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
@@ -78,5 +90,9 @@ struct BrowserLibraryView: View {
                 }
             }
         }
+    }
+
+    private func displayTitle(for record: BrowserRecord) -> String {
+        record.title.isEmpty ? (record.url.host ?? "Website") : record.title
     }
 }
