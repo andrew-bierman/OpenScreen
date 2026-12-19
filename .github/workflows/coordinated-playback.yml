@@ -19,8 +19,13 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: brew install xcodegen
       - run: python3 scripts/generate-project.py
       - name: Pair and control playback from iPhone on Apple TV
         run: |

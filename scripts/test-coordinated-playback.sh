@@ -27,7 +27,7 @@ with open(path) as source:
 for runtime, entries in devices.items():
     if runtime.startswith("com.apple.CoreSimulator.SimRuntime." + platform + "-"):
         for device in entries:
-            if device["name"].startswith(prefix):
+            if device.get("isAvailable", True) and device["name"].startswith(prefix):
                 print(device["udid"])
                 sys.exit()
 sys.exit(f"No available {prefix} in a {platform} runtime")
@@ -36,6 +36,11 @@ PY
 phone=$(select_device iOS iPhone)
 tv=$(select_device tvOS 'Apple TV')
 printf 'iOS device %s\ntvOS device %s\n' "$phone" "$tv" >> "$evidence/provenance.txt"
+
+# Kick off simulator cold-boot (including first-boot Data Migration) before compilation
+# so both simulators warm up concurrently with build-for-testing.
+xcrun simctl boot "$tv" >/dev/null 2>&1 || true
+xcrun simctl boot "$phone" >/dev/null 2>&1 || true
 
 fixture_pid=
 tv_test_pid=
@@ -51,6 +56,7 @@ cleanup() {
     fi
     if [[ -n "$fixture_pid" ]]; then
         kill "$fixture_pid" 2>/dev/null || true
+        wait "$fixture_pid" 2>/dev/null || true
     fi
 }
 trap cleanup EXIT
@@ -63,15 +69,39 @@ curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1
 export TEST_RUNNER_OPENSCREEN_EXTERNAL_PHONE_TEST=1
 run_test() {
     local action=$1 target=$2 scheme=$3 platform=$4 device=$5 only_test=$6
-    local arguments=(-project OpenScreen.xcodeproj -scheme "$scheme"
+    local arguments=(-jobs 3 -project OpenScreen.xcodeproj -scheme "$scheme"
         -destination "platform=$platform Simulator,id=$device"
         -derivedDataPath "$RUNNER_TEMP/openscreen-$target"
         -parallel-testing-enabled NO "-only-testing:$only_test"
         CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-)
     if [[ "$action" == test-without-building ]]; then
-        arguments+=(-resultBundlePath "$evidence/$target.xcresult")
+        arguments+=(-resultBundlePath "$evidence/$target.xcresult"
+            -testLanguage en -testRegion US
+            -collect-test-diagnostics never -test-timeouts-enabled YES
+            -default-test-execution-time-allowance 900)
     fi
     xcodebuild "${arguments[@]}" "$action"
+}
+
+wait_for_boot() {
+    local device=$1 log=$2
+    python3 - "$device" "$log" 600 <<'PY'
+import subprocess
+import sys
+
+device, log_path, limit = sys.argv[1], sys.argv[2], int(sys.argv[3])
+with open(log_path, "w") as log:
+    try:
+        subprocess.run(
+            ["xcrun", "simctl", "bootstatus", device, "-b"],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            timeout=limit,
+            check=True,
+        )
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+        sys.exit(f"Simulator {device} failed bootstatus (see {log_path}): {error}")
+PY
 }
 
 tv_case=TVUITests/MultiviewUITests/testApproveExternalSimulatorSender
@@ -84,8 +114,21 @@ if ! run_test build-for-testing phone OpenScreen iOS "$phone" "$phone_case" > "$
     tail -n 60 "$evidence/phone-build.log"
     exit 1
 fi
-xcrun simctl bootstatus "$tv" -b
-xcrun simctl bootstatus "$phone" -b
+
+wait_for_boot "$tv" "$evidence/tv-boot.log" &
+tv_boot_pid=$!
+wait_for_boot "$phone" "$evidence/phone-boot.log" &
+phone_boot_pid=$!
+boot_failed=0
+if ! wait "$tv_boot_pid"; then
+    tail -n 40 "$evidence/tv-boot.log" || true
+    boot_failed=1
+fi
+if ! wait "$phone_boot_pid"; then
+    tail -n 40 "$evidence/phone-boot.log" || true
+    boot_failed=1
+fi
+[[ "$boot_failed" == 0 ]]
 
 xcrun simctl io "$tv" recordVideo --codec=h264 "$evidence/tv-visual.mp4" > "$evidence/recording.log" 2>&1 &
 recording_pid=$!
@@ -100,14 +143,46 @@ for _ in $(seq 1 90); do
     fi
     sleep 1
 done
+
+if ! kill -0 "$tv_test_pid" 2>/dev/null; then
+    tv_early_result=0
+    wait "$tv_test_pid" || tv_early_result=$?
+    tv_test_pid=
+    echo "TV test exited before phone test started (status $tv_early_result)" >&2
+    tail -n 60 "$evidence/tv-test.log" || true
+    exit 1
+fi
+
 phone_result=0
 run_test test-without-building phone OpenScreen iOS "$phone" "$phone_case" > "$evidence/phone-test.log" 2>&1 || phone_result=$?
+
 tv_result=0
+if [[ "$phone_result" != 0 ]]; then
+    # Allow a brief grace period for TV test to finish, otherwise avoid waiting for the 660s approval timeout.
+    for _ in $(seq 1 10); do
+        if ! kill -0 "$tv_test_pid" 2>/dev/null; then
+            break
+        fi
+        sleep 1
+    done
+    if kill -0 "$tv_test_pid" 2>/dev/null; then
+        kill "$tv_test_pid" 2>/dev/null || true
+    fi
+fi
 wait "$tv_test_pid" || tv_result=$?
 tv_test_pid=
-grep -E 'error:|XCTAssert|Failing tests' "$evidence/phone-test.log" "$evidence/tv-test.log" | tail -n 20 || true
-tail -n 35 "$evidence/phone-test.log" "$evidence/tv-test.log"
-[[ "$phone_result" == 0 && "$tv_result" == 0 ]]
+
+if [[ "$phone_result" != 0 || "$tv_result" != 0 ]]; then
+    grep -E 'error:|XCTAssert|Failing tests' "$evidence/phone-test.log" "$evidence/tv-test.log" | tail -n 20 || true
+    tail -n 35 "$evidence/phone-test.log" "$evidence/tv-test.log"
+    for target in phone tv; do
+        if [[ -d "$evidence/$target.xcresult" ]]; then
+            echo "=== $target xcresult summary ==="
+            xcrun xcresulttool get test-results summary --path "$evidence/$target.xcresult" || true
+        fi
+    done
+    exit 1
+fi
 
 # xcodebuild can exit zero for an opted-out or accidentally unselected test.
 for target in phone tv; do
