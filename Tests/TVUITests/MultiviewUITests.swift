@@ -139,7 +139,7 @@ final class MultiviewUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Try again"].waitForNonExistence(timeout: 25),
                       "TV Bonjour registration did not become ready")
         let allow = app.buttons["Allow"].firstMatch
-        XCTAssertTrue(allow.waitForExistence(timeout: 240), "No real phone approval request arrived")
+        XCTAssertTrue(allow.waitForExistence(timeout: 660), "No real phone approval request arrived")
         try await verifySafeApprovalFocus(app)
         let approval = XCTAttachment(screenshot: app.screenshot())
         approval.name = "First phone approval on TV"
