@@ -11,12 +11,17 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"]
         app.launch()
 
-        let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:'")).firstMatch
-        XCTAssertTrue(media.waitForExistence(timeout: 30))
-        let discovered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != 'Media: 0'"), object: media)
-        XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 30), .completed)
-        media.tap()
-        app.buttons["Play"].firstMatch.tap()
+        let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
+        XCTAssertTrue(media.waitForExistence(timeout: 120), "Fixture video was not discovered in browser")
+        // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
+        media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        if !app.navigationBars["Detected Media"].waitForExistence(timeout: 10) {
+            media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(app.navigationBars["Detected Media"].waitForExistence(timeout: 10))
+        }
+        let play = app.buttons["Play"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        play.tap()
         let receiver = app.buttons["OpenScreen TV receiver"]
         XCTAssertTrue(receiver.waitForExistence(timeout: 10), "Playback destination picker did not appear")
         receiver.tap()
@@ -88,7 +93,7 @@ final class CoordinatedPlaybackUITests: XCTestCase {
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = name
         screenshot.lifetime = .keepAlways
         add(screenshot)
