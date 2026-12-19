@@ -6,6 +6,8 @@ struct BrowserLibraryView: View {
     let onBookmark: () -> Void
     let onOpen: (URL) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 24
 
     var body: some View {
         NavigationStack {
@@ -17,6 +19,7 @@ struct BrowserLibraryView: View {
                         Label("Bookmark Current Page", systemImage: "bookmark.fill")
                     }
                     .disabled(!canBookmark)
+                    .accessibilityHint("Saves the current page to bookmarks")
                 } footer: {
                     Text("Saved addresses omit query strings and fragments to protect session tokens. Private pages are never saved.")
                 }
@@ -41,6 +44,7 @@ struct BrowserLibraryView: View {
                 Section("History") {
                     if !library.history.isEmpty {
                         Button("Clear History", systemImage: "trash", role: .destructive, action: library.clearHistory)
+                            .accessibilityHint("Deletes all browsing history")
                         ForEach(library.history) { record in
                             recordRow(record, icon: "clock", tint: .secondary)
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -60,7 +64,9 @@ struct BrowserLibraryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.bold()
+                    Button("Done") { dismiss() }
+                        .bold()
+                        .accessibilityHint("Closes Library")
                 }
             }
         }
@@ -74,22 +80,26 @@ struct BrowserLibraryView: View {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .foregroundStyle(tint)
-                    .frame(width: 24)
+                    .frame(width: iconWidth)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(displayTitle(for: record))
                         .font(.body)
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let host = record.url.host {
                         Text(host)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens this page in the browser")
     }
 
     private func displayTitle(for record: BrowserRecord) -> String {
