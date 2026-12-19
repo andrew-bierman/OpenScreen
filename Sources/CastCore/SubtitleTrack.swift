@@ -1,0 +1,273 @@
+import Foundation
+
+public enum SubtitleFormat: String, Equatable, Sendable, CaseIterable {
+    case vtt
+    case srt
+}
+
+public enum SubtitleValidationError: Error, Equatable, Sendable {
+    case unsupportedURL
+    case unsupportedFormat
+    case invalidLanguageTag
+    case invalidLabel
+    case payloadTooLarge
+    case emptyInput
+    case malformedSRT(line: Int)
+}
+
+public struct SubtitleTrack: Identifiable, Equatable, Sendable {
+    // Deliberately not Codable: signed URLs are session-only data.
+    public static let maxLabelBytes = 128
+    public static let maxLanguageTagBytes = 64
+
+    public let url: URL
+    public let language: String
+    public let label: String
+    public let format: SubtitleFormat
+
+    public var id: String { url.absoluteString }
+    public var safeDescription: String { SafeURL.display(url) }
+
+    public init(url: URL, language: String, label: String, format: SubtitleFormat? = nil) throws {
+        guard SafeURL.isNetworkMedia(url) else {
+            throw SubtitleValidationError.unsupportedURL
+        }
+
+        let resolvedFormat: SubtitleFormat
+        if let format {
+            resolvedFormat = format
+        } else {
+            switch url.pathExtension.lowercased() {
+            case "vtt":
+                resolvedFormat = .vtt
+            case "srt":
+                resolvedFormat = .srt
+            default:
+                throw SubtitleValidationError.unsupportedFormat
+            }
+        }
+
+        let sanitizedLanguage = try Self.sanitizeLanguageTag(language)
+        let trimmedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedLabel.isEmpty,
+              trimmedLabel.utf8.count <= Self.maxLabelBytes,
+              !trimmedLabel.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        else {
+            throw SubtitleValidationError.invalidLabel
+        }
+
+        self.url = url
+        self.language = sanitizedLanguage
+        self.label = trimmedLabel
+        self.format = resolvedFormat
+    }
+
+    public static func sanitizeLanguageTag(_ raw: String) throws -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.utf8.count <= maxLanguageTagBytes,
+              trimmed.utf8.allSatisfy({ $0 < 0x80 })
+        else {
+            throw SubtitleValidationError.invalidLanguageTag
+        }
+
+        let parts = trimmed.split(separator: "-", omittingEmptySubsequences: false)
+        guard let primary = parts.first,
+              (2...3).contains(primary.count),
+              primary.allSatisfy(\.isASCIILetter)
+        else {
+            throw SubtitleValidationError.invalidLanguageTag
+        }
+
+        var normalized: [String] = [primary.lowercased()]
+        var seenSingleton = false
+        for subtag in parts.dropFirst() {
+            guard (1...8).contains(subtag.count),
+                  subtag.allSatisfy({ $0.isASCIILetter || $0.isASCIINumber })
+            else {
+                throw SubtitleValidationError.invalidLanguageTag
+            }
+
+            if seenSingleton {
+                normalized.append(subtag.lowercased())
+            } else if subtag.count == 1 {
+                seenSingleton = true
+                normalized.append(subtag.lowercased())
+            } else if subtag.count == 4, subtag.allSatisfy(\.isASCIILetter) {
+                let lower = subtag.lowercased()
+                normalized.append(lower.prefix(1).uppercased() + lower.dropFirst())
+            } else if subtag.count == 2, subtag.allSatisfy(\.isASCIILetter) {
+                normalized.append(subtag.uppercased())
+            } else {
+                normalized.append(subtag.lowercased())
+            }
+        }
+
+        return normalized.joined(separator: "-")
+    }
+}
+
+public enum SubtitleConverter {
+    public static let maxInputBytes = 2_000_000
+
+    public static func srtToWebVTT(_ srt: String, maxBytes: Int = maxInputBytes) throws -> String {
+        guard maxBytes > 0, srt.utf8.count <= maxBytes else {
+            throw SubtitleValidationError.payloadTooLarge
+        }
+
+        let source = srt.hasPrefix("\u{FEFF}") ? srt.dropFirst() : Substring(srt)
+        let lines = source.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" })
+        var blocks: [(startLine: Int, lines: [Substring])] = []
+        var currentLines: [Substring] = []
+        var currentStartLine = 1
+
+        for (index, line) in lines.enumerated() {
+            let lineNumber = index + 1
+            if line.allSatisfy(\.isASCIIWhitespace) {
+                if !currentLines.isEmpty {
+                    blocks.append((currentStartLine, currentLines))
+                    currentLines.removeAll(keepingCapacity: true)
+                }
+            } else {
+                if currentLines.isEmpty {
+                    currentStartLine = lineNumber
+                }
+                currentLines.append(line)
+            }
+        }
+        if !currentLines.isEmpty {
+            blocks.append((currentStartLine, currentLines))
+        }
+
+        guard !blocks.isEmpty else {
+            throw SubtitleValidationError.emptyInput
+        }
+
+        var renderedCues: [String] = []
+        renderedCues.reserveCapacity(blocks.count)
+
+        for block in blocks {
+            var cursor = 0
+            let blockLines = block.lines
+
+            if blockLines[cursor].allSatisfy(\.isASCIINumber), !blockLines[cursor].isEmpty {
+                cursor += 1
+            }
+
+            guard cursor < blockLines.count else {
+                throw SubtitleValidationError.malformedSRT(line: block.startLine)
+            }
+
+            let timingLineNumber = block.startLine + cursor
+            let timingLine = blockLines[cursor]
+            guard let (startTimestamp, endTimestamp) = parseTimingLine(timingLine) else {
+                throw SubtitleValidationError.malformedSRT(line: timingLineNumber)
+            }
+
+            cursor += 1
+            guard cursor < blockLines.count else {
+                throw SubtitleValidationError.malformedSRT(line: timingLineNumber)
+            }
+
+            var payloadLines: [String] = []
+            payloadLines.reserveCapacity(blockLines.count - cursor)
+            for offset in cursor..<blockLines.count {
+                let rawLine = blockLines[offset]
+                if rawLine.contains("-->") || rawLine.unicodeScalars.contains(where: { $0 != "\t" && CharacterSet.controlCharacters.contains($0) }) {
+                    throw SubtitleValidationError.malformedSRT(line: block.startLine + offset)
+                }
+                payloadLines.append(String(rawLine))
+            }
+
+            let cue = "\(startTimestamp) --> \(endTimestamp)\n" + payloadLines.joined(separator: "\n")
+            renderedCues.append(cue)
+        }
+
+        return "WEBVTT\n\n" + renderedCues.joined(separator: "\n\n") + "\n"
+    }
+
+    // Intentionally strict: only `start --> end` without trailing positioning tokens to avoid WebVTT cue-setting injection.
+    private static func parseTimingLine(_ line: Substring) -> (String, String)? {
+        guard let arrowRange = line.range(of: "-->") else {
+            return nil
+        }
+
+        let startRaw = line[..<arrowRange.lowerBound].trimmingASCIIWhitespace()
+        let endRaw = line[arrowRange.upperBound...].trimmingASCIIWhitespace()
+
+        guard let start = parseTimestamp(startRaw),
+              let end = parseTimestamp(endRaw),
+              start.milliseconds <= end.milliseconds
+        else {
+            return nil
+        }
+
+        return (start.formatted, end.formatted)
+    }
+
+    private static func parseTimestamp(_ raw: Substring) -> (milliseconds: Int, formatted: String)? {
+        let separatorIndex = raw.firstIndex(where: { $0 == "," || $0 == "." })
+        guard let separatorIndex else {
+            return nil
+        }
+
+        let hmsPart = raw[..<separatorIndex]
+        let msPart = raw[raw.index(after: separatorIndex)...]
+        guard msPart.count == 3, msPart.allSatisfy(\.isASCIINumber), let millis = Int(msPart) else {
+            return nil
+        }
+
+        let components = hmsPart.split(separator: ":", omittingEmptySubsequences: false)
+        guard components.count == 3 else {
+            return nil
+        }
+
+        let hoursPart = components[0]
+        let minutesPart = components[1]
+        let secondsPart = components[2]
+
+        guard (2...3).contains(hoursPart.count), hoursPart.allSatisfy(\.isASCIINumber),
+              minutesPart.count == 2, minutesPart.allSatisfy(\.isASCIINumber),
+              secondsPart.count == 2, secondsPart.allSatisfy(\.isASCIINumber),
+              let hours = Int(hoursPart),
+              let minutes = Int(minutesPart), (0..<60).contains(minutes),
+              let seconds = Int(secondsPart), (0..<60).contains(seconds)
+        else {
+            return nil
+        }
+
+        let totalMs = ((hours * 3600) + (minutes * 60) + seconds) * 1000 + millis
+        let formatted = "\(hoursPart):\(minutesPart):\(secondsPart).\(msPart)"
+        return (totalMs, formatted)
+    }
+}
+
+private extension Character {
+    var isASCIILetter: Bool {
+        guard let ascii = asciiValue else { return false }
+        return (65...90).contains(ascii) || (97...122).contains(ascii)
+    }
+
+    var isASCIINumber: Bool {
+        guard let ascii = asciiValue else { return false }
+        return (48...57).contains(ascii)
+    }
+
+    var isASCIIWhitespace: Bool {
+        self == " " || self == "\t"
+    }
+}
+
+private extension Substring {
+    func trimmingASCIIWhitespace() -> Substring {
+        var start = startIndex
+        while start < endIndex, self[start].isASCIIWhitespace {
+            start = index(after: start)
+        }
+        var end = endIndex
+        while end > start, self[index(before: end)].isASCIIWhitespace {
+            end = index(before: end)
+        }
+        return self[start..<end]
+    }
+}
