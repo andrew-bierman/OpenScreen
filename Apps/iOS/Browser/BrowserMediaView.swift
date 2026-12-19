@@ -6,6 +6,8 @@ struct BrowserMediaView: View {
     let onPlay: (MediaCandidate) -> Void
     let onEnqueue: (MediaCandidate) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .headline) private var badgeIconSize: CGFloat = 34
 
     var body: some View {
         NavigationStack {
@@ -21,51 +23,7 @@ struct BrowserMediaView: View {
                 } else {
                     Section("Available Streams (\(tab.candidates.count))") {
                         ForEach(tab.candidates) { candidate in
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack(alignment: .top, spacing: 10) {
-                                    Image(systemName: candidate.kind == .hls ? "dot.radiowaves.left.and.right" : "film")
-                                        .font(.body.weight(.semibold))
-                                        .foregroundStyle(.white)
-                                        .frame(width: 34, height: 34)
-                                        .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 9))
-                                        .accessibilityHidden(true)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(candidate.title.isEmpty ? "Video" : candidate.title)
-                                            .font(.headline)
-                                            .lineLimit(2)
-                                        HStack(spacing: 6) {
-                                            Text(candidate.qualityLabel)
-                                                .font(.caption.weight(.semibold))
-                                                .padding(.horizontal, 8)
-                                                .padding(.vertical, 3)
-                                                .background(Color.accentColor.opacity(0.14), in: Capsule())
-                                                .foregroundStyle(.tint)
-                                            Text(candidate.source)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                                Text(candidate.safeDescription)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                                if candidate.kind == .dash {
-                                    Label("DASH requires a compatible receiver; Apple playback does not support this source.", systemImage: "info.circle")
-                                        .font(.caption)
-                                        .foregroundStyle(.orange)
-                                }
-                                HStack(spacing: 10) {
-                                    Button("Play", systemImage: "play.fill") { onPlay(candidate) }
-                                        .buttonStyle(.borderedProminent)
-                                        .controlSize(.regular)
-                                    Button("Add to Queue", systemImage: "text.badge.plus") { onEnqueue(candidate) }
-                                        .buttonStyle(.bordered)
-                                        .controlSize(.regular)
-                                }
-                                .padding(.top, 2)
-                            }
-                            .padding(.vertical, 6)
+                            candidateRow(candidate)
                         }
                     }
                 }
@@ -84,10 +42,109 @@ struct BrowserMediaView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.bold()
+                    Button("Done") { dismiss() }
+                        .bold()
+                        .accessibilityHint("Closes Detected Media")
                 }
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func candidateRow(_ candidate: MediaCandidate) -> some View {
+        let title = candidate.title.isEmpty ? "Video" : candidate.title
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: candidate.kind == .hls ? "dot.radiowaves.left.and.right" : "film")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: badgeIconSize, height: badgeIconSize)
+                        .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 9))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title)
+                            .font(.headline)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) {
+                                qualityBadge(for: candidate)
+                                Text(candidate.source)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                qualityBadge(for: candidate)
+                                Text(candidate.source)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                Text(candidate.safeDescription)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if candidate.kind == .dash {
+                    Label("DASH requires a compatible receiver; Apple playback does not support this source.", systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(candidateSummaryLabel(for: candidate, title: title))
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    playButton(for: candidate, title: title)
+                    enqueueButton(for: candidate, title: title)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    playButton(for: candidate, title: title)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    enqueueButton(for: candidate, title: title)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.top, 2)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func qualityBadge(for candidate: MediaCandidate) -> some View {
+        Text(candidate.qualityLabel)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.accentColor.opacity(0.14), in: Capsule())
+            .foregroundStyle(.tint)
+    }
+
+    private func playButton(for candidate: MediaCandidate, title: String) -> some View {
+        Button("Play", systemImage: "play.fill") { onPlay(candidate) }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.regular)
+            .accessibilityLabel("Play \(title)")
+            .accessibilityHint("Starts playing this video")
+    }
+
+    private func enqueueButton(for candidate: MediaCandidate, title: String) -> some View {
+        Button("Add to Queue", systemImage: "text.badge.plus") { onEnqueue(candidate) }
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+            .accessibilityLabel("Add \(title) to Queue")
+            .accessibilityHint("Adds this video to the playback queue")
+    }
+
+    private func candidateSummaryLabel(for candidate: MediaCandidate, title: String) -> String {
+        var parts = [title, candidate.qualityLabel, candidate.source, candidate.safeDescription]
+        if candidate.kind == .dash {
+            parts.append("DASH requires a compatible receiver; Apple playback does not support this source.")
+        }
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
