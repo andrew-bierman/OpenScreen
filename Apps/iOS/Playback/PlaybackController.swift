@@ -44,6 +44,8 @@ final class PlaybackController {
             try AVAudioSession.sharedInstance().setActive(true)
         } catch { message = "Audio playback could not start. Try again." }
         start(source.url)
+        availableSubtitles = source.subtitles
+        selectSubtitle(source.subtitles.first?.id)
         recovery.watch(player) { [weak self] in self?.start(source.url) }
     }
     private func start(_ url: URL) {
@@ -69,8 +71,6 @@ final class PlaybackController {
             }
         }
         player.replaceCurrentItem(with: item); player.play()
-        availableSubtitles = source.subtitles
-        selectSubtitle(source.subtitles.first?.id)
     }
     func selectSubtitle(_ id: String?) {
         selectedSubtitleID = id
