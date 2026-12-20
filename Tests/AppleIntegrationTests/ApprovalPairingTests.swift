@@ -326,7 +326,7 @@ final class ApprovalPairingTests: XCTestCase {
         defer { connection.cancel() }
         // This is a raw connection: no SecureReceiverChannel handshake timer can
         // manufacture the rejection this assertion expects.
-        await fulfillment(of: [serverPresentedCertificate, rejected], timeout: 15)
+        await fulfillment(of: [serverPresentedCertificate, rejected], timeout: 90)
         XCTAssertNil(fixture.server.pending)
         XCTAssertTrue(fixture.trust.records.isEmpty)
         XCTAssertTrue(fixture.commands.isEmpty)

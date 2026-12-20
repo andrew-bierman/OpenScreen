@@ -123,10 +123,6 @@ import XCTest
             // Let the old presentation finish closing, so its panel is not mistaken for the new one.
             RunLoop.current.run(until: Date().addingTimeInterval(2))
             XCTAssertTrue(panel.waitForExistence(timeout: 10), "Panel closed on rotation to \(name)")
-            let attachment = XCTAttachment(screenshot: app.screenshot())
-            attachment.name = "TV panel \(name)"
-            attachment.lifetime = .keepAlways
-            add(attachment)
         }
         tap(panel.buttons["Done"])
         XCTAssertTrue(panel.waitForNonExistence(timeout: 10))
