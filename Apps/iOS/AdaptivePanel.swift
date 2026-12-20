@@ -1,0 +1,48 @@
+import SwiftUI
+
+extension View {
+    /// Shows a panel as a side column at regular width and as a sheet at compact width.
+    func adaptivePanel<Panel: View>(
+        isPresented: Bool,
+        onDismiss: @escaping () -> Void,
+        @ViewBuilder panel: @escaping () -> Panel
+    ) -> some View {
+        modifier(AdaptivePanel(isPresented: isPresented, onDismiss: onDismiss, panel: panel))
+    }
+}
+
+/// Used instead of `inspector`, which moves the browser into a new container when the size class
+/// changes. On iOS 27.3 that crashes in UINavigationBar when a Pro Max iPhone rotates with a panel open.
+/// Here the content keeps its place and only the panel moves between the column and the sheet.
+private struct AdaptivePanel<Panel: View>: ViewModifier {
+    let isPresented: Bool
+    let onDismiss: () -> Void
+    let panel: () -> Panel
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var isSheetShown = false
+    /// Read when the sheet has closed. State gives the current value there, not the one from when it opened.
+    @State private var isSheetWanted = false
+    private var isColumn: Bool { sizeClass == .regular }
+
+    func body(content: Content) -> some View {
+        HStack(spacing: 0) {
+            content
+            if isPresented && isColumn {
+                Divider().ignoresSafeArea()
+                panel()
+                    .frame(width: 360)
+                    .environment(\.horizontalSizeClass, .compact)
+            }
+        }
+        // Rotation also closes the sheet, and reports that before the size class changes. So wait until it
+        // has closed: if a sheet is still wanted then, the person swiped it away.
+        .sheet(isPresented: $isSheetShown, onDismiss: { if isSheetWanted && !isSheetShown { onDismiss() } }) {
+            panel()
+        }
+        .onChange(of: isPresented && !isColumn, initial: true) { _, wanted in
+            isSheetWanted = wanted
+            isSheetShown = wanted
+        }
+    }
+}

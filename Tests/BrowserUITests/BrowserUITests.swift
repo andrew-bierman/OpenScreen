@@ -30,6 +30,17 @@ import XCTest
         button.tap()
     }
 
+    /// A wide landscape phone shows a panel as a side column; a portrait phone shows a sheet. Phones that stay
+    /// compact in landscape keep the sheet, so the column is only checked where it is expected.
+    private func assertPanelLayout(_ panel: XCUIElement, in app: XCUIApplication, _ message: String) {
+        let width = app.frame.width
+        if width >= 900 {
+            XCTAssertLessThan(panel.frame.width, width / 2, "Panel should be a side column: \(message)")
+        } else if width < 500 {
+            XCTAssertGreaterThan(panel.frame.width, width * 0.8, "Panel should be a sheet: \(message)")
+        }
+    }
+
     private func chooseRoute(_ route: String, in app: XCUIApplication) {
         openMedia(app)
         tap(app.buttons["Play"].firstMatch)
@@ -123,21 +134,38 @@ import XCTest
             // Let the old presentation finish closing, so its panel is not mistaken for the new one.
             RunLoop.current.run(until: Date().addingTimeInterval(2))
             XCTAssertTrue(panel.waitForExistence(timeout: 10), "Panel closed on rotation to \(name)")
+            assertPanelLayout(panel, in: app, name)
         }
         tap(panel.buttons["Done"])
         XCTAssertTrue(panel.waitForNonExistence(timeout: 10))
 
-        // A closed panel stays closed, and a sheet can still be swiped away after rotating.
+        // A closed panel stays closed after the layout changes again.
         XCUIDevice.shared.orientation = .portrait
         XCTAssertFalse(panel.waitForExistence(timeout: 3))
+    }
+
+    func testPanelCarriedThroughRotationCanBeSwipedAway() {
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        let app = launchWithVideo()
         tap(app.buttons["Tabs"])
         let tabs = app.navigationBars["Tabs"]
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
-        for _ in 0..<2 where tabs.exists {
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            // Let the old presentation finish closing, so its panel is not mistaken for the new one.
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            XCTAssertTrue(tabs.waitForExistence(timeout: 10))
+            assertPanelLayout(tabs, in: app, "\(orientation)")
+        }
+        // A synthetic drag sometimes springs back, so let the sheet settle before trying again.
+        for _ in 0..<3 where tabs.exists {
             tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.98)))
+            if tabs.waitForNonExistence(timeout: 3) { break }
         }
         XCTAssertTrue(tabs.waitForNonExistence(timeout: 10))
+        // A swipe closes the panel for good, and its button opens it again.
+        XCTAssertFalse(tabs.waitForExistence(timeout: 3))
         tap(app.buttons["Tabs"])
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
     }
