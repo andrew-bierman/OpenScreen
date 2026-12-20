@@ -171,8 +171,13 @@ final class ReceiverHostTests: XCTestCase {
         XCTAssertTrue(host.player.currentItem === item)
         XCTAssertEqual(host.status().queueCount, 2)
         XCTAssertEqual(host.status().currentID, before.currentID)
+        let revision = host.sessionAuthority.revision
         host.execute(.next)
         XCTAssertEqual(host.status().currentTitle, "Second")
+        XCTAssertEqual(host.status().queueCount, 2)
+        XCTAssertEqual(host.sessionAuthority.playbackIndex, 1)
+        XCTAssertGreaterThan(host.sessionAuthority.revision.value, revision.value)
+        XCTAssertNil(host.sessionAuthority.activeControllerID)
     }
     func testRevocationStopsPlaybackButRetainsQueueForExplicitRetry() throws {
         let host = ReceiverHost(legacyPairingForTests: true)
@@ -213,5 +218,52 @@ final class ReceiverHostTests: XCTestCase {
         host.execute(.removeCurrent)
         XCTAssertEqual(host.status().currentTitle, "Second")
         XCTAssertEqual(host.status().queueCount, 1)
+    }
+
+    func testSessionAuthorityEnforcesControllerOwnershipAndPrivacy() throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+
+        let controllerA = ControllerID("fingerprint-a")
+        let controllerB = ControllerID("fingerprint-b")
+        let privateURL = try source("private")
+        let subURL = try XCTUnwrap(URL(string: "https://example.org/sub.vtt"))
+        let subtitle = ReceiverSubtitle(url: subURL, language: "en", label: "English", format: "vtt")
+
+        let loadResp = host.executeSessionCommand(
+            .load(privateURL, title: "Private", isPrivate: true, subtitles: [subtitle]),
+            controllerID: controllerA,
+            metadata: nil
+        )
+        guard case .applied = loadResp?.outcome else {
+            return XCTFail("Expected controller A load to succeed")
+        }
+        XCTAssertEqual(host.sessionAuthority.activeControllerID, controllerA)
+        XCTAssertEqual(host.sessionAuthority.queue.current?.isPrivate, true)
+        XCTAssertEqual(host.sessionAuthority.queue.current?.subtitles.count, 1)
+
+        let conflictResp = host.executeSessionCommand(.pause, controllerID: controllerB, metadata: nil)
+        XCTAssertEqual(
+            conflictResp?.outcome,
+            .rejected(.controllerConflict(activeController: controllerA, requestingController: controllerB))
+        )
+
+        let takeoverMeta = SessionCommandMetadata(
+            sessionID: host.sessionAuthority.sessionID,
+            expectedRevision: nil,
+            operationID: OperationID(),
+            takeover: true
+        )
+        let takeoverResp = host.executeSessionCommand(
+            .enqueue(try source("public"), title: "Public"),
+            controllerID: controllerB,
+            metadata: takeoverMeta
+        )
+        guard case .applied = takeoverResp?.outcome else {
+            return XCTFail("Expected controller B takeover to succeed")
+        }
+        XCTAssertEqual(host.sessionAuthority.activeControllerID, controllerB)
+        XCTAssertEqual(host.status().queueCount, 1, "Takeover must clear previous controller's private items")
+        XCTAssertEqual(host.status().currentTitle, "Public")
     }
 }

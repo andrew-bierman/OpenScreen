@@ -93,12 +93,22 @@ struct NativeReceiverView: View {
                         if let candidate {
                             Button("Play selected source (replace TV queue)") {
                                 model.send(
-                                    .load(candidate.url, title: candidate.title),
+                                    .load(
+                                        candidate.url,
+                                        title: candidate.title,
+                                        isPrivate: candidate.isPrivate,
+                                        subtitles: candidate.subtitles.map(ReceiverSubtitle.init(track:))
+                                    ),
                                     isPrivate: candidate.isPrivate)
                             }
                             Button("Add selected source to TV queue") {
                                 model.send(
-                                    .enqueue(candidate.url, title: candidate.title),
+                                    .enqueue(
+                                        candidate.url,
+                                        title: candidate.title,
+                                        isPrivate: candidate.isPrivate,
+                                        subtitles: candidate.subtitles.map(ReceiverSubtitle.init(track:))
+                                    ),
                                     isPrivate: candidate.isPrivate)
                             }
                             if let limit = model.status?.multiviewLimit {

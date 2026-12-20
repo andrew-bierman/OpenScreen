@@ -14,12 +14,67 @@ struct ReceiverStatus: Codable, Sendable, Equatable {
     var expandedTileID: UUID? = nil
 }
 
+struct SessionCommandMetadata: Codable, Sendable, Equatable {
+    var sessionID: SessionID
+    var expectedRevision: SessionRevision?
+    var operationID: OperationID
+    var takeover: Bool = false
+}
+
+struct SessionResponseWire: Codable, Sendable, Equatable {
+    enum Outcome: Codable, Sendable, Equatable {
+        case applied
+        case duplicate
+        case rejected(SessionRejectionReason)
+    }
+
+    var sessionID: SessionID
+    var revision: SessionRevision
+    var activeControllerID: ControllerID?
+    var acknowledgedOperationID: OperationID?
+    var updatedAt: Date
+    var outcome: Outcome
+
+    init(from response: SessionResponse) {
+        self.sessionID = response.snapshot.sessionID
+        self.revision = response.snapshot.revision
+        self.activeControllerID = response.snapshot.activeControllerID
+        self.acknowledgedOperationID = response.acknowledgedOperationID
+        self.updatedAt = response.snapshot.updatedAt
+        switch response.outcome {
+        case .applied: self.outcome = .applied
+        case .duplicate: self.outcome = .duplicate
+        case .rejected(let reason): self.outcome = .rejected(reason)
+        }
+    }
+
+    func toSessionResponse(queue: PlaybackQueue, positionSeconds: Double) -> SessionResponse {
+        let mappedOutcome: SessionResponseOutcome
+        switch outcome {
+        case .applied: mappedOutcome = .applied
+        case .duplicate: mappedOutcome = .duplicate
+        case .rejected(let reason): mappedOutcome = .rejected(reason)
+        }
+        let snapshot = SessionSnapshot(
+            sessionID: sessionID,
+            revision: revision,
+            activeControllerID: activeControllerID,
+            queue: queue,
+            positionSeconds: positionSeconds,
+            updatedAt: updatedAt
+        )
+        return SessionResponse(snapshot: snapshot, acknowledgedOperationID: acknowledgedOperationID, outcome: mappedOutcome)
+    }
+}
+
 /// Length-prefixed JSON is confined to an authenticated TLS channel. Never log packet contents.
 struct ReceiverPacket: Codable, Sendable {
     var hello: PairingHello? = nil
     var approval: PairingResponse? = nil
     var command: ReceiverCommand? = nil
     var status: ReceiverStatus? = nil
+    var sessionCommand: SessionCommandMetadata? = nil
+    var sessionResponse: SessionResponseWire? = nil
 }
 
 enum ReceiverWire {

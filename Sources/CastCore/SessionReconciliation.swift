@@ -168,6 +168,8 @@ public struct ReceiverSessionAuthority: Sendable {
     public private(set) var revision: SessionRevision
     public private(set) var activeControllerID: ControllerID?
     public private(set) var queue: PlaybackQueue
+    /// Index of the item the receiver is playing. The queue keeps earlier items.
+    public private(set) var playbackIndex: Int
     public private(set) var positionSeconds: Double
     public private(set) var lastUpdatedAt: Date
 
@@ -190,6 +192,7 @@ public struct ReceiverSessionAuthority: Sendable {
         self.revision = initialRevision
         self.activeControllerID = activeControllerID
         self.queue = queue
+        self.playbackIndex = 0
         self.positionSeconds = positionSeconds
         self.maxRecordedOperations = max(1, maxRecordedOperations)
         self.maxQueueItems = max(1, maxQueueItems)
@@ -217,7 +220,11 @@ public struct ReceiverSessionAuthority: Sendable {
     }
 
     /// Processes a versioned command envelope with idempotent operation deduplication and ownership checks.
-    public mutating func apply(_ envelope: SessionCommandEnvelope, at now: Date = Date()) -> SessionResponse {
+    public mutating func apply(
+        _ envelope: SessionCommandEnvelope,
+        claimController: Bool = true,
+        at now: Date = Date()
+    ) -> SessionResponse {
         guard envelope.sessionID.isValid, envelope.controllerID.isValid, envelope.operationID.isValid else {
             return SessionResponse(
                 snapshot: snapshot(at: now),
@@ -286,8 +293,9 @@ public struct ReceiverSessionAuthority: Sendable {
             )
         }
 
-        // Only an accepted command may claim an unowned session.
-        if activeControllerID == nil {
+        // Only an accepted command from an identified controller may claim an unowned session.
+        // Local playback advances pass claimController: false so they do not invent an owner.
+        if claimController, activeControllerID == nil {
             activeControllerID = envelope.controllerID
         }
 
@@ -357,20 +365,62 @@ public struct ReceiverSessionAuthority: Sendable {
         lastUpdatedAt = now
     }
 
+    /// Releases active controller ownership so another paired controller can claim the session.
+    public mutating func releaseOwnership(ifHeldBy controllerID: ControllerID? = nil, at now: Date = Date()) {
+        guard let activeControllerID else { return }
+        if let controllerID, activeControllerID != controllerID { return }
+        self.activeControllerID = nil
+        revision = revision.next()
+        lastUpdatedAt = now
+    }
+
+    /// Moves the playback cursor without dropping earlier queue items.
+    public mutating func selectPlaybackIndex(_ index: Int, at now: Date = Date()) {
+        guard queue.items.indices.contains(index), index != playbackIndex else { return }
+        playbackIndex = index
+        positionSeconds = 0
+        queue.setPhase(.loading)
+        revision = revision.next()
+        lastUpdatedAt = now
+    }
+
+    /// Removes all private items from the queue and resets playback position if the playing item was removed.
+    public mutating func removePrivateItems(at now: Date = Date()) {
+        let previousCount = queue.items.count
+        let playingID = queue.items.indices.contains(playbackIndex) ? queue.items[playbackIndex].id : nil
+        let playingWasPrivate = queue.items.indices.contains(playbackIndex) && queue.items[playbackIndex].isPrivate
+        queue.removePrivateItems()
+        if let playingID, let newIndex = queue.items.firstIndex(where: { $0.id == playingID }) {
+            playbackIndex = newIndex
+        } else {
+            playbackIndex = queue.items.isEmpty ? 0 : min(playbackIndex, queue.items.count - 1)
+        }
+        if queue.items.count != previousCount {
+            if playingWasPrivate { positionSeconds = 0 }
+            revision = revision.next()
+            lastUpdatedAt = now
+        }
+    }
+
     private mutating func applyMutation(_ command: ReceiverCommand) -> (isValid: Bool, didMutate: Bool) {
         switch command {
-        case .load(let url, let title):
-            guard let candidate = try? MediaCandidate(url: url, pageURL: url, title: title) else {
+        case .load(let url, let title, let isPrivate, let subtitles):
+            let tracks = subtitles.compactMap(\.subtitleTrack)
+            guard tracks.count == subtitles.count,
+                  let candidate = try? MediaCandidate(url: url, pageURL: url, title: title, isPrivate: isPrivate, subtitles: tracks) else {
                 return (false, false)
             }
             queue.clear()
             queue.enqueue(candidate)
             queue.setPhase(.loading)
+            playbackIndex = 0
             positionSeconds = 0
             return (true, true)
 
-        case .enqueue(let url, let title):
-            guard let candidate = try? MediaCandidate(url: url, pageURL: url, title: title) else {
+        case .enqueue(let url, let title, let isPrivate, let subtitles):
+            let tracks = subtitles.compactMap(\.subtitleTrack)
+            guard tracks.count == subtitles.count,
+                  let candidate = try? MediaCandidate(url: url, pageURL: url, title: title, isPrivate: isPrivate, subtitles: tracks) else {
                 return (false, false)
             }
             if queue.items.contains(where: { $0.id == candidate.id }) {
@@ -383,14 +433,14 @@ public struct ReceiverSessionAuthority: Sendable {
             return (true, inserted)
 
         case .play:
-            if queue.current != nil {
+            if queue.items.indices.contains(playbackIndex) {
                 queue.setPhase(.playing)
                 return (true, true)
             }
             return (true, false)
 
         case .pause:
-            if queue.current != nil {
+            if queue.items.indices.contains(playbackIndex) {
                 queue.setPhase(.paused)
                 return (true, true)
             }
@@ -398,17 +448,31 @@ public struct ReceiverSessionAuthority: Sendable {
 
         case .stop:
             queue.clear()
+            playbackIndex = 0
             positionSeconds = 0
             return (true, true)
 
-        case .next, .removeCurrent:
-            let hadItems = !queue.items.isEmpty
-            queue.finishCurrent()
+        case .next:
+            guard playbackIndex + 1 < queue.items.count else { return (true, false) }
+            playbackIndex += 1
             positionSeconds = 0
-            return (true, hadItems)
+            queue.setPhase(.loading)
+            return (true, true)
+
+        case .removeCurrent:
+            guard queue.items.indices.contains(playbackIndex) else { return (true, false) }
+            queue.remove(id: queue.items[playbackIndex].id)
+            if queue.items.isEmpty {
+                playbackIndex = 0
+            } else if playbackIndex >= queue.items.count {
+                playbackIndex = queue.items.count - 1
+            }
+            positionSeconds = 0
+            if !queue.items.isEmpty { queue.setPhase(.loading) }
+            return (true, true)
 
         case .retryCurrent:
-            if queue.current != nil {
+            if queue.items.indices.contains(playbackIndex) {
                 queue.setPhase(.loading)
                 return (true, true)
             }

@@ -214,3 +214,24 @@ import Testing
         #expect(vtt.utf8.count > count * 4)
     }
 }
+
+@Test func subtitleCueParsingSupportsSRTAndWebVTT() throws {
+    let srt = """
+    1
+    00:00:01,000 --> 00:00:03,500
+    <i>Hello</i> world
+    """
+    let srtCues = try SubtitleConverter.cues(from: srt, format: .srt)
+    #expect(srtCues == [SubtitleCue(startSeconds: 1.0, endSeconds: 3.5, text: "Hello world")])
+
+    let vtt = """
+    WEBVTT
+
+    NOTE comment
+
+    00:05.250 --> 00:08.000 align:middle
+    Line &amp; one
+    """
+    let vttCues = try SubtitleConverter.cues(from: vtt, format: .vtt)
+    #expect(vttCues == [SubtitleCue(startSeconds: 5.25, endSeconds: 8.0, text: "Line & one")])
+}

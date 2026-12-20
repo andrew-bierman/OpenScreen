@@ -22,6 +22,24 @@
     sent.add(url.href); reports++;
     window.webkit.messageHandlers.discovery.postMessage({scope, url: url.href, page: location.href, title: document.title.slice(0, 512), source, type: String(type).slice(0, 128), height: Number(height) || 0});
   };
+  const sentSubtitles = new Set();
+  const emitSubtitle = (value, srclang = '', label = '') => {
+    const trimmed = typeof value === 'string' ? value.trim() : '';
+    if (sentSubtitles.size >= 32 || !trimmed || trimmed.length > 8192) return;
+    let url; try { url = new URL(trimmed, document.baseURI); } catch { return; }
+    if (!['http:', 'https:'].includes(url.protocol)) return;
+    if (!/\.(vtt|srt)(\?|#|$)/i.test(url.pathname + url.search)) return;
+    if (sentSubtitles.has(url.href)) return;
+    sentSubtitles.add(url.href);
+    window.webkit.messageHandlers.discovery.postMessage({
+      scope,
+      subtitle: {
+        url: url.href,
+        language: String(srclang || 'en').slice(0, 64),
+        label: String(label || srclang || 'Subtitles').slice(0, 128)
+      }
+    });
+  };
   const scan = () => {
     const nodes = document.querySelectorAll('video, audio, video source, audio source');
     for (let i = 0; i < Math.min(nodes.length, 500); i++) {
@@ -30,6 +48,14 @@
       const attrSrc = node.getAttribute('src');
       const src = node.currentSrc || (attrSrc && attrSrc.trim() ? (node.src || attrSrc) : '');
       if (src && src.trim()) emit(src, 'DOM media', node.type, node.videoHeight);
+    }
+    const tracks = document.querySelectorAll('video track, audio track');
+    for (let i = 0; i < Math.min(tracks.length, 100); i++) {
+      const track = tracks[i];
+      const kind = (track.kind || '').toLowerCase();
+      if (kind && kind !== 'subtitles' && kind !== 'captions') continue;
+      const trackSrc = track.getAttribute('src') || track.src || '';
+      if (trackSrc) emitSubtitle(trackSrc, track.srclang || track.getAttribute('srclang') || 'en', track.label || track.getAttribute('label') || 'Subtitles');
     }
   };
   const hint = (url, type = '', source = 'Network hint') => {
@@ -66,7 +92,7 @@
     // Native navigation reconciliation may have cleared UI messages. Replay the
     // bounded known limitations once, without reopening the event-flood path.
     limitations.forEach(limitation => window.webkit.messageHandlers.discovery.postMessage({scope, limitation}));
-    sent.clear(); reports = 0; scan();
+    sent.clear(); sentSubtitles.clear(); reports = 0; scan();
     performance.getEntriesByType('resource').slice(-100).forEach(entry => hint(entry.name, '', 'Resource timing hint'));
     for (let i = 0; i < Math.min(window.frames.length, 100); i++) {
       try { window.frames[i].postMessage('openscreen-rescan', '*'); } catch {}

@@ -213,3 +213,25 @@ test('rescan continues notifying sibling frames if one frame postMessage throws'
   b.window.__openScreenDiscovery.rescan();
   assert.deepEqual(notified, [['openscreen-rescan', '*']]);
 });
+
+test('subtitle and caption tracks are reported with the signed URL intact', () => {
+  const track = (src, kind, srclang, label) => ({
+    src, kind, srclang, label,
+    getAttribute: name => (name === 'src' ? src : name === 'srclang' ? srclang : name === 'label' ? label : null)
+  });
+  const b = browser([
+    media('film.mp4'),
+    track('captions.vtt?token=secret', 'subtitles', 'en', 'English'),
+    track('notes.srt', 'metadata', 'en', 'Notes'),
+    track('javascript:alert(1)', 'captions', 'en', 'Bad')
+  ]);
+  assert.deepEqual(b.messages.filter(m => m.subtitle).map(m => ({
+    url: m.subtitle.url,
+    language: m.subtitle.language,
+    label: m.subtitle.label
+  })), [{
+    url: 'https://fixture.test/path/captions.vtt?token=secret',
+    language: 'en',
+    label: 'English'
+  }]);
+});

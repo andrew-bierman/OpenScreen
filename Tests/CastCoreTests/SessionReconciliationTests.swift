@@ -372,3 +372,100 @@ import Testing
     #expect(sender.connectionState == .connected)
     #expect(sender.authoritativeSnapshot?.sessionID == restarted.sessionID)
 }
+
+@Test func privacySubtitlesAndOwnershipReleaseWorkThroughAuthority() throws {
+    let sessionID = SessionID("session-privacy-subtitles")
+    let controllerA = ControllerID("tls-a")
+    let controllerB = ControllerID("tls-b")
+    let videoURL = URL(string: "https://example.org/private.m3u8")!
+    let subURL = URL(string: "https://cdn.example.org/sub.vtt?token=secret")!
+    let subtitle = ReceiverSubtitle(url: subURL, language: "en", label: "English", format: "vtt")
+
+    var authority = ReceiverSessionAuthority(sessionID: sessionID)
+    let loadPrivate = authority.apply(
+        SessionCommandEnvelope(
+            sessionID: sessionID,
+            controllerID: controllerA,
+            command: .load(videoURL, title: "Private Film", isPrivate: true, subtitles: [subtitle])
+        )
+    )
+    #expect(loadPrivate.outcome == .applied)
+    #expect(authority.queue.current?.isPrivate == true)
+    #expect(authority.queue.current?.subtitles.count == 1)
+    #expect(authority.queue.current?.subtitles.first?.url == subURL)
+    #expect(!subtitle.description.contains("secret"))
+
+    // Another controller is blocked until ownership is released.
+    let blockedB = authority.apply(
+        SessionCommandEnvelope(sessionID: sessionID, controllerID: controllerB, command: .pause)
+    )
+    #expect(blockedB.outcome == .rejected(.controllerConflict(activeController: controllerA, requestingController: controllerB)))
+
+    // Releasing ownership and clearing private items lets controller B claim cleanly without seeing private media.
+    authority.releaseOwnership(ifHeldBy: controllerA)
+    authority.removePrivateItems()
+    #expect(authority.activeControllerID == nil)
+    #expect(authority.queue.items.isEmpty)
+
+    let claimB = authority.apply(
+        SessionCommandEnvelope(
+            sessionID: sessionID,
+            controllerID: controllerB,
+            command: .enqueue(URL(string: "https://example.org/public.mp4")!, title: "Public")
+        )
+    )
+    #expect(claimB.outcome == .applied)
+    #expect(authority.activeControllerID == controllerB)
+}
+
+@Test func nextKeepsEarlierItemsAndRemoveCurrentDropsThePlayingOne() throws {
+    let sessionID = SessionID("session-cursor")
+    let controller = ControllerID("tls-phone")
+    let first = try #require(URL(string: "https://example.org/first.mp4"))
+    let second = try #require(URL(string: "https://example.org/second.mp4"))
+    let third = try #require(URL(string: "https://example.org/third.mp4"))
+    var authority = ReceiverSessionAuthority(sessionID: sessionID)
+
+    #expect(authority.apply(SessionCommandEnvelope(sessionID: sessionID, controllerID: controller, command: .load(first, title: "First"))).outcome == .applied)
+    #expect(authority.apply(SessionCommandEnvelope(sessionID: sessionID, controllerID: controller, command: .enqueue(second, title: "Second"))).outcome == .applied)
+    #expect(authority.apply(SessionCommandEnvelope(sessionID: sessionID, controllerID: controller, command: .enqueue(third, title: "Third"))).outcome == .applied)
+
+    let before = authority.revision
+    let advanced = authority.apply(SessionCommandEnvelope(sessionID: sessionID, controllerID: controller, command: .next))
+    #expect(advanced.outcome == .applied)
+    #expect(authority.playbackIndex == 1)
+    #expect(authority.queue.items.map(\.title) == ["First", "Second", "Third"])
+    #expect(authority.revision > before)
+
+    let removed = authority.apply(SessionCommandEnvelope(sessionID: sessionID, controllerID: controller, command: .removeCurrent))
+    #expect(removed.outcome == .applied)
+    #expect(authority.queue.items.map(\.title) == ["First", "Third"])
+    #expect(authority.playbackIndex == 1)
+    #expect(authority.queue.items[authority.playbackIndex].title == "Third")
+
+    let stuck = authority.apply(SessionCommandEnvelope(sessionID: sessionID, controllerID: controller, command: .next))
+    #expect(stuck.outcome == .applied)
+    #expect(authority.playbackIndex == 1)
+    #expect(authority.queue.items.map(\.title) == ["First", "Third"])
+}
+
+@Test func commandWithoutAPeerDoesNotClaimTheSession() throws {
+    let sessionID = SessionID("session-unclaimed")
+    var authority = ReceiverSessionAuthority(sessionID: sessionID)
+    let loaded = authority.apply(
+        SessionCommandEnvelope(
+            sessionID: sessionID,
+            controllerID: ControllerID("local-receiver"),
+            command: .load(try #require(URL(string: "https://example.org/a.mp4")), title: "A")
+        ),
+        claimController: false
+    )
+    #expect(loaded.outcome == .applied)
+    #expect(authority.activeControllerID == nil)
+
+    let claim = authority.apply(
+        SessionCommandEnvelope(sessionID: sessionID, controllerID: ControllerID("tls-phone"), command: .pause)
+    )
+    #expect(claim.outcome == .applied)
+    #expect(authority.activeControllerID == ControllerID("tls-phone"))
+}
