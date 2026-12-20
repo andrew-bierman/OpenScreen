@@ -14,18 +14,40 @@ final class BrowserLibrary {
     }
 
     func bookmark(_ tab: BrowserTab) {
-        guard !tab.isPrivate, let url = tab.webView.url, let record = BrowserRecord(url: url, title: tab.title) else { return }
+        guard !tab.isPrivate, let url = tab.webView.url else { return }
+        bookmark(url: url, title: tab.title)
+    }
+
+    func bookmark(url: URL, title: String) {
+        guard let record = BrowserRecord(url: url, title: title) else { return }
         bookmarks.removeAll { $0.url == record.url }
         bookmarks.insert(record, at: 0)
         save()
     }
 
     func visited(_ tab: BrowserTab) {
-        guard !tab.isPrivate, let url = tab.webView.url, let record = BrowserRecord(url: url, title: tab.title) else { return }
+        guard !tab.isPrivate, let url = tab.webView.url else { return }
+        visited(url: url, title: tab.title)
+    }
+
+    func visited(url: URL, title: String) {
+        guard let record = BrowserRecord(url: url, title: title) else { return }
         history.removeAll { $0.url == record.url }
         history.insert(record, at: 0)
         history = Array(history.prefix(200))
         save()
+    }
+
+    func removeBookmark(id: UUID) {
+        let count = bookmarks.count
+        bookmarks.removeAll { $0.id == id }
+        if bookmarks.count != count { save() }
+    }
+
+    func removeHistoryItem(id: UUID) {
+        let count = history.count
+        history.removeAll { $0.id == id }
+        if history.count != count { save() }
     }
 
     func clearHistory() { history = []; save() }

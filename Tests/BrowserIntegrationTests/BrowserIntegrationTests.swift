@@ -45,6 +45,50 @@ final class BrowserIntegrationTests: XCTestCase {
         XCTAssertNil(BrowserRecord(url: try XCTUnwrap(URL(string: "https://user:secret@example.com/video")), title: "Example"))
     }
 
+    func testLibraryInsertionDeduplicationAndIndividualDeletionPersist() throws {
+        let suite = "BrowserLibraryTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let firstURL = try XCTUnwrap(URL(string: "https://example.com/first?token=abc"))
+        let secondURL = try XCTUnwrap(URL(string: "https://example.com/second"))
+        let firstUpdatedURL = try XCTUnwrap(URL(string: "https://example.com/first#section"))
+
+        let library = BrowserLibrary(defaults: defaults)
+        library.bookmark(url: firstURL, title: "First")
+        library.bookmark(url: secondURL, title: "Second")
+        library.bookmark(url: firstUpdatedURL, title: "First Updated")
+        XCTAssertEqual(library.bookmarks.map(\.url.absoluteString), [
+            "https://example.com/first",
+            "https://example.com/second"
+        ])
+        XCTAssertEqual(library.bookmarks.map(\.title), ["First Updated", "Second"])
+
+        library.visited(url: firstURL, title: "First Visit")
+        library.visited(url: secondURL, title: "Second Visit")
+        library.visited(url: firstUpdatedURL, title: "First Revisited")
+        XCTAssertEqual(library.history.map(\.url.absoluteString), [
+            "https://example.com/first",
+            "https://example.com/second"
+        ])
+        XCTAssertEqual(library.history.map(\.title), ["First Revisited", "Second Visit"])
+
+        let unknownID = UUID()
+        library.removeBookmark(id: unknownID)
+        library.removeHistoryItem(id: unknownID)
+        XCTAssertEqual(library.bookmarks.count, 2)
+        XCTAssertEqual(library.history.count, 2)
+
+        library.removeBookmark(id: library.bookmarks[0].id)
+        library.removeHistoryItem(id: library.history[1].id)
+        XCTAssertEqual(library.bookmarks.map(\.url.absoluteString), ["https://example.com/second"])
+        XCTAssertEqual(library.history.map(\.url.absoluteString), ["https://example.com/first"])
+
+        let reloaded = BrowserLibrary(defaults: defaults)
+        XCTAssertEqual(reloaded.bookmarks.map(\.url.absoluteString), ["https://example.com/second"])
+        XCTAssertEqual(reloaded.history.map(\.url.absoluteString), ["https://example.com/first"])
+    }
+
     func testRealWebKitDynamicAndEmbeddedDiscovery() async throws {
         let tab = BrowserTab(isPrivate: true)
         defer { tab.close() }
