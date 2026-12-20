@@ -71,7 +71,8 @@ final class MultiviewUITests: XCTestCase {
             let url = try XCTUnwrap(URL(string: "\(fixtureBase)/media/live.m3u8?ui=\(index)"))
             channel.send(ReceiverPacket(command: index == 0 ? .load(url, title: "Live \(index + 1)") : .addView(url, title: "Live \(index + 1)")))
         }
-        try await waitUntil { state.status?.tiles?.count == 4 && state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true }
+        // Long enough for a stalled live playlist to be reloaded on a slow simulator.
+        try await waitUntil(attempts: 600, stage: "Four streams playing") { state.status?.tiles?.count == 4 && state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true }
         try await verifyVideoSurfaces(app, stage: "Initial grid")
         let tiles = try XCTUnwrap(state.status?.tiles)
         XCTAssertEqual(tiles.filter(\.hasAudio).count, 1)

@@ -8,12 +8,17 @@ final class MultiviewTile: Identifiable {
     let title: String
     let player: AVPlayer
     let usesQueuePlayer: Bool
+    private let recovery = StalledLoadRecovery()
     init(id: UUID = UUID(), url: URL, title: String, player: AVPlayer = AVPlayer(), usesQueuePlayer: Bool = false) {
         self.id = id; self.url = url; self.title = title; self.player = player; self.usesQueuePlayer = usesQueuePlayer
     }
     func retry() {
+        load()
+        recovery.watch(player) { [weak self] in self?.load() }
+    }
+    private func load() {
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
         player.play()
     }
-    func stop() { player.pause(); player.replaceCurrentItem(with: nil) }
+    func stop() { recovery.cancel(); player.pause(); player.replaceCurrentItem(with: nil) }
 }

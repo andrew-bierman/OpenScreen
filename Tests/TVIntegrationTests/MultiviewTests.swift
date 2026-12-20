@@ -44,6 +44,19 @@ final class MultiviewTests: XCTestCase {
         XCTAssertTrue(host.player.currentItem === original)
         XCTAssertFalse(host.player.isMuted)
     }
+    func testSlowFirstPlaylistRecoversInEveryTile() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let run = UUID().uuidString
+        let urls = try (0..<2).map { try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/slow-live.m3u8?run=\(run)&tile=\($0)")) }
+        host.execute(.load(urls[0], title: "Main"))
+        host.execute(.addView(urls[1], title: "Second"))
+        for _ in 0..<450 {
+            if host.multiview.statuses().allSatisfy({ $0.phase == "Playing" }) { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(host.multiview.statuses().map(\.phase), ["Playing", "Playing"])
+    }
     func testFailedTileDoesNotStopOtherStreamsAndRetryIsLocal() async throws {
         let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }

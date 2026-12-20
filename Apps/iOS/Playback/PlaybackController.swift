@@ -11,6 +11,7 @@ final class PlaybackController {
     @ObservationIgnored private var routeObservation: NSKeyValueObservation?
     @ObservationIgnored private var endTask: Task<Void, Never>?
     @ObservationIgnored private var failTask: Task<Void, Never>?
+    @ObservationIgnored private let recovery = StalledLoadRecovery()
     var destination: String { player.isExternalPlaybackActive ? "AirPlay" : "This iPhone or iPad" }
 
     init() {
@@ -35,7 +36,11 @@ final class PlaybackController {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try AVAudioSession.sharedInstance().setActive(true)
         } catch { message = "Audio playback could not start. Try again." }
-        let item = AVPlayerItem(url: source.url)
+        start(source.url)
+        recovery.watch(player) { [weak self] in self?.start(source.url) }
+    }
+    private func start(_ url: URL) {
+        let item = AVPlayerItem(url: url)
         statusObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] item, _ in
             let state = item.status
             Task { @MainActor in
@@ -71,6 +76,7 @@ final class PlaybackController {
         if removingCurrent { loadCurrent() }
     }
     func stop() {
+        recovery.cancel()
         player.pause(); player.replaceCurrentItem(with: nil)
         statusObservation = nil; endTask?.cancel(); failTask?.cancel()
         queue.clear()

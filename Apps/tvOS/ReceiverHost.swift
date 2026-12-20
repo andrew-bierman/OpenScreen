@@ -37,6 +37,7 @@ final class ReceiverHost {
     private var queue: [QueueEntry] = []
     private var currentIndex = 0
     private var endedItem: AVPlayerItem?
+    private let recovery = StalledLoadRecovery()
     private var endObserver: NSObjectProtocol?
     func observeEnd() {
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
@@ -64,7 +65,11 @@ final class ReceiverHost {
         guard queue.indices.contains(currentIndex) else { player.replaceCurrentItem(with: nil); hasMedia = false; return }
         endedItem = nil
         player.isMuted = false
-        player.replaceCurrentItem(with: AVPlayerItem(url: queue[currentIndex].url)); hasMedia = true; player.play()
+        let url = queue[currentIndex].url
+        player.replaceCurrentItem(with: AVPlayerItem(url: url)); hasMedia = true; player.play()
+        recovery.watch(player) { [weak self] in
+            self?.player.replaceCurrentItem(with: AVPlayerItem(url: url)); self?.player.play()
+        }
     }
     func start() {
         revoke()

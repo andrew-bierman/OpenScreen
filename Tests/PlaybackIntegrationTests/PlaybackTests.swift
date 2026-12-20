@@ -56,6 +56,43 @@ import CastCore
             model.stop()
         }
     }
+    func testSlowFirstLivePlaylistStillPlays() async throws {
+        let model = PlaybackController()
+        defer { model.stop() }
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/slow-live.m3u8?run=\(UUID().uuidString)"))
+        model.play(try MediaCandidate(url: url, pageURL: XCTUnwrap(URL(string: "http://127.0.0.1:8765")), title: "Live"))
+        for _ in 0..<450 {
+            if model.player.timeControlStatus == .playing { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(model.player.timeControlStatus, .playing)
+        XCTAssertNil(model.message)
+    }
+    func testStalledLoadRecoveryIsBoundedKeepsPauseAndStopsWithItsItem() async throws {
+        // The first reply for a new query takes three seconds, so the item is still loading throughout.
+        func item() -> AVPlayerItem {
+            AVPlayerItem(url: URL(string: "http://127.0.0.1:8765/media/slow-live.m3u8?run=\(UUID().uuidString)")!)
+        }
+        let delays: [Duration] = [.milliseconds(200), .milliseconds(200)]
+        let player = AVPlayer(playerItem: item())
+        let recovery = StalledLoadRecovery()
+        var reloads = 0
+        let reload: @MainActor () -> Void = { reloads += 1; player.replaceCurrentItem(with: item()); player.play() }
+        recovery.watch(player, after: delays, reload: reload)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(reloads, 2, "Attempts must be bounded")
+        XCTAssertEqual(player.timeControlStatus, .paused, "Reloading must not resume a paused player")
+
+        recovery.watch(player, after: delays, reload: reload)
+        player.replaceCurrentItem(with: item())
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(reloads, 2, "A different item must not be reloaded")
+
+        recovery.watch(player, after: delays, reload: reload)
+        recovery.cancel()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(reloads, 2, "Cancelling must stop recovery")
+    }
     func testNaturalEndAdvancesQueueExactlyOnce() async throws {
         let model = PlaybackController()
         let page = try XCTUnwrap(URL(string: "http://127.0.0.1:8765"))

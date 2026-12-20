@@ -3,9 +3,11 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-import argparse, re, time
+import argparse, re, threading, time
 ROOT = Path(__file__).resolve().parents[1] / 'Fixtures'
 START = time.monotonic()
+SLOW_SEEN = set()
+SLOW_LOCK = threading.Lock()
 def live_playlist(sequence):
     """Loop owned VOD bytes, preserving HLS identity as the live window slides."""
     # RFC 8216 §6.2.2: retain >=3 target durations and count removed discontinuities.
@@ -83,6 +85,14 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/embeds': data=b'<!doctype html><title>Multiple embedding patterns</title><video src=""></video><video controls playsinline><source src="/media/sample.mp4?embed=source" type="video/mp4"></video><iframe srcdoc="<video src=\'/media/master.m3u8?embed=srcdoc\'></video>"></iframe><video src="blob:https://fixture.test/mse-demo"></video>'
         elif path == '/media/long.m3u8':
             self.send_bytes(200,long_playlist(),'application/vnd.apple.mpegurl',body);return
+        elif path == '/media/slow-live.m3u8':
+            # Delay only the first reply for each query past the two-second target duration.
+            with SLOW_LOCK:
+                first = parts.query not in SLOW_SEEN
+                SLOW_SEEN.add(parts.query)
+            if first: time.sleep(3)
+            seq=int((time.monotonic()-START)//2)
+            self.send_bytes(200,live_playlist(seq),'application/vnd.apple.mpegurl',body);return
         elif path == '/media/live.m3u8':
             seq=int((time.monotonic()-START)//2)
             self.send_bytes(200,live_playlist(seq),'application/vnd.apple.mpegurl',body);return
