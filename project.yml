@@ -115,7 +115,7 @@ targets:
           NSAllowsLocalNetworking: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.biermancollective.openscreen.tv
+        PRODUCT_BUNDLE_IDENTIFIER: com.biermancollective.openscreen.app
         ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
   BrowserIntegrationTests:
     type: bundle.unit-test

@@ -14,7 +14,7 @@ Both unsigned arm64 Release archives and corrected Xcode privacy reports are ver
 | --- | --- | --- |
 | Name | OpenScreen | OpenScreenTV |
 | Subtitle | Browse and play web video | Approved playback on Apple TV |
-| Bundle ID | `com.biermancollective.openscreen.app` | `com.biermancollective.openscreen.tv` |
+| Bundle ID | `com.biermancollective.openscreen.app` | `com.biermancollective.openscreen.app` |
 | Minimum OS | iOS/iPadOS 18 | tvOS 18 |
 | Version/build | 1.0.0 / 1 | 1.0.0 / 1 |
 | Primary role | Browser, media discovery and playback controller | Companion receiver requiring on-TV approval |
@@ -23,7 +23,7 @@ Both unsigned arm64 Release archives and corrected Xcode privacy reports are ver
 
 TV description draft: OpenScreenTV receives supported video selected in the separate OpenScreen app on iPhone or iPad. Approve new connections on your TV, control the playback queue, or view up to four video tiles with one selected audio track. Both devices must be on the same local network. A phone or tablet running OpenScreen is required to select media. Media compatibility depends on the source and receiver; browser credentials and DRM may prevent playback. Use only content you are authorized to access.
 
-Phone description and shared privacy/support copy: STORE-MATERIALS-DRAFT.md. Do not describe TV as a standalone web browser or claim hardware qualification, 4K Multiview, subtitles or relay support. Distinct current bundle identifiers require an explicit owner decision on companion listing/distribution; do not assume a unified store record.
+Phone description and shared privacy/support copy: STORE-MATERIALS-DRAFT.md. Do not describe TV as a standalone web browser or claim hardware qualification, 4K Multiview, subtitles or relay support. Both iOS/iPadOS and tvOS share Universal Bundle ID `com.biermancollective.openscreen.app` under single App Store Connect listing `6849687990` (both `IOS 1.0` and `TV_OS 1.0`).
 
 Generalized support and privacy URLs are live on Bierman Collective's domain: `https://biermancollective.com/support` and `https://biermancollective.com/privacy-policy` (used across OpenScreen's store metadata instead of per-app routes). Reviewer sample origin and companion installation link must still be supplied before external review.
 
@@ -51,4 +51,4 @@ First do a bounded read-only physical TV reachability check. If reachable, use t
 
 Bierman Collective LLC is the proposed release team. The project leaves DEVELOPMENT_TEAM empty and sets ITSAppUsesNonExemptEncryption to false for both apps. Existing site sources supply `admin@biermancollective.com` and `privacy@biermancollective.com`. Generalized support and privacy policy pages are live at `https://biermancollective.com/support` and `https://biermancollective.com/privacy-policy`. Concrete page drafts, narrowly scoped approval wording and the 15-minute iPad/TV pass are in [release/APPROVAL-AND-HARDWARE.md](release/APPROVAL-AND-HARDWARE.md).
 
-Bundle identifiers are updated to `com.biermancollective.openscreen.app` (iOS/iPadOS) and `com.biermancollective.openscreen.tv` (tvOS) at `1.0.0 (1)`. Verify the explicit App IDs and both records with the account owner before distribution.
+Both targets share Universal Bundle ID `com.biermancollective.openscreen.app` (iOS/iPadOS and tvOS) at `1.0.0 (1)` under ASC App ID `6849687990`.

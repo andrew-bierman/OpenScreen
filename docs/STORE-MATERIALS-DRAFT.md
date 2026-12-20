@@ -29,7 +29,7 @@ Playback depends on the website and media format. Use video you have permission 
 | Name | OpenScreenTV |
 | Subtitle | Play video from OpenScreen |
 | Keywords | receiver,video,playback,companion |
-| App record | tvOS, `com.biermancollective.openscreen.tv`, proposed SKU `openscreen-tvos`, English (U.S.) |
+| App record | tvOS (`TV_OS 1.0`), Universal Bundle ID `com.biermancollective.openscreen.app` (ASC App ID `6849687990`), English (U.S.) |
 | Configured version/build | 1.0.0 / 1, tvOS 18.0 minimum |
 | App display name | OpenScreen in the current build |
 | Support and privacy | Shared pages live, app-specific copy pending. [Page dispositions and publication checks](#openscreen-page-dispositions) |
