@@ -41,11 +41,9 @@ import XCTest
         XCTAssertTrue(receiver.waitForNonExistence(timeout: 10))
     }
 
-    func testOnlyOneInspectorIsOpenAndItSurvivesRotation() throws {
+    func testOpeningLibraryReplacesReceiverInspector() throws {
         let app = try launch()
         openReceiver(app)
-        XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(app.navigationBars["Native Apple TV"].waitForExistence(timeout: 10))
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Receiver inspector"
         attachment.lifetime = .keepAlways
@@ -53,6 +51,5 @@ import XCTest
         tap(app.buttons["Library"])
         XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.navigationBars["Native Apple TV"].waitForNonExistence(timeout: 10))
-        XCUIDevice.shared.orientation = .portrait
     }
 }

@@ -190,6 +190,7 @@ public enum SubtitleConverter {
         return "WEBVTT\n\n" + renderedCues.joined(separator: "\n\n") + "\n"
     }
 
+    private static let maxTagLength = 256
     private static let supportedTags: Set<String> = ["b", "/b", "i", "/i", "u", "/u"]
 
     /// Keeps the SRT styling WebVTT understands, drops `<font>`, and escapes everything else as literal text.
@@ -198,7 +199,10 @@ public enum SubtitleConverter {
         var index = line.startIndex
         while index < line.endIndex {
             let character = line[index]
-            if character == "<", let end = line[index...].firstIndex(of: ">") {
+            // Bounded lookahead, stopping at the next "<", keeps hostile input linear.
+            if character == "<",
+               let end = line[index...].dropFirst().prefix(maxTagLength).firstIndex(where: { $0 == ">" || $0 == "<" }),
+               line[end] == ">" {
                 let tag = line[line.index(after: index)..<end].lowercased()
                 let isFont = tag == "font" || tag == "/font" || tag.hasPrefix("font ")
                 if isFont || supportedTags.contains(tag) {

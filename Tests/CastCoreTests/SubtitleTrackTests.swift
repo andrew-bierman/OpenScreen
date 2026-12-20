@@ -203,3 +203,14 @@ import Testing
         #expect(!rendered.contains("/private/"))
     }
 }
+
+@Test(.timeLimit(.minutes(1))) func longRunsOfAngleBracketsStayLinear() throws {
+    let count = 400_000
+    let run = String(repeating: "<", count: count)
+    for (payload, suffix) in [(run, ""), (run + ">", "&gt;")] {
+        let vtt = try SubtitleConverter.srtToWebVTT("00:00:01,000 --> 00:00:02,000\n" + payload)
+        // Every bracket is literal, including the last "<" before ">", which is not a supported tag.
+        #expect(vtt.hasSuffix(String(repeating: "&lt;", count: 3) + suffix + "\n"))
+        #expect(vtt.utf8.count > count * 4)
+    }
+}

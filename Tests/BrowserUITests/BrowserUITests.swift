@@ -110,6 +110,27 @@ import XCTest
         add(attachment)
     }
 
+    /// Pro Max phones are compact in portrait and regular in landscape, so this swaps sheet and inspector.
+    func testPanelSurvivesRotationAndStillCloses() {
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        let app = launchWithVideo()
+        chooseRoute("OpenScreen TV receiver", in: app)
+        let panel = app.navigationBars["Native Apple TV"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 10))
+        for (orientation, name) in [(UIDeviceOrientation.landscapeLeft, "landscape"), (.portrait, "portrait"), (.landscapeLeft, "landscape again")] {
+            XCUIDevice.shared.orientation = orientation
+            // Let the old presentation finish closing, so its panel is not mistaken for the new one.
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            XCTAssertTrue(panel.waitForExistence(timeout: 10), "Panel closed on rotation to \(name)")
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = "TV panel \(name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        tap(panel.buttons["Done"])
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 10))
+    }
+
     func testURLBarValidationNavigationAndProtectionToggle() {
         continueAfterFailure = false
         let app = XCUIApplication()

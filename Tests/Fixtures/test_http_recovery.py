@@ -19,6 +19,14 @@ class HTTPRecoveryTests(unittest.TestCase):
         cls.http.server_close()
         cls.thread.join(timeout=2)
 
+    def test_long_player_page_serves_its_playlist(self):
+        status, _, page = self.request('/long')
+        self.assertEqual(status, 200)
+        self.assertIn(b'src="/media/long.m3u8"', page)
+        status, headers, playlist = self.request('/media/long.m3u8')
+        self.assertEqual((status, headers['Content-Type']), (200, 'application/vnd.apple.mpegurl'))
+        self.assertEqual(playlist, server.long_playlist())
+
     def request(self, path, method='GET', headers=None):
         connection = http.client.HTTPConnection(*self.http.server_address, timeout=3)
         try:
