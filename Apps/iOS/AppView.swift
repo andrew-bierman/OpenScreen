@@ -100,10 +100,9 @@ struct AppView: View {
             .presentationDetents([.medium])
         }
         .task { cast.start() }
-        .panelInspector(isPresented: activePanel != nil, onDismiss: { activePanel = nil }) {
+        .adaptivePanel(isPresented: activePanel != nil, onDismiss: { activePanel = nil }) {
             if let activePanel {
                 panelView(for: activePanel)
-                    .inspectorColumnWidth(min: 300, ideal: 360, max: 420)
             }
         }
         .sheet(isPresented: $showPlayer) {
