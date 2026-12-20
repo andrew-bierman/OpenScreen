@@ -89,6 +89,28 @@ final class BrowserIntegrationTests: XCTestCase {
         XCTAssertEqual(reloaded.history.map(\.url.absoluteString), ["https://example.com/first"])
     }
 
+    func testEveryBookmarkSurvivesRelaunchWhileHistoryIsLimited() throws {
+        let suite = "BrowserLibraryTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let library = BrowserLibrary(defaults: defaults)
+        for index in 0...200 {
+            let url = try XCTUnwrap(URL(string: "https://example.com/\(index)"))
+            library.bookmark(url: url, title: "Page \(index)")
+            library.visited(url: url, title: "Page \(index)")
+        }
+
+        let relaunched = BrowserLibrary(defaults: defaults)
+        // Any later save rewrites the stored list from what was loaded.
+        relaunched.clearHistory()
+        XCTAssertEqual(BrowserLibrary(defaults: defaults).bookmarks.map(\.title), library.bookmarks.map(\.title))
+        XCTAssertEqual(library.bookmarks.count, 201)
+        XCTAssertEqual(library.bookmarks.last?.title, "Page 0")
+        XCTAssertEqual(library.history.count, 200)
+        XCTAssertEqual(library.history.last?.title, "Page 1")
+    }
+
     func testLateTitleCompletesHistoryWithoutOverwritingExistingTitles() throws {
         let suite = "BrowserLibraryTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
