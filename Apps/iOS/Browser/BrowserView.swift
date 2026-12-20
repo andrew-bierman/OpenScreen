@@ -193,7 +193,7 @@ struct BrowserView: View {
     #endif
 
     private func connectHistory() {
-        for tab in tabs { tab.onVisit = { library.visited($0) } }
+        for tab in tabs { connect(tab) }
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         #if targetEnvironment(simulator)
@@ -208,9 +208,15 @@ struct BrowserView: View {
         }
         #endif
     }
+
+    private func connect(_ tab: BrowserTab) {
+        tab.onVisit = { library.visited($0) }
+        tab.onTitleChange = { library.titleChanged($0) }
+    }
+
     private func addTab(isPrivate: Bool) {
         let tab = BrowserTab(isPrivate: isPrivate)
-        tab.onVisit = { library.visited($0) }
+        connect(tab)
         tabs.append(tab)
         selectedID = tab.id
         activePanel = nil

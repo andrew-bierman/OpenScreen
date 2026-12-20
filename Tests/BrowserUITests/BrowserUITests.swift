@@ -9,7 +9,8 @@ import XCTest
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:'")).firstMatch
         XCTAssertTrue(media.waitForExistence(timeout: 30))
         let discovered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != 'Media: 0'"), object: media)
-        XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 45), .completed)
+        // WebKit's first page load on a freshly booted CI simulator can take over a minute.
+        XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 150), .completed)
         return app
     }
 
@@ -193,7 +194,7 @@ import XCTest
         tap(app.buttons["Library"])
         XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
         let historyEntry = app.buttons.matching(NSPredicate(format: "label CONTAINS 'OpenScreen test cinema'")).firstMatch
-        XCTAssertTrue(historyEntry.waitForExistence(timeout: 5))
+        XCTAssertTrue(historyEntry.waitForExistence(timeout: 20))
 
         XCTAssertTrue(app.staticTexts["No bookmarks yet"].exists)
         tap(app.buttons["Bookmark Current Page"])

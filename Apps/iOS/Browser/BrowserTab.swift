@@ -22,12 +22,15 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     var protectionReady = false
     var protectionError: String?
     var onVisit: ((BrowserTab) -> Void)?
+    var onTitleChange: ((BrowserTab) -> Void)?
     private var kvoObservations: [NSKeyValueObservation] = []
     private var disabledHosts: Set<String> = []
     private var popupHosts: Set<String> = []
     private var scope = UUID().uuidString
     private var pendingScope: String?
     private var documentRevision = 0
+    /// The page reported through onVisit, until another document commits.
+    private(set) var visitedURL: URL?
     private var rules: WKContentRuleList?
     private var ready = false
     private var pendingURL: URL?
@@ -57,6 +60,10 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
             },
             webView.observe(\.canGoForward, options: [.new]) { [weak self] view, _ in
                 Task { @MainActor in self?.canGoForward = view.canGoForward }
+            },
+            // WebKit can deliver the title after the navigation finishes.
+            webView.observe(\.title, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.updateTitle() }
             }
         ]
         installScript()
@@ -108,6 +115,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         webView.uiDelegate = nil
         candidates = []
         onVisit = nil
+        onTitleChange = nil
     }
 
     private func compileProtection() {
@@ -174,6 +182,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         documentRevision += 1
         if let pendingScope { scope = pendingScope }
         pendingScope = nil
+        visitedURL = nil
         candidates = []
         limitation = nil
         errorMessage = nil
@@ -181,9 +190,19 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         reconcileDiscoveryDocument()
-        title = String((webView.title ?? webView.url?.host ?? "Page").prefix(256))
+        title = String((pageTitle ?? webView.url?.host ?? "Page").prefix(256))
         address = webView.url?.absoluteString ?? ""
+        visitedURL = webView.url
         onVisit?(self)
+    }
+
+    /// The document's own title, or nil while WebKit has not reported one.
+    var pageTitle: String? { webView.title.flatMap { $0.isEmpty ? nil : $0 } }
+
+    private func updateTitle() {
+        guard let pageTitle else { return }
+        title = String(pageTitle.prefix(256))
+        onTitleChange?(self)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { errorMessage = "The page could not load. Check your connection and reload." }

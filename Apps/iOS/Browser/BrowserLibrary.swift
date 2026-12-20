@@ -27,7 +27,22 @@ final class BrowserLibrary {
 
     func visited(_ tab: BrowserTab) {
         guard !tab.isPrivate, let url = tab.webView.url else { return }
-        visited(url: url, title: tab.title)
+        visited(url: url, title: tab.pageTitle ?? "")
+    }
+
+    func titleChanged(_ tab: BrowserTab) {
+        // While the next page loads, webView.url can already name it but the title is still the old one.
+        guard !tab.isPrivate, let url = tab.visitedURL, url == tab.webView.url, let title = tab.pageTitle else { return }
+        fillMissingTitle(title, for: url)
+    }
+
+    /// Completes a visit saved before its title arrived. Later title changes are ignored,
+    /// so a page that animates its title cannot cause repeated saves.
+    func fillMissingTitle(_ title: String, for url: URL) {
+        guard let record = BrowserRecord(url: url, title: title), !record.title.isEmpty,
+              let index = history.firstIndex(where: { $0.url == record.url && $0.title.isEmpty }) else { return }
+        history[index] = record
+        save()
     }
 
     func visited(url: URL, title: String) {
