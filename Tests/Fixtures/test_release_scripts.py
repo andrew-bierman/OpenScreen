@@ -118,6 +118,14 @@ class VerifyReleaseArchiveTests(unittest.TestCase):
                 self.assertIsNotNone(bundle_id)
                 self.assertEqual(bundle_id[1], expected)
 
+    def test_build_number_can_be_overridden(self):
+        """A literal here ignores the release workflow's build number and the upload is rejected."""
+        for platform in ('iOS', 'tvOS'):
+            with self.subTest(platform=platform):
+                with (ROOT / 'Apps' / platform / 'Info.plist').open('rb') as handle:
+                    info = plistlib.load(handle)
+                self.assertEqual(info['CFBundleVersion'], '$(CURRENT_PROJECT_VERSION)')
+
     def test_wrong_bundle_id_or_missing_version_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             ios_app = create_valid_bundle(

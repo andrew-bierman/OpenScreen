@@ -6,6 +6,8 @@ options:
     tvOS: '18.0'
 settings:
   base:
+    # The release workflow overrides this; App Store Connect rejects reused build numbers.
+    CURRENT_PROJECT_VERSION: '1'
     SWIFT_VERSION: '6.0'
     DEVELOPMENT_TEAM: ''
     CODE_SIGNING_ALLOWED: NO
@@ -58,7 +60,7 @@ targets:
       properties:
         CFBundleDisplayName: OpenScreen
         CFBundleShortVersionString: '1.0.0'
-        CFBundleVersion: '1'
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
@@ -106,7 +108,7 @@ targets:
       properties:
         CFBundleDisplayName: OpenScreen
         CFBundleShortVersionString: '1.0.0'
-        CFBundleVersion: '1'
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: Accept encrypted playback commands from your explicitly paired phone.
         NSBonjourServices: ['_openscreen2._tcp', '_openscreen._tcp']
