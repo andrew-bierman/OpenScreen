@@ -7,7 +7,7 @@ Use a clean checkout of the approved main commit. Record its SHA, Xcode version,
 | Scheme | Destination | Bundle identifier |
 | --- | --- | --- |
 | OpenScreen | iPhone and iPad | `com.biermancollective.openscreen.app` |
-| OpenScreenTV | Apple TV | `com.biermancollective.openscreen.tv` |
+| OpenScreenTV | Apple TV | `com.biermancollective.openscreen.app` |
 
 On 2026-12-15 the configured App Store Connect API account returned HTTP 200 with zero visible apps for each of these IDs and for both legacy IDs. The identifier endpoint returned HTTP 403 for all four. This establishes neither availability nor permission to create records. October signing and archive receipts refer to earlier builds.
 

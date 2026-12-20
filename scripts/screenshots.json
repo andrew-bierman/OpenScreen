@@ -22,7 +22,7 @@
       "device_family": "tv", "width": 1920, "height": 1080,
       "corner_radius": 6, "bezel_width": 14,
       "device": "Apple-TV-4K-3rd-generation-1080p",
-      "scheme": "OpenScreenTV", "bundle_id": "com.biermancollective.openscreen.tv",
+      "scheme": "OpenScreenTV", "bundle_id": "com.biermancollective.openscreen.app",
       "slides": [
         {"id": "receiver", "filename": "01-receiver.png", "title": "Watch on Apple TV",
          "subtitle": "Approve a connection from your phone to start streaming.", "accent": "#38BDF8"}
