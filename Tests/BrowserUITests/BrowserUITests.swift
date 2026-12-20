@@ -129,6 +129,20 @@ import XCTest
         }
         tap(panel.buttons["Done"])
         XCTAssertTrue(panel.waitForNonExistence(timeout: 10))
+
+        // A closed panel stays closed, and a sheet can still be swiped away after rotating.
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertFalse(panel.waitForExistence(timeout: 3))
+        tap(app.buttons["Tabs"])
+        let tabs = app.navigationBars["Tabs"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 10))
+        for _ in 0..<2 where tabs.exists {
+            tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.98)))
+        }
+        XCTAssertTrue(tabs.waitForNonExistence(timeout: 10))
+        tap(app.buttons["Tabs"])
+        XCTAssertTrue(tabs.waitForExistence(timeout: 10))
     }
 
     func testURLBarValidationNavigationAndProtectionToggle() {

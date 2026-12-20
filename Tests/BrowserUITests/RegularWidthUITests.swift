@@ -32,6 +32,10 @@ import XCTest
             tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", button)).firstMatch)
             let bar = app.navigationBars[title]
             XCTAssertTrue(bar.waitForExistence(timeout: 10), title)
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = "\(title) inspector"
+            attachment.lifetime = .keepAlways
+            add(attachment)
             tap(bar.buttons["Done"])
             XCTAssertTrue(bar.waitForNonExistence(timeout: 10), title)
         }

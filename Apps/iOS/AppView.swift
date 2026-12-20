@@ -46,18 +46,13 @@ struct AppView: View {
 
     private var isCompactHeight: Bool { verticalSizeClass == .compact }
 
-    private var compactPanelBinding: Binding<SecondaryPanel?> {
+    /// The inspector shows as a side column at regular width and as a sheet at compact width.
+    /// Only the sheet can be swiped away. At regular width SwiftUI also reports a dismissal while it
+    /// switches layouts on rotation, so that report is ignored and Done closes the column directly.
+    private var isPanelPresented: Binding<Bool> {
         Binding(
-            get: { horizontalSizeClass == .regular ? nil : activePanel },
-            // Moving between sheet and inspector must not read as the user closing the panel.
-            set: { if horizontalSizeClass != .regular { activePanel = $0 } }
-        )
-    }
-
-    private var regularInspectorBinding: Binding<Bool> {
-        Binding(
-            get: { horizontalSizeClass == .regular && activePanel != nil },
-            set: { if !$0 && horizontalSizeClass == .regular { activePanel = nil } }
+            get: { activePanel != nil },
+            set: { if !$0 && horizontalSizeClass != .regular { activePanel = nil } }
         )
     }
 
@@ -116,8 +111,7 @@ struct AppView: View {
             .presentationDetents([.medium])
         }
         .task { cast.start() }
-        .sheet(item: compactPanelBinding) { panelView(for: $0) }
-        .inspector(isPresented: regularInspectorBinding) {
+        .inspector(isPresented: isPanelPresented) {
             if let activePanel {
                 panelView(for: activePanel)
                     .inspectorColumnWidth(min: 300, ideal: 360, max: 420)
