@@ -125,6 +125,9 @@ class VerifyReleaseArchiveTests(unittest.TestCase):
                 with (ROOT / 'Apps' / platform / 'Info.plist').open('rb') as handle:
                     info = plistlib.load(handle)
                 self.assertEqual(info['CFBundleVersion'], '$(CURRENT_PROJECT_VERSION)')
+        self.assertIn('CURRENT_PROJECT_VERSION:', (ROOT / 'project.yml').read_text())
+        workflow = (ROOT / '.github/workflows/testflight.yml').read_text()
+        self.assertEqual(workflow.count('CURRENT_PROJECT_VERSION="$BUILD_NUMBER"'), 2)
 
     def test_wrong_bundle_id_or_missing_version_fails(self):
         with tempfile.TemporaryDirectory() as tmp:

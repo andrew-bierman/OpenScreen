@@ -51,11 +51,36 @@ final class MultiviewTests: XCTestCase {
         let urls = try (0..<2).map { try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/slow-live.m3u8?run=\(run)&tile=\($0)")) }
         host.execute(.load(urls[0], title: "Main"))
         host.execute(.addView(urls[1], title: "Second"))
-        for _ in 0..<450 {
-            if host.multiview.statuses().allSatisfy({ $0.phase == "Playing" }) { break }
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        // Only some OS versions stall here; testStalledLoadsAreReloaded checks the reload itself everywhere.
+        await wait { host.multiview.statuses().map(\.phase) == ["Playing", "Playing"] }
         XCTAssertEqual(host.multiview.statuses().map(\.phase), ["Playing", "Playing"])
+    }
+    func testStalledLoadsAreReloadedInTheGridAndAfterLeavingIt() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let urls = try (0..<2).map { try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/never.m3u8?tile=\($0)")) }
+        host.execute(.load(urls[0], title: "Main"))
+        host.execute(.addView(urls[1], title: "Second"))
+        let players = host.multiview.tiles.map(\.player)
+        let items = players.map(\.currentItem)
+        XCTAssertEqual(players.count, 2)
+        await wait { zip(players, items).allSatisfy { $0.currentItem !== $1 } }
+        for (player, item) in zip(players, items) { XCTAssertFalse(player.currentItem === item, "A stalled load must be reloaded") }
+
+        // The tile owns recovery after a retry, so leaving the grid must hand it back to the queue.
+        host.execute(.retryView(try XCTUnwrap(host.multiview.tiles.first).id))
+        host.execute(.exitMultiview)
+        let retried = try XCTUnwrap(host.player.currentItem)
+        await wait { host.player.currentItem !== retried }
+        XCTAssertFalse(host.player.currentItem === retried, "Recovery must survive leaving the grid")
+        XCTAssertNotNil(host.player.currentItem)
+
+        host.execute(.stop)
+        XCTAssertNil(host.player.currentItem)
+    }
+    private func wait(seconds: TimeInterval = 120, until condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(100)) }
     }
     func testFailedTileDoesNotStopOtherStreamsAndRetryIsLocal() async throws {
         let host = ReceiverHost(legacyPairingForTests: true)

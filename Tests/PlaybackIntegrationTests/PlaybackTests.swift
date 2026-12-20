@@ -61,37 +61,57 @@ import CastCore
         defer { model.stop() }
         let url = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/slow-live.m3u8?run=\(UUID().uuidString)"))
         model.play(try MediaCandidate(url: url, pageURL: XCTUnwrap(URL(string: "http://127.0.0.1:8765")), title: "Live"))
-        for _ in 0..<450 {
-            if model.player.timeControlStatus == .playing { break }
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        await wait { model.player.timeControlStatus == .playing }
         XCTAssertEqual(model.player.timeControlStatus, .playing)
         XCTAssertNil(model.message)
     }
+    func testStalledLoadIsReloadedWithoutLosingTheQueue() async throws {
+        let model = PlaybackController()
+        defer { model.stop() }
+        let source = try MediaCandidate(url: XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/never.m3u8")), pageURL: XCTUnwrap(URL(string: "http://127.0.0.1:8765")), title: "Stalled")
+        model.play(source)
+        let item = try XCTUnwrap(model.player.currentItem)
+        await wait { model.player.currentItem !== item }
+        XCTAssertNotNil(model.player.currentItem)
+        XCTAssertFalse(model.player.currentItem === item, "A stalled load must be reloaded")
+        XCTAssertEqual(model.queue.current, source)
+        XCTAssertNil(model.message)
+    }
     func testStalledLoadRecoveryIsBoundedKeepsPauseAndStopsWithItsItem() async throws {
-        // The first reply for a new query takes three seconds, so the item is still loading throughout.
-        func item() -> AVPlayerItem {
-            AVPlayerItem(url: URL(string: "http://127.0.0.1:8765/media/slow-live.m3u8?run=\(UUID().uuidString)")!)
-        }
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/never.m3u8"))
         let delays: [Duration] = [.milliseconds(200), .milliseconds(200)]
-        let player = AVPlayer(playerItem: item())
+        let player = AVPlayer(playerItem: AVPlayerItem(url: url))
         let recovery = StalledLoadRecovery()
         var reloads = 0
-        let reload: @MainActor () -> Void = { reloads += 1; player.replaceCurrentItem(with: item()); player.play() }
+        let reload: @MainActor () -> Void = {
+            reloads += 1; player.replaceCurrentItem(with: AVPlayerItem(url: url)); player.play()
+        }
         recovery.watch(player, after: delays, reload: reload)
+        await wait { reloads == 2 }
         try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(reloads, 2, "Attempts must be bounded")
         XCTAssertEqual(player.timeControlStatus, .paused, "Reloading must not resume a paused player")
 
+        player.play()
         recovery.watch(player, after: delays, reload: reload)
-        player.replaceCurrentItem(with: item())
+        await wait { reloads == 4 }
+        XCTAssertNotEqual(player.timeControlStatus, .paused, "Reloading must not pause a playing player")
+
+        recovery.watch(player, after: delays, reload: reload)
+        player.replaceCurrentItem(with: AVPlayerItem(url: url))
         try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(reloads, 2, "A different item must not be reloaded")
+        XCTAssertEqual(reloads, 4, "A different item must not be reloaded")
 
         recovery.watch(player, after: delays, reload: reload)
         recovery.cancel()
         try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(reloads, 2, "Cancelling must stop recovery")
+        XCTAssertEqual(reloads, 4, "Cancelling must stop recovery")
+        XCTAssertEqual(player.currentItem?.status, .unknown, "The fixture must still be loading")
+        player.replaceCurrentItem(with: nil)
+    }
+    private func wait(seconds: TimeInterval = 120, until condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(100)) }
     }
     func testNaturalEndAdvancesQueueExactlyOnce() async throws {
         let model = PlaybackController()

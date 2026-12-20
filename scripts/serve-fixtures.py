@@ -85,6 +85,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/embeds': data=b'<!doctype html><title>Multiple embedding patterns</title><video src=""></video><video controls playsinline><source src="/media/sample.mp4?embed=source" type="video/mp4"></video><iframe srcdoc="<video src=\'/media/master.m3u8?embed=srcdoc\'></video>"></iframe><video src="blob:https://fixture.test/mse-demo"></video>'
         elif path == '/media/long.m3u8':
             self.send_bytes(200,long_playlist(),'application/vnd.apple.mpegurl',body);return
+        elif path == '/media/never.m3u8':
+            time.sleep(600);return # Keeps a player loading for longer than any test.
         elif path == '/media/slow-live.m3u8':
             # Delay only the first reply for each query past the two-second target duration.
             with SLOW_LOCK:
