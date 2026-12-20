@@ -1,6 +1,6 @@
 # Compatibility and parity matrix
 
-Updated 2026-10-18. **Documentation-verified** means an official source describes the benchmark capability. It does not mean its behavior was reproduced. **Implemented** describes code in this repository. **Simulator-tested** and **hardware-tested** require their own evidence in [VERIFICATION.md](VERIFICATION.md). The benchmark app itself has not been exercised during this run.
+Updated 2026-12-19. **Documentation-verified** means an official source describes the benchmark capability. It does not mean its behavior was reproduced. **Implemented** describes code in this repository. **Simulator-tested** and **hardware-tested** require their own evidence in [VERIFICATION.md](VERIFICATION.md). The benchmark app itself has not been exercised during this run.
 
 ## Product features
 
@@ -57,4 +57,8 @@ Physical Apple TV update (2026-10-17): native receiver installation, authenticat
 
 2026-10-18 follow-up supersedes the initial capture uncertainty: direct Xcode Devices captures show four visible images, and physical remote-menu plus fresh sustained-status checks pass after fixing the owned live playlist. This qualifies the small fixture path only; see VERIFICATION.md for exact limits.
 
-Current local-TV approval limit: production iOS-hosted Bonjour/TLS tests pass; cross-app tvOS simulator Bonjour publication remains unresolved. The DEBUG localhost UI route qualifies approval/rendering only. Physical V2 qualification is pending. See [issue 15](issues/15-local-tv-approval-qualification.md).
+Current local-TV approval limit: production iOS-hosted Bonjour/TLS tests pass; cross-app tvOS simulator Bonjour publication remains unresolved. The DEBUG localhost UI route qualifies approval/rendering only. Physical V2 qualification is pending. See [local brief 15](issues/15-local-tv-approval-qualification.md) and [GitHub issue #15](https://github.com/andrew-bierman/OpenScreen/issues/15).
+
+Active hosted tracking in [`andrew-bierman/OpenScreen`](https://github.com/andrew-bierman/OpenScreen):
+- **CI & release workflows**: `.github/workflows/ci.yml`, `e2e.yml`, `coordinated-playback.yml`, `release.yml`, and `testflight.yml` ([#15](https://github.com/andrew-bierman/OpenScreen/issues/15), [#23](https://github.com/andrew-bierman/OpenScreen/issues/23), [#24](https://github.com/andrew-bierman/OpenScreen/issues/24), [#26](https://github.com/andrew-bierman/OpenScreen/issues/26)).
+- **Open feature, discovery, accessibility, and test issues**: [#19](https://github.com/andrew-bierman/OpenScreen/issues/19) (CastCore unit coverage), [#20](https://github.com/andrew-bierman/OpenScreen/issues/20) (BrowserLibrary item deletion), [#21](https://github.com/andrew-bierman/OpenScreen/issues/21) (VoiceOver & Dynamic Type audit), [#22](https://github.com/andrew-bierman/OpenScreen/issues/22) (discovery corpus & edge cases), and [#27](https://github.com/andrew-bierman/OpenScreen/issues/27) (adversarial CastCore/wire tests). Earlier unfiled platform briefs remain under [`docs/issues/`](issues/).
