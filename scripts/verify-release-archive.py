@@ -8,7 +8,7 @@ import sys
 
 
 DEFAULT_IOS_BUNDLE_ID = 'com.biermancollective.openscreen.app'
-DEFAULT_TVOS_BUNDLE_ID = 'com.biermancollective.openscreen.tv'
+DEFAULT_TVOS_BUNDLE_ID = 'com.biermancollective.openscreen.app'
 
 
 @dataclass(frozen=True)

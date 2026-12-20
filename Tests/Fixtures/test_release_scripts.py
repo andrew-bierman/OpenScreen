@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import plistlib
+import re
 import tempfile
 import unittest
 
@@ -103,6 +104,19 @@ class VerifyReleaseArchiveTests(unittest.TestCase):
             )
             (tvos_app / 'Assets.car').unlink()
             self.assertEqual(verify_release.main(['--tvos-app', str(tvos_app)]), 1)
+
+    def test_default_bundle_ids_match_project(self):
+        project = (ROOT / 'project.yml').read_text()
+        for target, expected in (
+            ('OpenScreen', verify_release.DEFAULT_IOS_BUNDLE_ID),
+            ('OpenScreenTV', verify_release.DEFAULT_TVOS_BUNDLE_ID),
+        ):
+            with self.subTest(target=target):
+                section = re.search(rf'^  {target}:\n((?:    .*\n|\n)+)', project, re.M)
+                self.assertIsNotNone(section)
+                bundle_id = re.search(r'PRODUCT_BUNDLE_IDENTIFIER: (\S+)', section[1])
+                self.assertIsNotNone(bundle_id)
+                self.assertEqual(bundle_id[1], expected)
 
     def test_wrong_bundle_id_or_missing_version_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
