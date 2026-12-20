@@ -20,7 +20,10 @@ import XCTest
     }
 
     private func openReceiver(_ app: XCUIApplication) {
-        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:'")).firstMatch)
+        // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
+        let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:'")).firstMatch
+        XCTAssertTrue(media.waitForExistence(timeout: 10))
+        media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         tap(app.buttons["Play"].firstMatch)
         tap(app.buttons["OpenScreen TV receiver"])
         XCTAssertTrue(app.navigationBars["Native Apple TV"].waitForExistence(timeout: 10))
