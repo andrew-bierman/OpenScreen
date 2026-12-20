@@ -20,16 +20,16 @@ The following counts describe the earlier transport/milestone. Current certifica
 | Physical iPhone / AirPlay | Not run | No connected physical iPhone; AirPlay and phone backgrounding remain open |
 | Physical Apple TV native route | Earlier SD fixture checks passed; see dated results below | Earlier PSK transport only; changed certificate approval flow requires its own hardware evidence |
 | Broader TV families | Not implemented/tested | See compatibility matrix and focused issue briefs |
-| Hosted CI | Active on [`andrew-bierman/OpenScreen`](https://github.com/andrew-bierman/OpenScreen) (`ci.yml`, `e2e.yml`, `coordinated-playback.yml`, `release.yml`, `testflight.yml`) | `e2e.yml` and `coordinated-playback.yml` have passed on `main` (e.g. runs `50510527727` and `50510527747`); CI hardening ([#23](https://github.com/andrew-bierman/OpenScreen/issues/23), [#26](https://github.com/andrew-bierman/OpenScreen/issues/26)) and release/TestFlight signing ([#15](https://github.com/andrew-bierman/OpenScreen/issues/15), [#24](https://github.com/andrew-bierman/OpenScreen/issues/24)) remain open |
+| Hosted CI | Active on [`andrew-bierman/OpenScreen`](https://github.com/andrew-bierman/OpenScreen) (`ci.yml`, `e2e.yml`, `coordinated-playback.yml`, `release.yml`, `testflight.yml`) | `e2e.yml` and `coordinated-playback.yml` have passed on `main` (e.g. runs `50510527727` and `50510527747`); open release work is tracked in [#15](https://github.com/andrew-bierman/OpenScreen/issues/15) |
 
 ## Hosted CI workflows (`andrew-bierman/OpenScreen`)
 
 The repository is hosted publicly on GitHub at [`andrew-bierman/OpenScreen`](https://github.com/andrew-bierman/OpenScreen) with five GitHub Actions workflows under `.github/workflows/`:
 
-- `ci.yml` (**Native validation**): runs core Swift/Rust/filter checks and iOS/tvOS simulator validation on `main` pushes and pull requests (ignoring `**.md` and `docs/**` changes), plus `workflow_dispatch`.
-- `e2e.yml` (**E2E**): runs end-to-end simulator checks on `main` pushes, pull requests, and `workflow_dispatch` (passed on `main` in run `50510527727`; `paths-ignore` and action-pinning cleanup tracked in [#23](https://github.com/andrew-bierman/OpenScreen/issues/23)).
-- `coordinated-playback.yml` (**Coordinated simulator playback**): exercises coordinated iPhone-to-Apple-TV simulator playback on `main` pushes, pull requests (ignoring `**.md` and `docs/**`), and `workflow_dispatch` (passed on `main` in run `50510527747`; boot/reliability hardening tracked in [#26](https://github.com/andrew-bierman/OpenScreen/issues/26)).
-- `release.yml` (**Release**): builds and publishes tagged `v*` GitHub Releases (and supports `workflow_dispatch`); post-archive bundle inventory automation tracked in [#24](https://github.com/andrew-bierman/OpenScreen/issues/24).
+- `ci.yml` (**Native validation**): runs core Swift/Rust/filter checks and iOS/tvOS simulator validation on `main` pushes (ignoring `**.md` and `docs/**` changes), every pull request, plus `workflow_dispatch`.
+- `e2e.yml` (**E2E**): runs end-to-end simulator checks on `main` pushes (ignoring `**.md` and `docs/**` changes), every pull request, and `workflow_dispatch` (passed on `main` in run `50510527727`).
+- `coordinated-playback.yml` (**Coordinated simulator playback**): exercises coordinated iPhone-to-Apple-TV simulator playback on `main` pushes and pull requests (both ignoring `**.md` and `docs/**`), plus `workflow_dispatch` (passed on `main` in run `50510527747`).
+- `release.yml` (**Release**): builds and publishes tagged `v*` GitHub Releases (and supports `workflow_dispatch`).
 - `testflight.yml` (**TestFlight Release**): archives and uploads iOS/tvOS builds to TestFlight via App Store Connect API signing on `v*` tags or `workflow_dispatch`; ASC/signing and hardware qualification remain tracked in [#15](https://github.com/andrew-bierman/OpenScreen/issues/15).
 
 ## Failures found and corrected

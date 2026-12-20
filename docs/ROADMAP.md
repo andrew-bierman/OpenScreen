@@ -25,13 +25,13 @@ The browser and receiver ship from the same source tree. The [release checklist]
 - [x] Complete and record native simulator integration/UI checks, including navigation recovery, production filtering and TV media failure recovery.
 - [ ] Physical iPhone → Apple TV AirPlay, direct TV receiver playback, seek and source failure.
 - [ ] Physical queue progression, network loss/reconnection and phone background endurance.
-- [ ] Accessibility VoiceOver/Dynamic Type ([#21](https://github.com/andrew-bierman/OpenScreen/issues/21)) and iPad multitasking qualification.
+- [ ] Accessibility VoiceOver/Dynamic Type and iPad multitasking qualification.
 
 ## Discovery and browser reliability
 
 - [x] Evaluate Mozilla/DuckDuckGo components; adopt pinned DuckDuckGo elementHiding and maintained configuration with actual-WebKit player/recovery tests. Mozilla wholesale embedding has a documented package-boundary blocker; see [12-library-adoption.md](issues/12-library-adoption.md).
 
-- [ ] Broaden authorized fixture corpus: multiple embedding vendors, worker/MSE boundaries, MIME hints, unusual redirects and source expiry ([#22](https://github.com/andrew-bierman/OpenScreen/issues/22)).
+- [ ] Broaden authorized fixture corpus: multiple embedding vendors, worker/MSE boundaries, MIME hints, unusual redirects and source expiry.
 - [ ] Repeatable player compatibility/blocking measurements across corpus and filters.
 - [ ] HLS quality switching with source context, live-window controls and source freshness handling.
 - [ ] Persistent private authenticated session option distinct from anonymous disposable sessions, if privacy review supports it.
@@ -63,10 +63,10 @@ The browser and receiver ship from the same source tree. The [release checklist]
 - [ ] Naming/trademark and original icon clearance; replace working name as needed.
 - [ ] SDK/transitive-license and App Store distribution review for actual shipping configuration.
 - [ ] Reproducible release builds, signing instructions, privacy manifest/store disclosures, security contact and receiver distribution.
-- [x] Public repository, issue tracker, and hosted CI workflows provisioned at [`andrew-bierman/OpenScreen`](https://github.com/andrew-bierman/OpenScreen) (`.github/workflows/ci.yml`, `e2e.yml`, `coordinated-playback.yml`, `release.yml`, `testflight.yml`); see [VERIFICATION.md](VERIFICATION.md) and open CI/release issues ([#15](https://github.com/andrew-bierman/OpenScreen/issues/15), [#23](https://github.com/andrew-bierman/OpenScreen/issues/23), [#24](https://github.com/andrew-bierman/OpenScreen/issues/24), [#26](https://github.com/andrew-bierman/OpenScreen/issues/26)).
+- [x] Public repository, issue tracker, and hosted CI workflows provisioned at [`andrew-bierman/OpenScreen`](https://github.com/andrew-bierman/OpenScreen) (`.github/workflows/ci.yml`, `e2e.yml`, `coordinated-playback.yml`, `release.yml`, `testflight.yml`); see [VERIFICATION.md](VERIFICATION.md).
 - [ ] No monetization now; optional IAP remains a future decision.
 
-The receiver implementation now includes a single TV-owned queue. The broader reconciliation item concerns multi-controller/revision semantics, not a missing basic queue. Active implementation, test, CI, and release tasks are tracked in [GitHub Issues](https://github.com/andrew-bierman/OpenScreen/issues) ([#13](https://github.com/andrew-bierman/OpenScreen/issues/13), [#15](https://github.com/andrew-bierman/OpenScreen/issues/15), [#19](https://github.com/andrew-bierman/OpenScreen/issues/19)–[#27](https://github.com/andrew-bierman/OpenScreen/issues/27)), while earlier platform and feature briefs remain under [`docs/issues/`](issues/).
+The receiver implementation now includes a single TV-owned queue. The broader reconciliation item concerns multi-controller/revision semantics, not a missing basic queue. Active implementation, test, CI, and release tasks are tracked in [GitHub Issues](https://github.com/andrew-bierman/OpenScreen/issues), while earlier platform and feature briefs remain under [`docs/issues/`](issues/).
 
 ## Multiview and multiple destinations
 
