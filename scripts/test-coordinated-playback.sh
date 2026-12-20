@@ -90,6 +90,26 @@ run_test() {
     ${launcher:-} xcodebuild "${arguments[@]}" "$action"
 }
 
+# On busy runners xcodebuild sometimes lists no simulators at all, even for a device it has just
+# built for, and gives up within seconds. Retry only that error. Any other failure is final.
+run_test_logged() {
+    local log=$1 attempt status
+    shift
+    for attempt in 1 2 3; do
+        status=0
+        run_test "$@" > "$log" 2>&1 || status=$?
+        if [[ "$status" == 0 || "$attempt" == 3 ]] \
+            || ! grep -q 'Unable to find a device matching the provided destination specifier' "$log"; then
+            return "$status"
+        fi
+        echo "xcodebuild could not see the $2 simulator (attempt $attempt of 3), retrying" >&2
+        cp "$log" "$log.attempt-$attempt"
+        # The failed attempt can leave a result bundle behind, and xcodebuild refuses to overwrite it.
+        rm -rf "$evidence/$2.xcresult"
+        sleep 15
+    done
+}
+
 wait_for_boot() {
     local device=$1 log=$2
     python3 - "$device" "$log" 600 <<'PY'
@@ -113,11 +133,11 @@ PY
 
 tv_case=TVUITests/MultiviewUITests/testApproveExternalSimulatorSender
 phone_case=BrowserUITests/CoordinatedPlaybackUITests/testNearbyTVPlaybackAndControls
-if ! run_test build-for-testing tv OpenScreenTV tvOS "$tv" "$tv_case" > "$evidence/tv-build.log" 2>&1; then
+if ! run_test_logged "$evidence/tv-build.log" build-for-testing tv OpenScreenTV tvOS "$tv" "$tv_case"; then
     tail -n 60 "$evidence/tv-build.log"
     exit 1
 fi
-if ! run_test build-for-testing phone OpenScreen iOS "$phone" "$phone_case" > "$evidence/phone-build.log" 2>&1; then
+if ! run_test_logged "$evidence/phone-build.log" build-for-testing phone OpenScreen iOS "$phone" "$phone_case"; then
     tail -n 60 "$evidence/phone-build.log"
     exit 1
 fi
@@ -161,7 +181,7 @@ if ! kill -0 "$tv_test_pid" 2>/dev/null; then
 fi
 
 phone_result=0
-run_test test-without-building phone OpenScreen iOS "$phone" "$phone_case" > "$evidence/phone-test.log" 2>&1 || phone_result=$?
+run_test_logged "$evidence/phone-test.log" test-without-building phone OpenScreen iOS "$phone" "$phone_case" || phone_result=$?
 
 tv_result=0
 if [[ "$phone_result" != 0 ]]; then
