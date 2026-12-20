@@ -56,7 +56,7 @@ Draft standalone tvOS answer: no developer/partner collection identified in the 
 | Support/privacy contact | Cleared — support routes through GitHub Issues and privacy through https://biermancollective.com/privacy-policy |
 | Reviewer sample URL | REVIEWER_OWNED_MEDIA_HTTPS_ORIGIN — optional for ASC review notes; no manual QA gate |
 | Companion access | REVIEWER_TV_INSTALLATION_INSTRUCTIONS — automated CI/E2E or ship blind |
-| Store identity | Remaining on Andrew: register `com.biermancollective.openscreen.app` and `com.biermancollective.openscreen.tv` Bundle IDs and ASC app records |
+| Store identity | Remaining on Andrew: confirm Universal Bundle ID `com.biermancollective.openscreen.app` and ASC listing `6849687990` (both `IOS 1.0` and `TV_OS 1.0`) |
 
 See the [listing and public-page dispositions](STORE-MATERIALS-DRAFT.md#openscreen-page-dispositions) and the [candidate decision table](#candidate-disposition-by-platform). Privacy ("Data Not Collected" / all Nos — no user data stored or sold) and export-compliance sign-off are cleared by the owner; only ASC Bundle IDs, app records, and ASC submission questionnaires remain.
 
