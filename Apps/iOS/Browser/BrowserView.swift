@@ -11,14 +11,32 @@ struct BrowserView: View {
         self.onEnqueue = onEnqueue
         self.onPrivateSessionEnded = onPrivateSessionEnded
     }
+    private enum BrowserPanel: String, Identifiable {
+        case tabs, library, media
+        var id: String { rawValue }
+    }
+
     @State private var library = BrowserLibrary()
     @State private var tabs: [BrowserTab] = [BrowserTab()]
     @State private var selectedID: UUID?
-    @State private var showingTabs = false
-    @State private var showingLibrary = false
-    @State private var showingMedia = false
+    @State private var activePanel: BrowserPanel?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     private var selected: BrowserTab { tabs.first(where: { $0.id == selectedID }) ?? tabs[0] }
+
+    private var compactPanelBinding: Binding<BrowserPanel?> {
+        Binding(
+            get: { horizontalSizeClass == .regular ? nil : activePanel },
+            set: { activePanel = $0 }
+        )
+    }
+
+    private var regularInspectorBinding: Binding<Bool> {
+        Binding(
+            get: { horizontalSizeClass == .regular && activePanel != nil },
+            set: { if !$0 { activePanel = nil } }
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -35,10 +53,10 @@ struct BrowserView: View {
                         Button("Forward", systemImage: "chevron.forward") { selected.webView.goForward() }
                             .disabled(!selected.canGoForward)
                         Spacer()
-                        Button("Library", systemImage: "book") { showingLibrary = true }
-                        Button("Tabs", systemImage: "square.on.square") { showingTabs = true }
+                        Button("Library", systemImage: "book") { activePanel = .library }
+                        Button("Tabs", systemImage: "square.on.square") { activePanel = .tabs }
                         Button {
-                            showingMedia = true
+                            activePanel = .media
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: selected.candidates.isEmpty ? "play.rectangle" : "play.rectangle.fill")
@@ -53,66 +71,14 @@ struct BrowserView: View {
                         .accessibilityLabel("Media: \(selected.candidates.count)")
                     }
                 }
-                .sheet(isPresented: $showingTabs) {
-                    NavigationStack {
-                        List {
-                            Section("Open Tabs (\(tabs.count))") {
-                                ForEach(tabs) { tab in
-                                    HStack(spacing: 12) {
-                                        Button {
-                                            selectedID = tab.id
-                                            showingTabs = false
-                                        } label: {
-                                            HStack(spacing: 12) {
-                                                Image(systemName: tab.isPrivate ? "hand.raised.fill" : "globe")
-                                                    .font(.subheadline.weight(.semibold))
-                                                    .foregroundStyle(.white)
-                                                    .frame(width: 30, height: 30)
-                                                    .background((tab.isPrivate ? Color.purple : Color.blue).gradient, in: RoundedRectangle(cornerRadius: 8))
-                                                VStack(alignment: .leading, spacing: 2) {
-                                                    Text(tab.title).font(.headline).lineLimit(1)
-                                                    if !tab.address.isEmpty {
-                                                        Text(tab.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                                    }
-                                                }
-                                                Spacer()
-                                                if tab.id == selected.id {
-                                                    Image(systemName: "checkmark")
-                                                        .font(.subheadline.weight(.semibold))
-                                                        .foregroundStyle(.tint)
-                                                }
-                                            }
-                                        }
-                                        .foregroundStyle(.primary)
-                                        Button("Close", systemImage: "xmark.circle.fill") { close(tab) }
-                                            .labelStyle(.iconOnly)
-                                            .foregroundStyle(.secondary)
-                                            .frame(minWidth: 44, minHeight: 44)
-                                    }
-                                    .buttonStyle(.borderless)
-                                }
-                            }
-                            Section {
-                                Button("New Tab", systemImage: "plus.circle.fill") { addTab(isPrivate: false) }
-                                Button("New Private Tab", systemImage: "hand.raised.fill") { addTab(isPrivate: true) }
-                                    .tint(.purple)
-                            }
-                        }
-                        .navigationTitle("Tabs")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { showingTabs = false }.bold()
-                            }
-                        }
+                .sheet(item: compactPanelBinding) { panel in
+                    panelView(for: panel)
+                }
+                .inspector(isPresented: regularInspectorBinding) {
+                    if let activePanel {
+                        panelView(for: activePanel)
+                            .inspectorColumnWidth(min: 300, ideal: 360, max: 420)
                     }
-                    .presentationDetents([.medium, .large])
-                }
-                .sheet(isPresented: $showingLibrary) {
-                    BrowserLibraryView(library: library, canBookmark: !selected.isPrivate, onBookmark: { library.bookmark(selected) }, onOpen: { url in selected.load(url); showingLibrary = false })
-                }
-                .sheet(isPresented: $showingMedia) {
-                    BrowserMediaView(tab: selected, onPlay: { candidate in showingMedia = false; onPlay(candidate) }, onEnqueue: onEnqueue)
                 }
                 .overlay {
                     if selected.isPrivate && scenePhase != .active {
@@ -130,12 +96,93 @@ struct BrowserView: View {
         .onAppear(perform: connectHistory)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active && tabs.contains(where: \.isPrivate) {
-                showingTabs = false
-                showingMedia = false
-                showingLibrary = false
+                activePanel = nil
                 if phase == .background { onPrivateSessionEnded() }
             }
         }
+    }
+
+    @ViewBuilder
+    private func panelView(for panel: BrowserPanel) -> some View {
+        switch panel {
+        case .tabs:
+            tabsPanel
+        case .library:
+            BrowserLibraryView(
+                library: library,
+                canBookmark: !selected.isPrivate,
+                onBookmark: { library.bookmark(selected) },
+                onOpen: { url in
+                    selected.load(url)
+                    activePanel = nil
+                }
+            )
+        case .media:
+            BrowserMediaView(
+                tab: selected,
+                onPlay: { candidate in
+                    activePanel = nil
+                    onPlay(candidate)
+                },
+                onEnqueue: onEnqueue
+            )
+        }
+    }
+
+    private var tabsPanel: some View {
+        NavigationStack {
+            List {
+                Section("Open Tabs (\(tabs.count))") {
+                    ForEach(tabs) { tab in
+                        HStack(spacing: 12) {
+                            Button {
+                                selectedID = tab.id
+                                activePanel = nil
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: tab.isPrivate ? "hand.raised.fill" : "globe")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 30, height: 30)
+                                        .background((tab.isPrivate ? Color.purple : Color.blue).gradient, in: RoundedRectangle(cornerRadius: 8))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(tab.title).font(.headline).lineLimit(1)
+                                        if !tab.address.isEmpty {
+                                            Text(tab.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                    }
+                                    Spacer()
+                                    if tab.id == selected.id {
+                                        Image(systemName: "checkmark")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.tint)
+                                    }
+                                }
+                            }
+                            .foregroundStyle(.primary)
+                            Button("Close", systemImage: "xmark.circle.fill") { close(tab) }
+                                .labelStyle(.iconOnly)
+                                .foregroundStyle(.secondary)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+                Section {
+                    Button("New Tab", systemImage: "plus.circle.fill") { addTab(isPrivate: false) }
+                    Button("New Private Tab", systemImage: "hand.raised.fill") { addTab(isPrivate: true) }
+                        .tint(.purple)
+                }
+            }
+            .navigationTitle("Tabs")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { activePanel = nil }.bold()
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     #if DEBUG && targetEnvironment(simulator)
@@ -150,7 +197,7 @@ struct BrowserView: View {
         if !openedScreenshot {
             openedScreenshot = true
             if arguments.contains("--screenshot-private") { addTab(isPrivate: true) }
-            if arguments.contains("--screenshot-tabs") { showingTabs = true }
+            if arguments.contains("--screenshot-tabs") { activePanel = .tabs }
         }
         #endif
         if selected.webView.url == nil, let index = arguments.firstIndex(of: "--fixture-url"), arguments.indices.contains(index + 1), let url = URL(string: arguments[index + 1]) {
@@ -163,7 +210,7 @@ struct BrowserView: View {
         tab.onVisit = { library.visited($0) }
         tabs.append(tab)
         selectedID = tab.id
-        showingTabs = false
+        activePanel = nil
     }
     private func close(_ tab: BrowserTab) {
         tab.close()
