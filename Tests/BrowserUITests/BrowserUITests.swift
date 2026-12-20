@@ -110,4 +110,62 @@ import XCTest
         add(attachment)
     }
 
+    func testURLBarValidationNavigationAndProtectionToggle() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Browse to find video"].waitForExistence(timeout: 15))
+
+        let addressField = app.textFields["Website address"]
+        let goButton = app.buttons["arrow.right.circle.fill"]
+        XCTAssertTrue(addressField.waitForExistence(timeout: 10))
+        addressField.tap()
+        addressField.typeText("javascript:alert(1)")
+        tap(goButton)
+        XCTAssertTrue(app.staticTexts["Enter a valid HTTP or HTTPS address."].waitForExistence(timeout: 5))
+
+        addressField.tap()
+        tap(app.buttons["Clear address"])
+        addressField.tap()
+        addressField.typeText("http://127.0.0.1:8765/hls")
+        tap(goButton)
+
+        XCTAssertTrue(app.staticTexts["Browse to find video"].waitForNonExistence(timeout: 10))
+        let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
+        XCTAssertTrue(media.waitForExistence(timeout: 30))
+
+        XCTAssertTrue(app.buttons["Protection on"].waitForExistence(timeout: 15))
+        app.buttons["Protection on"].tap()
+        tap(app.buttons["Reload with protection off for this site"])
+        XCTAssertTrue(app.buttons["Protection off"].waitForExistence(timeout: 10))
+
+        app.buttons["Protection off"].tap()
+        tap(app.buttons["Restore protection for this site"])
+        XCTAssertTrue(app.buttons["Protection on"].waitForExistence(timeout: 10))
+    }
+
+    func testLibraryBookmarksHistoryOpenAndClear() {
+        let app = launchWithVideo()
+        tap(app.buttons["Library"])
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        let historyEntry = app.buttons.matching(NSPredicate(format: "label CONTAINS 'OpenScreen test cinema'")).firstMatch
+        XCTAssertTrue(historyEntry.waitForExistence(timeout: 5))
+
+        tap(app.buttons["Bookmark Current Page"])
+        XCTAssertTrue(app.staticTexts["No bookmarks yet"].waitForNonExistence(timeout: 5))
+        let matchingEntries = app.buttons.matching(NSPredicate(format: "label CONTAINS 'OpenScreen test cinema'"))
+        XCTAssertGreaterThanOrEqual(matchingEntries.count, 2)
+
+        matchingEntries.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForNonExistence(timeout: 5))
+
+        tap(app.buttons["Library"])
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        tap(app.buttons["Clear History"])
+        XCTAssertTrue(app.staticTexts["No recent history"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["No bookmarks yet"].exists)
+        tap(app.buttons["Done"])
+        XCTAssertTrue(app.navigationBars["Library"].waitForNonExistence(timeout: 5))
+    }
+
 }
