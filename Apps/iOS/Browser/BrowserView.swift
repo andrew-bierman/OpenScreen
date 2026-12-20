@@ -26,18 +26,7 @@ struct BrowserView: View {
     @State private var selectedID: UUID?
     @State private var activePanel: BrowserPanel?
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     private var selected: BrowserTab { tabs.first(where: { $0.id == selectedID }) ?? tabs[0] }
-
-    /// The inspector shows as a side column at regular width and as a sheet at compact width.
-    /// Only the sheet can be swiped away. At regular width SwiftUI also reports a dismissal while it
-    /// switches layouts on rotation, so that report is ignored and Done closes the column directly.
-    private var isPanelPresented: Binding<Bool> {
-        Binding(
-            get: { activePanel != nil },
-            set: { if !$0 && horizontalSizeClass != .regular { activePanel = nil } }
-        )
-    }
 
     var body: some View {
         NavigationStack {
@@ -86,7 +75,7 @@ struct BrowserView: View {
                 }
         }
         // Outside the stack, so the panel keeps its own title and Done button instead of merging into the browser's bar.
-        .inspector(isPresented: isPanelPresented) {
+        .panelInspector(isPresented: activePanel != nil, onDismiss: { activePanel = nil }) {
             if let activePanel {
                 panelView(for: activePanel)
                     .inspectorColumnWidth(min: 300, ideal: 360, max: 420)

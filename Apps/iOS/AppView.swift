@@ -41,20 +41,9 @@ struct AppView: View {
         }
     }
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var isCompactHeight: Bool { verticalSizeClass == .compact }
-
-    /// The inspector shows as a side column at regular width and as a sheet at compact width.
-    /// Only the sheet can be swiped away. At regular width SwiftUI also reports a dismissal while it
-    /// switches layouts on rotation, so that report is ignored and Done closes the column directly.
-    private var isPanelPresented: Binding<Bool> {
-        Binding(
-            get: { activePanel != nil },
-            set: { if !$0 && horizontalSizeClass != .regular { activePanel = nil } }
-        )
-    }
 
     private var isReceiverPanelOpen: Bool {
         if case .receiver = activePanel { true } else { false }
@@ -111,7 +100,7 @@ struct AppView: View {
             .presentationDetents([.medium])
         }
         .task { cast.start() }
-        .inspector(isPresented: isPanelPresented) {
+        .panelInspector(isPresented: activePanel != nil, onDismiss: { activePanel = nil }) {
             if let activePanel {
                 panelView(for: activePanel)
                     .inspectorColumnWidth(min: 300, ideal: 360, max: 420)
