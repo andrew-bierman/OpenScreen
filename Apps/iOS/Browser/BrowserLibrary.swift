@@ -6,11 +6,13 @@ final class BrowserLibrary {
     private(set) var bookmarks: [BrowserRecord] = []
     private(set) var history: [BrowserRecord] = []
     private let defaults: UserDefaults
+    /// Bookmarks have no limit: the person chose to keep each one.
+    private static let historyLimit = 200
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         bookmarks = Self.read("browser.bookmarks", defaults: defaults)
-        history = Self.read("browser.history", defaults: defaults)
+        history = Array(Self.read("browser.history", defaults: defaults).prefix(Self.historyLimit))
     }
 
     func bookmark(_ tab: BrowserTab) {
@@ -49,7 +51,7 @@ final class BrowserLibrary {
         guard let record = BrowserRecord(url: url, title: title) else { return }
         history.removeAll { $0.url == record.url }
         history.insert(record, at: 0)
-        history = Array(history.prefix(200))
+        history = Array(history.prefix(Self.historyLimit))
         save()
     }
 
@@ -74,7 +76,7 @@ final class BrowserLibrary {
 
     private static func read(_ key: String, defaults: UserDefaults) -> [BrowserRecord] {
         guard let data = defaults.data(forKey: key), let entries = try? JSONDecoder().decode([StoredEntry].self, from: data) else { return [] }
-        return Array(entries.compactMap(\.record).prefix(200))
+        return entries.compactMap(\.record)
     }
 
     /// Drops an unreadable or unsafe record without discarding the rest of the saved list.
