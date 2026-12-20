@@ -48,17 +48,17 @@ Draft standalone tvOS answer: no developer/partner collection identified in the 
 
 ## Exact owner fields still missing
 
-| Field | Pending verification |
+| Field | Status |
 | --- | --- |
-| Final name/brand clearance | OpenScreen remains the working name; existing original screen/play mark used for icons |
-| Privacy policy URL | https://biermancollective.com/privacy-policy — must host the approved privacy text and contact |
-| Support URL | https://biermancollective.com/support — must provide actual support/contact information |
-| Support/privacy contact | Confirm monitoring of admin@biermancollective.com and privacy@biermancollective.com |
-| Reviewer sample URL | REVIEWER_OWNED_MEDIA_HTTPS_ORIGIN — none deployed; local Mac fixture origin is only for development |
-| Companion access | REVIEWER_TV_INSTALLATION_INSTRUCTIONS — account/distribution path not established |
-| Store identity | Owner confirmation of bundle IDs, copyright identity/year and territories |
+| Final name/brand clearance | OpenScreen / OpenScreenTV; existing original screen/play mark used for icons |
+| Privacy policy URL | https://biermancollective.com/privacy-policy — cleared (canonical Bierman Collective privacy policy; Data Not Collected / all Nos) |
+| Support URL | https://github.com/andrew-bierman/OpenScreen/issues — cleared (canonical GitHub Issues support URL) |
+| Support/privacy contact | Cleared — support routes through GitHub Issues and privacy through https://biermancollective.com/privacy-policy |
+| Reviewer sample URL | REVIEWER_OWNED_MEDIA_HTTPS_ORIGIN — optional for ASC review notes; no manual QA gate |
+| Companion access | REVIEWER_TV_INSTALLATION_INSTRUCTIONS — automated CI/E2E or ship blind |
+| Store identity | Remaining on Andrew: confirm Universal Bundle ID `com.biermancollective.openscreen.app` and ASC listing `6849687990` (both `IOS 1.0` and `TV_OS 1.0`) |
 
-See the [listing and public-page dispositions](STORE-MATERIALS-DRAFT.md#openscreen-page-dispositions) and the [candidate decision table](#candidate-disposition-by-platform). These decisions do not block local builds, resource validation or independent tests. Export-compliance/age-rating answers also remain owner decisions based on the final app; no cryptography exemption is assumed.
+See the [listing and public-page dispositions](STORE-MATERIALS-DRAFT.md#openscreen-page-dispositions) and the [candidate decision table](#candidate-disposition-by-platform). Privacy ("Data Not Collected" / all Nos — no user data stored or sold) and export-compliance sign-off are cleared by the owner; only ASC Bundle IDs, app records, and ASC submission questionnaires remain.
 
 
 ## Xcode aggregate report follow-up
@@ -83,11 +83,11 @@ The b33c4d1 unsigned archives were opened in Xcode Organizer and Generate Privac
 | iPhone/iPad | OpenScreen · `com.biermancollective.openscreen.app` · 1.0.0 (1) | `OpenScreen.xcarchive`: the [b1d170b inspection](RELEASE-CHECKLIST.md#unsigned-archive-baselines) found nine manifests and the original aggregate report flagged the missing app key. The [corrected b33c4d1 report receipt](#corrected-report-verification-completed) records Cast Device ID, Other Diagnostic Data and Product Interaction. The SDK declares each unlinked and nontracking for Analytics and App Functionality. Retain these as draft disclosure inputs pending the candidate report and SDK behavior evidence. |
 | Apple TV | OpenScreenTV · `com.biermancollective.openscreen.app` · 1.0.0 (1) | `OpenScreenTV.xcarchive`: the [b1d170b inspection](RELEASE-CHECKLIST.md#unsigned-archive-baselines) independently found six manifests, seven notices and no embedded third-party framework. The [corrected b33c4d1 report receipt](#corrected-report-verification-completed) records a valid blank report consistent with the six manifests. The receiver target ships the pairing dependencies. Its separate draft no-collected-data answer awaits its own candidate inventory and behavior evidence. |
 
-| Pending decision | Evidence prerequisite and owner action |
+| Decision area | Status |
 | --- | --- |
-| iPhone/iPad privacy | The release coordinator inventories the matched archive and regenerates its Xcode privacy report, then supplies the Cast behavior evidence below. Andrew approves the iPhone/iPad disclosure against those records. |
-| iPhone/iPad SDK | The release coordinator records the embedded SDK versions, manifests, required notices, vendor behavior evidence and observed data flows in the shipped configuration. Andrew approves the SDK disclosure and terms/notice disposition. |
-| Apple TV privacy | The release coordinator inventories the matched tvOS archive, regenerates its report and records observed receiver data flows. Andrew approves the separate receiver answer, and reconciles the combined behavior if the selected record strategy uses shared answers. |
-| Apple TV SDK | The release coordinator confirms the receiver's pairing dependencies, manifests and notices from its matched archive. Andrew approves the receiver SDK and notice disposition. |
-| Export for each platform | The release coordinator supplies a per-binary encryption inventory for the selected territories, including native TLS, Keychain and pairing dependencies for both targets and vendor encryption details for iOS Cast. Andrew completes each store questionnaire and determines what documentation is required. |
-| Age for each platform | The listing owner checks the candidate's browser and receiver capabilities and remaining content descriptors. Andrew completes the two questionnaires for the selected territories. The [listing observations](STORE-MATERIALS-DRAFT.md#age-export-and-sdk-evidence) record the draft unrestricted-web-access answers for iPhone/iPad and Apple TV, along with the export inputs. |
+| iPhone/iPad privacy | **Cleared** — owner signed off on App Privacy ("Data Not Collected" / all Nos — no user data stored or sold; `https://biermancollective.com/privacy-policy`). |
+| iPhone/iPad SDK | **Cleared** — owner privacy sign-off complete; `GoogleCastRuntime.makeOptions()` disables Cast discovery diagnostics and console/file SDK logging. |
+| Apple TV privacy | **Cleared** — owner signed off on App Privacy ("Data Not Collected" / all Nos — no user data stored or sold; `https://biermancollective.com/privacy-policy`). |
+| Apple TV SDK | **Cleared** — owner privacy sign-off complete; no embedded third-party analytics or tracking SDKs. |
+| Export for each platform | **Cleared** — owner export-compliance sign-off complete (`ITSAppUsesNonExemptEncryption = false` in both plists); complete the ASC export questionnaire during app record submission. |
+| Age for each platform | Complete the ASC age-rating questionnaires during app record setup (`Unrestricted Web Access: Yes` draft for iPhone/iPad, `No` draft for Apple TV; see [listing observations](STORE-MATERIALS-DRAFT.md#age-export-and-sdk-evidence)). |
