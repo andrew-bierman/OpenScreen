@@ -37,6 +37,7 @@ final class ReceiverHost {
     private var queue: [QueueEntry] = []
     private var currentIndex = 0
     private var endedItem: AVPlayerItem?
+    private let recovery = StalledLoadRecovery()
     private var endObserver: NSObjectProtocol?
     func observeEnd() {
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
@@ -55,6 +56,8 @@ final class ReceiverHost {
     }
     private func exitMultiview() {
         multiview.exit(preservingQueuePlayer: true)
+        // Retrying the queue's tile hands its recovery to the tile, which is now gone.
+        if player.currentItem?.status == .unknown { recoverCurrentIfStalled() }
         if let item = player.currentItem, item.status == .readyToPlay,
            item.duration.seconds.isFinite, player.currentTime().seconds >= item.duration.seconds {
             finishQueueItem(item)
@@ -65,6 +68,14 @@ final class ReceiverHost {
         endedItem = nil
         player.isMuted = false
         player.replaceCurrentItem(with: AVPlayerItem(url: queue[currentIndex].url)); hasMedia = true; player.play()
+        recoverCurrentIfStalled()
+    }
+    private func recoverCurrentIfStalled() {
+        guard queue.indices.contains(currentIndex) else { return }
+        let url = queue[currentIndex].url
+        recovery.watch(player) { [weak self] in
+            self?.player.replaceCurrentItem(with: AVPlayerItem(url: url)); self?.player.play()
+        }
     }
     func start() {
         revoke()
@@ -172,6 +183,7 @@ final class ReceiverHost {
         channels.forEach { $0.cancel() }; channels.removeAll()
         monitor?.cancel(); expiry?.cancel(); attempts = 0; secret = nil; code = ""
         multiview.exit(preservingQueuePlayer: false)
+        recovery.cancel()
         player.isMuted = false
         player.pause(); player.replaceCurrentItem(with: nil); hasMedia = false
         message = "Pairing revoked"
@@ -216,7 +228,7 @@ final class ReceiverHost {
             loadCurrent()
         case .play: if multiview.isActive { multiview.play() } else { player.play() }
         case .pause: if multiview.isActive { multiview.pause() } else { player.pause() }
-        case .stop: multiview.exit(preservingQueuePlayer: false); player.isMuted = false; player.pause(); player.replaceCurrentItem(with: nil)
+        case .stop: recovery.cancel(); multiview.exit(preservingQueuePlayer: false); player.isMuted = false; player.pause(); player.replaceCurrentItem(with: nil)
         case .seek(let position):
             guard let duration = player.currentItem?.duration.seconds, duration.isFinite, position <= duration else { return }
             player.seek(to: CMTime(seconds: position, preferredTimescale: 600))

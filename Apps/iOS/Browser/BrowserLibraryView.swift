@@ -5,7 +5,7 @@ struct BrowserLibraryView: View {
     let canBookmark: Bool
     let onBookmark: () -> Void
     let onOpen: (URL) -> Void
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 24
 
@@ -31,6 +31,12 @@ struct BrowserLibraryView: View {
                     } else {
                         ForEach(library.bookmarks) { record in
                             recordRow(record, icon: "bookmark.fill", tint: .blue)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                    Button("Delete", systemImage: "trash", role: .destructive) {
+                                        library.removeBookmark(id: record.id)
+                                    }
+                                    .accessibilityLabel("Delete bookmark \(displayTitle(for: record))")
+                                }
                         }
                     }
                 }
@@ -41,6 +47,12 @@ struct BrowserLibraryView: View {
                             .accessibilityHint("Deletes all browsing history")
                         ForEach(library.history) { record in
                             recordRow(record, icon: "clock", tint: .secondary)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                    Button("Delete", systemImage: "trash", role: .destructive) {
+                                        library.removeHistoryItem(id: record.id)
+                                    }
+                                    .accessibilityLabel("Delete history item \(displayTitle(for: record))")
+                                }
                         }
                     } else {
                         Text("No recent history")
@@ -52,7 +64,7 @@ struct BrowserLibraryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { onClose() }
                         .bold()
                         .accessibilityHint("Closes Library")
                 }
@@ -71,7 +83,7 @@ struct BrowserLibraryView: View {
                     .frame(width: iconWidth)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(record.title.isEmpty ? (record.url.host ?? "Website") : record.title)
+                    Text(displayTitle(for: record))
                         .font(.body)
                         .foregroundStyle(.primary)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
@@ -88,5 +100,9 @@ struct BrowserLibraryView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens this page in the browser")
+    }
+
+    private func displayTitle(for record: BrowserRecord) -> String {
+        record.title.isEmpty ? (record.url.host ?? "Website") : record.title
     }
 }

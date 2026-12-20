@@ -8,7 +8,7 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         }
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"]
+        app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/long"]
         app.launch()
 
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch

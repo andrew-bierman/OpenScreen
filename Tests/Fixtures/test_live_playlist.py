@@ -75,6 +75,15 @@ class LivePlaylistTests(unittest.TestCase):
             handler.respond(True)
             self.assertEqual(result, [(200, (server.ROOT / 'media' / f'segment{number % 4:02}.ts').read_bytes(), 'video/mp2t')])
 
+    def test_long_vod_outlasts_coordinated_controls_and_marks_every_loop(self):
+        text = server.long_playlist().decode()
+        _, duration, segments = parse(text)
+        self.assertEqual(duration, 120)
+        self.assertTrue(text.endswith('#EXT-X-ENDLIST\n'))
+        for number, (uri, discontinuity) in segments.items():
+            self.assertEqual(uri, f'segment{number % 4:02}.ts')
+            self.assertEqual(discontinuity, number // 4)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -4,11 +4,11 @@ import SwiftUI
 struct NativeReceiverView: View {
     let candidate: MediaCandidate?
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var tvToForget: TrustedDevice?
     @State private var confirmForget = false
     @Bindable var model: NativeReceiverModel
+    let onClose: () -> Void
     var body: some View {
         NavigationStack {
             Form {
@@ -152,7 +152,7 @@ struct NativeReceiverView: View {
                                 model.send(.removeCurrent)
                             }
                         }
-                        Button("Continue browsing") { dismiss() }
+                        Button("Continue browsing") { onClose() }
                         Button("Disconnect") { model.cancelPairing() }
                         Button("Forget this TV", role: .destructive) { tvToForget = nil; confirmForget = true }
                     }
@@ -167,8 +167,12 @@ struct NativeReceiverView: View {
                 }
             }
             .navigationTitle("Native Apple TV")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { onClose() }.bold()
+                }
+            }
             .task { if !model.connected { model.search() } }
-            .onDisappear { model.stopDiscovery(); model.cancelPendingApproval() }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { model.cancelPendingApproval() }
             }

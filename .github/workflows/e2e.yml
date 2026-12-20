@@ -2,8 +2,11 @@ name: E2E
 on:
   pull_request:
     branches: [main]
+    # Keep pull_request without paths-ignore: `e2e` is a required status check
+    # in the Factory QA ruleset, so skipping the workflow on docs-only PRs would deadlock them.
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,11 +15,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   e2e:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.id == github.event.repository.id
+    if: >-
+      (toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.id == github.event.repository.id)
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Install XcodeGen

@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import plistlib
+import re
 import tempfile
 import unittest
 
@@ -103,6 +104,30 @@ class VerifyReleaseArchiveTests(unittest.TestCase):
             )
             (tvos_app / 'Assets.car').unlink()
             self.assertEqual(verify_release.main(['--tvos-app', str(tvos_app)]), 1)
+
+    def test_default_bundle_ids_match_project(self):
+        project = (ROOT / 'project.yml').read_text()
+        for target, expected in (
+            ('OpenScreen', verify_release.DEFAULT_IOS_BUNDLE_ID),
+            ('OpenScreenTV', verify_release.DEFAULT_TVOS_BUNDLE_ID),
+        ):
+            with self.subTest(target=target):
+                section = re.search(rf'^  {target}:\n((?:    .*\n|\n)+)', project, re.M)
+                self.assertIsNotNone(section)
+                bundle_id = re.search(r'PRODUCT_BUNDLE_IDENTIFIER: (\S+)', section[1])
+                self.assertIsNotNone(bundle_id)
+                self.assertEqual(bundle_id[1], expected)
+
+    def test_build_number_can_be_overridden(self):
+        """A literal here ignores the release workflow's build number and the upload is rejected."""
+        for platform in ('iOS', 'tvOS'):
+            with self.subTest(platform=platform):
+                with (ROOT / 'Apps' / platform / 'Info.plist').open('rb') as handle:
+                    info = plistlib.load(handle)
+                self.assertEqual(info['CFBundleVersion'], '$(CURRENT_PROJECT_VERSION)')
+        self.assertIn('CURRENT_PROJECT_VERSION:', (ROOT / 'project.yml').read_text())
+        workflow = (ROOT / '.github/workflows/testflight.yml').read_text()
+        self.assertEqual(workflow.count('CURRENT_PROJECT_VERSION="$BUILD_NUMBER"'), 2)
 
     def test_wrong_bundle_id_or_missing_version_fails(self):
         with tempfile.TemporaryDirectory() as tmp:

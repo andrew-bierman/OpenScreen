@@ -5,6 +5,7 @@ import CastCore
 struct GoogleCastView: View {
     let candidate: MediaCandidate?
     @Bindable var controller: GoogleCastController
+    let onClose: () -> Void
     var body: some View {
         NavigationStack {
             Form {
@@ -45,6 +46,11 @@ struct GoogleCastView: View {
                 }
             }
             .navigationTitle("Google Cast")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { onClose() }.bold()
+                }
+            }
             .task { controller.start() }
         }
     }

@@ -3,9 +3,11 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-import argparse, re, time
+import argparse, re, threading, time
 ROOT = Path(__file__).resolve().parents[1] / 'Fixtures'
 START = time.monotonic()
+SLOW_SEEN = set()
+SLOW_LOCK = threading.Lock()
 def live_playlist(sequence):
     """Loop owned VOD bytes, preserving HLS identity as the live window slides."""
     # RFC 8216 §6.2.2: retain >=3 target durations and count removed discontinuities.
@@ -18,6 +20,14 @@ def live_playlist(sequence):
             lines.append('#EXT-X-DISCONTINUITY')
         lines += ['#EXTINF:2.0,', f'live-segment/{number}.ts']
     return ('\n'.join(lines) + '\n').encode()
+def long_playlist(loops=15):
+    """Two-minute VOD from the same owned segments, so slow simulators can pause before it ends."""
+    lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:2', '#EXT-X-PLAYLIST-TYPE:VOD']
+    for number in range(loops * 4):
+        if number and number % 4 == 0:
+            lines.append('#EXT-X-DISCONTINUITY')
+        lines += ['#EXTINF:2.0,', f'segment{number % 4:02}.ts']
+    return ('\n'.join(lines) + '\n#EXT-X-ENDLIST\n').encode()
 PAGE = b'''<!doctype html><meta name="viewport" content="width=device-width"><title>OpenScreen test cinema</title>
 <style>body{font:18px system-ui;margin:24px;background:#f4f6f8;color:#172434}video{width:100%;max-width:640px}button,a{display:inline-block;margin:8px;padding:12px}</style>
 <h1>Test cinema</h1><p>Original synthetic video. No third-party tracking or media.</p>
@@ -69,9 +79,22 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/hls': data=PAGE.replace(b'/media/sample.mp4',b'/media/master.m3u8')
         elif path == '/live': data=PAGE.replace(b'/media/sample.mp4',b'/media/live.m3u8')
         elif path == '/dynamic': data=PAGE.replace(b'<video controls playsinline preload="metadata" src="/media/sample.mp4"></video>', b'<div id="mount"></div><script>setTimeout(()=>{let v=document.createElement("video");v.controls=true;v.src="/media/sample.mp4?dynamic=1";document.querySelector("#mount").append(v)},500)</script>')
+        elif path == '/long': data=PAGE.replace(b'/media/sample.mp4',b'/media/long.m3u8')
         elif path == '/embedded': data=b'<title>Embedded player</title><iframe src="http://localhost:8765/hls" title="Cross-origin video" style="width:100%;height:600px"></iframe>'
         elif path == '/extensionless': data=b'<!doctype html><title>Extensionless media fixture</title><video controls playsinline><source src="/stream/extensionless?format=hls&token=a%2Fb" type="application/vnd.apple.mpegurl"><source src="/stream/extensionless?token=a%2Fb" type="video/mp4"></video><script>fetch("/stream/extensionless?fetch=1")</script>'
         elif path == '/embeds': data=b'<!doctype html><title>Multiple embedding patterns</title><video src=""></video><video controls playsinline><source src="/media/sample.mp4?embed=source" type="video/mp4"></video><iframe srcdoc="<video src=\'/media/master.m3u8?embed=srcdoc\'></video>"></iframe><video src="blob:https://fixture.test/mse-demo"></video>'
+        elif path == '/media/long.m3u8':
+            self.send_bytes(200,long_playlist(),'application/vnd.apple.mpegurl',body);return
+        elif path == '/media/never.m3u8':
+            time.sleep(600);return # Keeps a player loading for longer than any test.
+        elif path == '/media/slow-live.m3u8':
+            # Delay only the first reply for each query past the two-second target duration.
+            with SLOW_LOCK:
+                first = parts.query not in SLOW_SEEN
+                SLOW_SEEN.add(parts.query)
+            if first: time.sleep(3)
+            seq=int((time.monotonic()-START)//2)
+            self.send_bytes(200,live_playlist(seq),'application/vnd.apple.mpegurl',body);return
         elif path == '/media/live.m3u8':
             seq=int((time.monotonic()-START)//2)
             self.send_bytes(200,live_playlist(seq),'application/vnd.apple.mpegurl',body);return

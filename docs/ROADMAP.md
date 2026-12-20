@@ -29,7 +29,7 @@ The browser and receiver ship from the same source tree. The [release checklist]
 
 ## Discovery and browser reliability
 
-- [x] Evaluate Mozilla/DuckDuckGo components; adopt pinned DuckDuckGo elementHiding and maintained configuration with actual-WebKit player/recovery tests. Mozilla wholesale embedding has a documented package-boundary blocker; see issue 12.
+- [x] Evaluate Mozilla/DuckDuckGo components; adopt pinned DuckDuckGo elementHiding and maintained configuration with actual-WebKit player/recovery tests. Mozilla wholesale embedding has a documented package-boundary blocker; see [12-library-adoption.md](issues/12-library-adoption.md).
 
 - [ ] Broaden authorized fixture corpus: multiple embedding vendors, worker/MSE boundaries, MIME hints, unusual redirects and source expiry.
 - [ ] Repeatable player compatibility/blocking measurements across corpus and filters.
@@ -52,9 +52,9 @@ The browser and receiver ship from the same source tree. The [release checklist]
 
 ## Full playback parity
 
-- [ ] Subtitles: authorized embedded/external WebVTT/SRT conversion, language selection, receiver capabilities and provider/license review. Lower priority.
+- [ ] Subtitles: authorized embedded/external WebVTT/SRT conversion, language selection, receiver capabilities and provider/license review. Lower priority. Shared `CastCore` types exist; connecting them is [#54](https://github.com/andrew-bierman/OpenScreen/issues/54).
 - [ ] Audio/codec differences, adaptive variant selection and live DVR window tests on each family.
-- [ ] Remote authoritative queue reconciliation, multiple-controller conflict/takeover and long-session stress tests.
+- [ ] Remote authoritative queue reconciliation, multiple-controller conflict/takeover and long-session stress tests. Shared `CastCore` types exist; connecting them is [#54](https://github.com/andrew-bierman/OpenScreen/issues/54).
 - [ ] Authenticated/expiring sources: document what each receiver can fetch without exporting account credentials.
 - [ ] Relay decision only after demonstrated source need; privacy, public API feasibility, costs and self-hosted deployment assessed first.
 
@@ -63,10 +63,10 @@ The browser and receiver ship from the same source tree. The [release checklist]
 - [ ] Naming/trademark and original icon clearance; replace working name as needed.
 - [ ] SDK/transitive-license and App Store distribution review for actual shipping configuration.
 - [ ] Reproducible release builds, signing instructions, privacy manifest/store disclosures, security contact and receiver distribution.
-- [ ] Public repository/issue tracker and CI evidence after a remote is provisioned.
+- [x] Public repository, issue tracker, and hosted CI workflows provisioned at [`andrew-bierman/OpenScreen`](https://github.com/andrew-bierman/OpenScreen) (`.github/workflows/ci.yml`, `e2e.yml`, `coordinated-playback.yml`, `release.yml`, `testflight.yml`); see [VERIFICATION.md](VERIFICATION.md).
 - [ ] No monetization now; optional IAP remains a future decision.
 
-The receiver implementation now includes a single TV-owned queue. The broader reconciliation item concerns multi-controller/revision semantics, not a missing basic queue. Focused local issue briefs are under `docs/issues/`; they have not been filed in an external tracker.
+The receiver implementation now includes a single TV-owned queue. The broader reconciliation item concerns multi-controller/revision semantics, not a missing basic queue. Active implementation, test, CI, and release tasks are tracked in [GitHub Issues](https://github.com/andrew-bierman/OpenScreen/issues), while earlier platform and feature briefs remain under [`docs/issues/`](issues/).
 
 ## Multiview and multiple destinations
 
@@ -74,6 +74,6 @@ The receiver implementation now includes a single TV-owned queue. The broader re
 - [x] Keep the sender connected across browser source selection; clear private sender state independently of sheet dismissal.
 - [x] Simulator four-stream progress/failure/audio/queue-exit/expiry/revocation tests.
 - [x] Physical Apple TV SD smoke: four visible live images, native remote menu audio/fullscreen/grid, fresh connected status and simulator reconnect preserve queue/position.
-- [ ] Physical Apple TV HD/4K decoder/bandwidth/thermal capacity, extended remote navigation and accessibility qualification (issue 13).
+- [ ] Physical Apple TV HD/4K decoder/bandwidth/thermal capacity, extended remote navigation and accessibility qualification (local brief [13-multiview-hardware.md](issues/13-multiview-hardware.md)).
 - [ ] Receiver-specific multiview: standard Chromecast's single media element is not a multiview implementation.
-- [ ] Multiple-TV fan-out and synchronization: separate design and qualification, not implemented (issue 14).
+- [ ] Multiple-TV fan-out and synchronization: separate design and qualification, not implemented (local brief [14-multiple-tv.md](issues/14-multiple-tv.md)).

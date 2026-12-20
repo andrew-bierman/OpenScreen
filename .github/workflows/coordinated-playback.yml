@@ -19,14 +19,19 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: brew install xcodegen
       - run: python3 scripts/generate-project.py
       - name: Pair and control playback from iPhone on Apple TV
         run: |
           bash scripts/test-coordinated-playback.sh
           test -f artifacts/coordinated/both-tests-passed
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: coordinated-playback-${{ github.sha }}-${{ github.run_attempt }}

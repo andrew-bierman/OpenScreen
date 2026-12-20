@@ -14,18 +14,55 @@ final class BrowserLibrary {
     }
 
     func bookmark(_ tab: BrowserTab) {
-        guard !tab.isPrivate, let url = tab.webView.url, let record = BrowserRecord(url: url, title: tab.title) else { return }
+        guard !tab.isPrivate, let url = tab.webView.url else { return }
+        bookmark(url: url, title: tab.title)
+    }
+
+    func bookmark(url: URL, title: String) {
+        guard let record = BrowserRecord(url: url, title: title) else { return }
         bookmarks.removeAll { $0.url == record.url }
         bookmarks.insert(record, at: 0)
         save()
     }
 
     func visited(_ tab: BrowserTab) {
-        guard !tab.isPrivate, let url = tab.webView.url, let record = BrowserRecord(url: url, title: tab.title) else { return }
+        guard !tab.isPrivate, let url = tab.webView.url else { return }
+        visited(url: url, title: tab.pageTitle ?? "")
+    }
+
+    func titleChanged(_ tab: BrowserTab) {
+        // While the next page loads, webView.url can already name it but the title is still the old one.
+        guard !tab.isPrivate, let url = tab.visitedURL, url == tab.webView.url, let title = tab.pageTitle else { return }
+        fillMissingTitle(title, for: url)
+    }
+
+    /// Completes a visit saved before its title arrived. Later title changes are ignored,
+    /// so a page that animates its title cannot cause repeated saves.
+    func fillMissingTitle(_ title: String, for url: URL) {
+        guard let record = BrowserRecord(url: url, title: title), !record.title.isEmpty,
+              let index = history.firstIndex(where: { $0.url == record.url && $0.title.isEmpty }) else { return }
+        history[index] = record
+        save()
+    }
+
+    func visited(url: URL, title: String) {
+        guard let record = BrowserRecord(url: url, title: title) else { return }
         history.removeAll { $0.url == record.url }
         history.insert(record, at: 0)
         history = Array(history.prefix(200))
         save()
+    }
+
+    func removeBookmark(id: UUID) {
+        let count = bookmarks.count
+        bookmarks.removeAll { $0.id == id }
+        if bookmarks.count != count { save() }
+    }
+
+    func removeHistoryItem(id: UUID) {
+        let count = history.count
+        history.removeAll { $0.id == id }
+        if history.count != count { save() }
     }
 
     func clearHistory() { history = []; save() }
@@ -36,7 +73,13 @@ final class BrowserLibrary {
     }
 
     private static func read(_ key: String, defaults: UserDefaults) -> [BrowserRecord] {
-        guard let data = defaults.data(forKey: key), let records = try? JSONDecoder().decode([BrowserRecord].self, from: data) else { return [] }
-        return records.prefix(200).compactMap { BrowserRecord(url: $0.url, title: $0.title) }
+        guard let data = defaults.data(forKey: key), let entries = try? JSONDecoder().decode([StoredEntry].self, from: data) else { return [] }
+        return Array(entries.compactMap(\.record).prefix(200))
+    }
+
+    /// Drops an unreadable or unsafe record without discarding the rest of the saved list.
+    private struct StoredEntry: Decodable {
+        let record: BrowserRecord?
+        init(from decoder: Decoder) throws { record = try? BrowserRecord(from: decoder) }
     }
 }

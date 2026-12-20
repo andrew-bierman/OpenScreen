@@ -1,15 +1,16 @@
 import XCTest
 
 @MainActor final class BrowserUITests: XCTestCase {
-    private func launchWithVideo() -> XCUIApplication {
+    private func launchWithVideo(_ extraArguments: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"]
+        app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"] + extraArguments
         app.launch()
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:'")).firstMatch
         XCTAssertTrue(media.waitForExistence(timeout: 30))
         let discovered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != 'Media: 0'"), object: media)
-        XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 45), .completed)
+        // WebKit's first page load on a freshly booted CI simulator can take over a minute.
+        XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 150), .completed)
         return app
     }
 
@@ -108,6 +109,105 @@ import XCTest
         attachment.name = "Nearby TV picker - no code entry"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    /// Pro Max phones are compact in portrait and regular in landscape, so this swaps sheet and inspector.
+    func testPanelSurvivesRotationAndStillCloses() {
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        let app = launchWithVideo()
+        chooseRoute("OpenScreen TV receiver", in: app)
+        let panel = app.navigationBars["Native Apple TV"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 10))
+        for (orientation, name) in [(UIDeviceOrientation.landscapeLeft, "landscape"), (.portrait, "portrait"), (.landscapeLeft, "landscape again")] {
+            XCUIDevice.shared.orientation = orientation
+            // Let the old presentation finish closing, so its panel is not mistaken for the new one.
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            XCTAssertTrue(panel.waitForExistence(timeout: 10), "Panel closed on rotation to \(name)")
+        }
+        tap(panel.buttons["Done"])
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 10))
+
+        // A closed panel stays closed, and a sheet can still be swiped away after rotating.
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertFalse(panel.waitForExistence(timeout: 3))
+        tap(app.buttons["Tabs"])
+        let tabs = app.navigationBars["Tabs"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 10))
+        for _ in 0..<2 where tabs.exists {
+            tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.98)))
+        }
+        XCTAssertTrue(tabs.waitForNonExistence(timeout: 10))
+        tap(app.buttons["Tabs"])
+        XCTAssertTrue(tabs.waitForExistence(timeout: 10))
+    }
+
+    func testURLBarValidationNavigationAndProtectionToggle() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Browse to find video"].waitForExistence(timeout: 15))
+
+        let addressField = app.textFields["Website address"]
+        let goButton = app.buttons["arrow.right.circle.fill"]
+        XCTAssertTrue(addressField.waitForExistence(timeout: 10))
+        addressField.tap()
+        addressField.typeText("javascript:alert(1)")
+        tap(goButton)
+        XCTAssertTrue(app.staticTexts["Enter a valid HTTP or HTTPS address."].waitForExistence(timeout: 5))
+
+        // Parses as a URL, so this one reaches the scheme check rather than failing to parse.
+        addressField.tap()
+        tap(app.buttons["Clear address"])
+        addressField.tap()
+        addressField.typeText("ftp://example.org/video.mp4")
+        tap(goButton)
+        XCTAssertTrue(app.staticTexts["Enter a valid HTTP or HTTPS address."].waitForExistence(timeout: 5))
+
+        addressField.tap()
+        tap(app.buttons["Clear address"])
+        addressField.tap()
+        addressField.typeText("http://127.0.0.1:8765/hls")
+        tap(goButton)
+
+        XCTAssertTrue(app.staticTexts["Browse to find video"].waitForNonExistence(timeout: 10))
+        let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
+        XCTAssertTrue(media.waitForExistence(timeout: 30))
+
+        XCTAssertTrue(app.buttons["Protection on"].waitForExistence(timeout: 15))
+        app.buttons["Protection on"].tap()
+        tap(app.buttons["Reload with protection off for this site"])
+        XCTAssertTrue(app.buttons["Protection off"].waitForExistence(timeout: 10))
+
+        app.buttons["Protection off"].tap()
+        tap(app.buttons["Restore protection for this site"])
+        XCTAssertTrue(app.buttons["Protection on"].waitForExistence(timeout: 10))
+    }
+
+    func testLibraryBookmarksHistoryOpenAndClear() {
+        // The launch-argument defaults domain hides records saved by earlier runs.
+        let app = launchWithVideo(["-browser.bookmarks", "", "-browser.history", ""])
+        tap(app.buttons["Library"])
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        let historyEntry = app.buttons.matching(NSPredicate(format: "label CONTAINS 'OpenScreen test cinema'")).firstMatch
+        XCTAssertTrue(historyEntry.waitForExistence(timeout: 20))
+
+        XCTAssertTrue(app.staticTexts["No bookmarks yet"].exists)
+        tap(app.buttons["Bookmark Current Page"])
+        XCTAssertTrue(app.staticTexts["No bookmarks yet"].waitForNonExistence(timeout: 5))
+        let matchingEntries = app.buttons.matching(NSPredicate(format: "label CONTAINS 'OpenScreen test cinema'"))
+        XCTAssertGreaterThanOrEqual(matchingEntries.count, 2)
+
+        matchingEntries.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForNonExistence(timeout: 5))
+
+        tap(app.buttons["Library"])
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        tap(app.buttons["Clear History"])
+        XCTAssertTrue(app.staticTexts["No recent history"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["No bookmarks yet"].exists)
+        tap(app.buttons["Done"])
+        XCTAssertTrue(app.navigationBars["Library"].waitForNonExistence(timeout: 5))
     }
 
 }

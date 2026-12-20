@@ -1,0 +1,583 @@
+import Foundation
+
+/// Explicit identity for a receiver-owned playback session.
+public struct SessionID: Hashable, Codable, Sendable, CustomStringConvertible {
+    public let rawValue: String
+
+    public init(_ rawValue: String = UUID().uuidString) {
+        self.rawValue = rawValue
+    }
+
+    public var isValid: Bool {
+        !rawValue.isEmpty && rawValue.utf8.count <= 256
+    }
+
+    public var description: String { rawValue }
+}
+
+/// Explicit identity for a controller (sender) interacting with a session.
+public struct ControllerID: Hashable, Codable, Sendable, CustomStringConvertible {
+    public let rawValue: String
+
+    public init(_ rawValue: String = UUID().uuidString) {
+        self.rawValue = rawValue
+    }
+
+    public var isValid: Bool {
+        !rawValue.isEmpty && rawValue.utf8.count <= 256
+    }
+
+    public var description: String { rawValue }
+}
+
+/// Unique idempotency token for a single controller command or takeover request.
+public struct OperationID: Hashable, Codable, Sendable, CustomStringConvertible {
+    public let rawValue: String
+
+    public init(_ rawValue: String = UUID().uuidString) {
+        self.rawValue = rawValue
+    }
+
+    public var isValid: Bool {
+        !rawValue.isEmpty && rawValue.utf8.count <= 256
+    }
+
+    public var description: String { rawValue }
+}
+
+/// Monotonically increasing revision number owned by the receiver session.
+public struct SessionRevision: Hashable, Comparable, Codable, Sendable, CustomStringConvertible {
+    public let value: UInt64
+
+    public static let initial = SessionRevision(0)
+
+    public init(_ value: UInt64 = 0) {
+        self.value = value
+    }
+
+    public func next() -> SessionRevision {
+        SessionRevision(value < .max ? value + 1 : .max)
+    }
+
+    public static func < (lhs: SessionRevision, rhs: SessionRevision) -> Bool {
+        lhs.value < rhs.value
+    }
+
+    public var description: String { "r\(value)" }
+}
+
+/// A versioned command envelope sent from a controller to the receiver session.
+public struct SessionCommandEnvelope: Equatable, Codable, Sendable {
+    public let sessionID: SessionID
+    public let expectedRevision: SessionRevision?
+    public let operationID: OperationID
+    public let controllerID: ControllerID
+    public let command: ReceiverCommand
+
+    public init(
+        sessionID: SessionID,
+        expectedRevision: SessionRevision? = nil,
+        operationID: OperationID = OperationID(),
+        controllerID: ControllerID,
+        command: ReceiverCommand
+    ) {
+        self.sessionID = sessionID
+        self.expectedRevision = expectedRevision
+        self.operationID = operationID
+        self.controllerID = controllerID
+        self.command = command
+    }
+}
+
+/// Authoritative snapshot of a receiver-owned queue session.
+public struct SessionSnapshot: Equatable, Sendable {
+    public let sessionID: SessionID
+    public let revision: SessionRevision
+    public let activeControllerID: ControllerID?
+    public let queue: PlaybackQueue
+    public let positionSeconds: Double
+    public let updatedAt: Date
+
+    public init(
+        sessionID: SessionID,
+        revision: SessionRevision,
+        activeControllerID: ControllerID?,
+        queue: PlaybackQueue,
+        positionSeconds: Double = 0,
+        updatedAt: Date = Date()
+    ) {
+        self.sessionID = sessionID
+        self.revision = revision
+        self.activeControllerID = activeControllerID
+        self.queue = queue
+        self.positionSeconds = positionSeconds
+        self.updatedAt = updatedAt
+    }
+
+    public static func == (lhs: SessionSnapshot, rhs: SessionSnapshot) -> Bool {
+        lhs.sessionID == rhs.sessionID
+            && lhs.revision == rhs.revision
+            && lhs.activeControllerID == rhs.activeControllerID
+            && lhs.queue.items == rhs.queue.items
+            && lhs.queue.phase == rhs.queue.phase
+            && lhs.positionSeconds == rhs.positionSeconds
+            && lhs.updatedAt == rhs.updatedAt
+    }
+}
+
+/// Reasons a receiver authority can reject a command or takeover.
+public enum SessionRejectionReason: Equatable, Codable, Sendable {
+    case invalidCommand
+    case sessionMismatch(expected: SessionID, received: SessionID)
+    case staleRevision(current: SessionRevision, expected: SessionRevision)
+    case controllerConflict(activeController: ControllerID, requestingController: ControllerID)
+}
+
+/// Outcome of processing a command envelope on the receiver authority.
+public enum SessionResponseOutcome: Equatable, Sendable {
+    case applied
+    case duplicate
+    case rejected(SessionRejectionReason)
+}
+
+/// Response returned by the receiver authority for a command or status read.
+public struct SessionResponse: Equatable, Sendable {
+    public let snapshot: SessionSnapshot
+    public let acknowledgedOperationID: OperationID?
+    public let outcome: SessionResponseOutcome
+
+    public init(
+        snapshot: SessionSnapshot,
+        acknowledgedOperationID: OperationID? = nil,
+        outcome: SessionResponseOutcome
+    ) {
+        self.snapshot = snapshot
+        self.acknowledgedOperationID = acknowledgedOperationID
+        self.outcome = outcome
+    }
+}
+
+/// Receiver-side authoritative state machine for queue revisions, deduplication, and controller ownership.
+public struct ReceiverSessionAuthority: Sendable {
+    private struct OperationKey: Hashable, Sendable {
+        let controllerID: ControllerID
+        let operationID: OperationID
+    }
+
+    public private(set) var sessionID: SessionID
+    public private(set) var revision: SessionRevision
+    public private(set) var activeControllerID: ControllerID?
+    public private(set) var queue: PlaybackQueue
+    public private(set) var positionSeconds: Double
+    public private(set) var lastUpdatedAt: Date
+
+    private let maxRecordedOperations: Int
+    private let maxQueueItems: Int
+    private var processedOrder: [OperationKey] = []
+    private var processedOperations: Set<OperationKey> = []
+
+    public init(
+        sessionID: SessionID = SessionID(),
+        initialRevision: SessionRevision = .initial,
+        activeControllerID: ControllerID? = nil,
+        queue: PlaybackQueue = PlaybackQueue(),
+        positionSeconds: Double = 0,
+        maxRecordedOperations: Int = 512,
+        maxQueueItems: Int = 500,
+        now: Date = Date()
+    ) {
+        self.sessionID = sessionID
+        self.revision = initialRevision
+        self.activeControllerID = activeControllerID
+        self.queue = queue
+        self.positionSeconds = positionSeconds
+        self.maxRecordedOperations = max(1, maxRecordedOperations)
+        self.maxQueueItems = max(1, maxQueueItems)
+        self.lastUpdatedAt = now
+    }
+
+    public func snapshot(at now: Date? = nil) -> SessionSnapshot {
+        SessionSnapshot(
+            sessionID: sessionID,
+            revision: revision,
+            activeControllerID: activeControllerID,
+            queue: queue,
+            positionSeconds: positionSeconds,
+            updatedAt: now ?? lastUpdatedAt
+        )
+    }
+
+    /// Reads the authoritative status without mutating queue state, controller ownership, or revision.
+    public func readStatus(at now: Date = Date()) -> SessionResponse {
+        SessionResponse(
+            snapshot: snapshot(at: now),
+            acknowledgedOperationID: nil,
+            outcome: .applied
+        )
+    }
+
+    /// Processes a versioned command envelope with idempotent operation deduplication and ownership checks.
+    public mutating func apply(_ envelope: SessionCommandEnvelope, at now: Date = Date()) -> SessionResponse {
+        guard envelope.sessionID.isValid, envelope.controllerID.isValid, envelope.operationID.isValid else {
+            return SessionResponse(
+                snapshot: snapshot(at: now),
+                acknowledgedOperationID: envelope.operationID,
+                outcome: .rejected(.invalidCommand)
+            )
+        }
+
+        if envelope.sessionID != sessionID {
+            return SessionResponse(
+                snapshot: snapshot(at: now),
+                acknowledgedOperationID: envelope.operationID,
+                outcome: .rejected(.sessionMismatch(expected: sessionID, received: envelope.sessionID))
+            )
+        }
+
+        guard envelope.command.isValid else {
+            return SessionResponse(
+                snapshot: snapshot(at: now),
+                acknowledgedOperationID: envelope.operationID,
+                outcome: .rejected(.invalidCommand)
+            )
+        }
+
+        // Status reads are non-mutating, permitted for any controller, and never recorded in the dedup cache.
+        if case .status = envelope.command {
+            return SessionResponse(
+                snapshot: snapshot(at: now),
+                acknowledgedOperationID: envelope.operationID,
+                outcome: .applied
+            )
+        }
+
+        let opKey = OperationKey(controllerID: envelope.controllerID, operationID: envelope.operationID)
+        if processedOperations.contains(opKey) {
+            // Report current state: a retry must never hand the sender a superseded owner or queue.
+            return SessionResponse(
+                snapshot: snapshot(at: now),
+                acknowledgedOperationID: envelope.operationID,
+                outcome: .duplicate
+            )
+        }
+
+        if let active = activeControllerID, active != envelope.controllerID {
+            return SessionResponse(
+                snapshot: snapshot(at: now),
+                acknowledgedOperationID: envelope.operationID,
+                outcome: .rejected(.controllerConflict(activeController: active, requestingController: envelope.controllerID))
+            )
+        }
+
+        if let expectedRevision = envelope.expectedRevision, expectedRevision != revision {
+            return SessionResponse(
+                snapshot: snapshot(at: now),
+                acknowledgedOperationID: envelope.operationID,
+                outcome: .rejected(.staleRevision(current: revision, expected: expectedRevision))
+            )
+        }
+
+        let mutationResult = applyMutation(envelope.command)
+        guard mutationResult.isValid else {
+            return SessionResponse(
+                snapshot: snapshot(at: now),
+                acknowledgedOperationID: envelope.operationID,
+                outcome: .rejected(.invalidCommand)
+            )
+        }
+
+        // Only an accepted command may claim an unowned session.
+        if activeControllerID == nil {
+            activeControllerID = envelope.controllerID
+        }
+
+        if mutationResult.didMutate {
+            revision = revision.next()
+            lastUpdatedAt = now
+        }
+
+        let response = SessionResponse(
+            snapshot: snapshot(at: now),
+            acknowledgedOperationID: envelope.operationID,
+            outcome: .applied
+        )
+        record(opKey)
+        return response
+    }
+
+    /// Explicitly transfers active controller ownership and advances the session revision.
+    public mutating func takeover(
+        by controllerID: ControllerID,
+        sessionID targetSessionID: SessionID,
+        operationID: OperationID = OperationID(),
+        at now: Date = Date()
+    ) -> SessionResponse {
+        guard targetSessionID.isValid, controllerID.isValid, operationID.isValid else {
+            return SessionResponse(
+                snapshot: snapshot(at: now),
+                acknowledgedOperationID: operationID,
+                outcome: .rejected(.invalidCommand)
+            )
+        }
+
+        if targetSessionID != sessionID {
+            return SessionResponse(
+                snapshot: snapshot(at: now),
+                acknowledgedOperationID: operationID,
+                outcome: .rejected(.sessionMismatch(expected: sessionID, received: targetSessionID))
+            )
+        }
+
+        let opKey = OperationKey(controllerID: controllerID, operationID: operationID)
+        if processedOperations.contains(opKey) {
+            return SessionResponse(
+                snapshot: snapshot(at: now),
+                acknowledgedOperationID: operationID,
+                outcome: .duplicate
+            )
+        }
+
+        activeControllerID = controllerID
+        revision = revision.next()
+        lastUpdatedAt = now
+
+        let response = SessionResponse(
+            snapshot: snapshot(at: now),
+            acknowledgedOperationID: operationID,
+            outcome: .applied
+        )
+        record(opKey)
+        return response
+    }
+
+    /// Transitions the queue to disconnected without clearing queued items.
+    public mutating func markDisconnected(at now: Date = Date()) {
+        queue.disconnect()
+        revision = revision.next()
+        lastUpdatedAt = now
+    }
+
+    private mutating func applyMutation(_ command: ReceiverCommand) -> (isValid: Bool, didMutate: Bool) {
+        switch command {
+        case .load(let url, let title):
+            guard let candidate = try? MediaCandidate(url: url, pageURL: url, title: title) else {
+                return (false, false)
+            }
+            queue.clear()
+            queue.enqueue(candidate)
+            queue.setPhase(.loading)
+            positionSeconds = 0
+            return (true, true)
+
+        case .enqueue(let url, let title):
+            guard let candidate = try? MediaCandidate(url: url, pageURL: url, title: title) else {
+                return (false, false)
+            }
+            if queue.items.contains(where: { $0.id == candidate.id }) {
+                return (true, false)
+            }
+            guard queue.items.count < maxQueueItems else {
+                return (false, false)
+            }
+            let inserted = queue.enqueue(candidate)
+            return (true, inserted)
+
+        case .play:
+            if queue.current != nil {
+                queue.setPhase(.playing)
+                return (true, true)
+            }
+            return (true, false)
+
+        case .pause:
+            if queue.current != nil {
+                queue.setPhase(.paused)
+                return (true, true)
+            }
+            return (true, false)
+
+        case .stop:
+            queue.clear()
+            positionSeconds = 0
+            return (true, true)
+
+        case .next, .removeCurrent:
+            let hadItems = !queue.items.isEmpty
+            queue.finishCurrent()
+            positionSeconds = 0
+            return (true, hadItems)
+
+        case .retryCurrent:
+            if queue.current != nil {
+                queue.setPhase(.loading)
+                return (true, true)
+            }
+            return (true, false)
+
+        case .seek(let seconds):
+            guard seconds.isFinite && seconds >= 0 && seconds <= 31_536_000 else {
+                return (false, false)
+            }
+            positionSeconds = seconds
+            return (true, true)
+
+        case .addView, .removeView, .focusAudio, .expandView, .retryView, .restoreGrid, .exitMultiview, .status:
+            return (true, true)
+        }
+    }
+
+    private mutating func record(_ key: OperationKey) {
+        processedOrder.append(key)
+        processedOperations.insert(key)
+        if processedOrder.count > maxRecordedOperations {
+            let evicted = processedOrder.removeFirst()
+            processedOperations.remove(evicted)
+        }
+    }
+}
+
+/// Connection lifecycle state tracked by a sender reconciler.
+public enum SessionConnectionState: Equatable, Sendable {
+    case disconnected
+    case reconnecting
+    case connected
+}
+
+/// Result of reconciling an incoming receiver response or status snapshot on the sender.
+public enum ReconciliationResult: Equatable, Sendable {
+    case accepted(SessionSnapshot)
+    case ignoredStaleSession(expected: SessionID, received: SessionID)
+    case ignoredStaleRevision(current: SessionRevision, received: SessionRevision)
+    case conflict(activeController: ControllerID, snapshot: SessionSnapshot)
+    case rejected(SessionRejectionReason, snapshot: SessionSnapshot)
+}
+
+/// Sender-side reconciler that enforces monotonic revisions, rejects stale responses,
+/// and reads actual status on reconnect without replaying `.load` commands.
+public struct SenderSessionReconciler: Sendable {
+    public let controllerID: ControllerID
+    public private(set) var connectionState: SessionConnectionState
+    public private(set) var authoritativeSnapshot: SessionSnapshot?
+    public private(set) var pendingOperations: [SessionCommandEnvelope] = []
+    private let maxPendingOperations: Int
+
+    public init(
+        controllerID: ControllerID = ControllerID(),
+        connectionState: SessionConnectionState = .connected,
+        authoritativeSnapshot: SessionSnapshot? = nil,
+        maxPendingOperations: Int = 256
+    ) {
+        self.controllerID = controllerID
+        self.connectionState = connectionState
+        self.authoritativeSnapshot = authoritativeSnapshot
+        self.maxPendingOperations = max(1, maxPendingOperations)
+    }
+
+    /// Prepares an outbound command envelope bound to the current session and revision.
+    public mutating func prepareCommand(
+        _ command: ReceiverCommand,
+        sessionID: SessionID,
+        operationID: OperationID = OperationID()
+    ) -> SessionCommandEnvelope {
+        let envelope = SessionCommandEnvelope(
+            sessionID: sessionID,
+            expectedRevision: authoritativeSnapshot?.revision,
+            operationID: operationID,
+            controllerID: controllerID,
+            command: command
+        )
+        if case .status = command {
+            return envelope
+        }
+        pendingOperations.append(envelope)
+        if pendingOperations.count > maxPendingOperations {
+            pendingOperations.removeFirst(pendingOperations.count - maxPendingOperations)
+        }
+        return envelope
+    }
+
+    /// Marks the sender disconnected and drops any queued `.load` commands so they are never replayed on reconnect.
+    public mutating func handleDisconnect() {
+        connectionState = .disconnected
+        dropPendingLoads()
+    }
+
+    /// Begins reconnection by returning a status read command rather than replaying `.load` commands.
+    public mutating func beginReconnect(sessionID: SessionID, operationID: OperationID = OperationID()) -> SessionCommandEnvelope {
+        connectionState = .reconnecting
+        dropPendingLoads()
+        return SessionCommandEnvelope(
+            sessionID: sessionID,
+            expectedRevision: nil,
+            operationID: operationID,
+            controllerID: controllerID,
+            command: .status
+        )
+    }
+
+    /// Reconciles an incoming response, rejecting stale sessions or older revisions.
+    public mutating func reconcile(_ response: SessionResponse) -> ReconciliationResult {
+        if let current = authoritativeSnapshot {
+            if response.snapshot.sessionID != current.sessionID {
+                // The receiver restarted: report it so the caller can decide to adoptSession(_:).
+                if connectionState == .reconnecting, case .rejected(let reason) = response.outcome,
+                   case .sessionMismatch(_, current.sessionID) = reason {
+                    return .rejected(reason, snapshot: response.snapshot)
+                }
+                return .ignoredStaleSession(expected: current.sessionID, received: response.snapshot.sessionID)
+            }
+        }
+
+        // An acknowledgement settles its operation even when the snapshot it carries is stale.
+        if let ackID = response.acknowledgedOperationID {
+            pendingOperations.removeAll { $0.operationID == ackID }
+        }
+
+        if let current = authoritativeSnapshot {
+            if response.snapshot.revision < current.revision {
+                return .ignoredStaleRevision(current: current.revision, received: response.snapshot.revision)
+            }
+            if response.snapshot.revision == current.revision,
+               response.snapshot.updatedAt < current.updatedAt {
+                return .ignoredStaleRevision(current: current.revision, received: response.snapshot.revision)
+            }
+        }
+
+        switch response.outcome {
+        case .applied, .duplicate:
+            authoritativeSnapshot = response.snapshot
+            if connectionState == .reconnecting {
+                connectionState = .connected
+            }
+            return .accepted(response.snapshot)
+
+        case .rejected(let reason):
+            if case .sessionMismatch = reason {
+                return .rejected(reason, snapshot: response.snapshot)
+            }
+            if authoritativeSnapshot == nil || response.snapshot.revision >= (authoritativeSnapshot?.revision ?? .initial) {
+                authoritativeSnapshot = response.snapshot
+            }
+            if case .controllerConflict(let active, _) = reason {
+                return .conflict(activeController: active, snapshot: response.snapshot)
+            }
+            return .rejected(reason, snapshot: response.snapshot)
+        }
+    }
+
+    /// Explicitly adopts a new session snapshot (e.g., when attaching to a new receiver session).
+    public mutating func adoptSession(_ snapshot: SessionSnapshot) {
+        authoritativeSnapshot = snapshot
+        connectionState = .connected
+        pendingOperations.removeAll { $0.sessionID != snapshot.sessionID }
+    }
+
+    private mutating func dropPendingLoads() {
+        pendingOperations.removeAll { envelope in
+            if case .load = envelope.command {
+                return true
+            }
+            return false
+        }
+    }
+}

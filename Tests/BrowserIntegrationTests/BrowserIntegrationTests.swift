@@ -45,6 +45,102 @@ final class BrowserIntegrationTests: XCTestCase {
         XCTAssertNil(BrowserRecord(url: try XCTUnwrap(URL(string: "https://user:secret@example.com/video")), title: "Example"))
     }
 
+    func testLibraryInsertionDeduplicationAndIndividualDeletionPersist() throws {
+        let suite = "BrowserLibraryTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let firstURL = try XCTUnwrap(URL(string: "https://example.com/first?token=abc"))
+        let secondURL = try XCTUnwrap(URL(string: "https://example.com/second"))
+        let firstUpdatedURL = try XCTUnwrap(URL(string: "https://example.com/first#section"))
+
+        let library = BrowserLibrary(defaults: defaults)
+        library.bookmark(url: firstURL, title: "First")
+        library.bookmark(url: secondURL, title: "Second")
+        library.bookmark(url: firstUpdatedURL, title: "First Updated")
+        XCTAssertEqual(library.bookmarks.map(\.url.absoluteString), [
+            "https://example.com/first",
+            "https://example.com/second"
+        ])
+        XCTAssertEqual(library.bookmarks.map(\.title), ["First Updated", "Second"])
+
+        library.visited(url: firstURL, title: "First Visit")
+        library.visited(url: secondURL, title: "Second Visit")
+        library.visited(url: firstUpdatedURL, title: "First Revisited")
+        XCTAssertEqual(library.history.map(\.url.absoluteString), [
+            "https://example.com/first",
+            "https://example.com/second"
+        ])
+        XCTAssertEqual(library.history.map(\.title), ["First Revisited", "Second Visit"])
+
+        let unknownID = UUID()
+        library.removeBookmark(id: unknownID)
+        library.removeHistoryItem(id: unknownID)
+        XCTAssertEqual(library.bookmarks.count, 2)
+        XCTAssertEqual(library.history.count, 2)
+
+        library.removeBookmark(id: library.bookmarks[0].id)
+        library.removeHistoryItem(id: library.history[1].id)
+        XCTAssertEqual(library.bookmarks.map(\.url.absoluteString), ["https://example.com/second"])
+        XCTAssertEqual(library.history.map(\.url.absoluteString), ["https://example.com/first"])
+
+        let reloaded = BrowserLibrary(defaults: defaults)
+        XCTAssertEqual(reloaded.bookmarks.map(\.url.absoluteString), ["https://example.com/second"])
+        XCTAssertEqual(reloaded.history.map(\.url.absoluteString), ["https://example.com/first"])
+    }
+
+    func testLateTitleCompletesHistoryWithoutOverwritingExistingTitles() throws {
+        let suite = "BrowserLibraryTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = try XCTUnwrap(URL(string: "https://example.com/video?token=abc"))
+        let library = BrowserLibrary(defaults: defaults)
+
+        library.fillMissingTitle("Never visited", for: url)
+        XCTAssertTrue(library.history.isEmpty)
+
+        library.visited(url: url, title: "")
+        library.fillMissingTitle("Late title", for: url)
+        library.fillMissingTitle("Animated title", for: url)
+        XCTAssertEqual(library.history.map(\.title), ["Late title"])
+        XCTAssertEqual(BrowserLibrary(defaults: defaults).history.map(\.title), ["Late title"])
+    }
+
+    func testTitleSetAfterLoadReachesTheTab() async throws {
+        let tab = BrowserTab(isPrivate: true)
+        defer { tab.close() }
+        var reported: [String] = []
+        tab.onTitleChange = { reported.append($0.title) }
+        try await requireProtection(tab)
+        tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/dynamic")))
+        try await waitUntil { tab.title == "OpenScreen test cinema" && !tab.webView.isLoading }
+        _ = try await tab.webView.evaluateJavaScript("document.title = 'Late title'; true")
+        try await waitUntil { tab.title == "Late title" }
+        XCTAssertEqual(reported.last, "Late title")
+    }
+
+    func testLateTitleCompletesSavedVisitExceptInPrivateTabs() async throws {
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/dynamic"))
+        for isPrivate in [false, true] {
+            let suite = "BrowserLibraryTests-" + UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let library = BrowserLibrary(defaults: defaults)
+            let tab = BrowserTab(isPrivate: isPrivate)
+            defer { tab.close() }
+            try await requireProtection(tab)
+            tab.load(url)
+            try await waitUntil { tab.visitedURL == url && !tab.webView.isLoading }
+
+            // Reproduce a visit that WebKit reported before it had the title.
+            library.visited(url: url, title: "")
+            tab.onTitleChange = { library.titleChanged($0) }
+            _ = try await tab.webView.evaluateJavaScript("document.title = 'Late title'; true")
+            try await waitUntil { tab.title == "Late title" }
+            XCTAssertEqual(library.history.map(\.title), [isPrivate ? "" : "Late title"])
+        }
+    }
+
     func testRealWebKitDynamicAndEmbeddedDiscovery() async throws {
         let tab = BrowserTab(isPrivate: true)
         defer { tab.close() }
@@ -258,7 +354,20 @@ final class BrowserIntegrationTests: XCTestCase {
         }
     }
 
+    private static var webKitIsWarm = false
+
+    /// The first page load on a freshly booted CI simulator can take over a minute while WebKit
+    /// starts its processes. Pay that cost once, outside the timeouts that check app behavior.
+    private func warmUpWebKit() async throws {
+        guard !Self.webKitIsWarm else { return }
+        Self.webKitIsWarm = true // Attempt this once, so a broken WebKit does not slow every test.
+        let webView = WKWebView(frame: .zero)
+        webView.load(URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:8765/"))))
+        try await waitUntil(timeout: .seconds(180)) { !webView.isLoading && webView.title?.isEmpty == false }
+    }
+
     private func requireProtection(_ tab: BrowserTab) async throws {
+        try await warmUpWebKit()
         try await waitUntil(timeout: .seconds(60)) { tab.protectionReady || tab.protectionError != nil }
         XCTAssertTrue(tab.protectionReady, "The actual bundled production filter must compile")
         XCTAssertNil(tab.protectionError)

@@ -71,7 +71,8 @@ final class MultiviewUITests: XCTestCase {
             let url = try XCTUnwrap(URL(string: "\(fixtureBase)/media/live.m3u8?ui=\(index)"))
             channel.send(ReceiverPacket(command: index == 0 ? .load(url, title: "Live \(index + 1)") : .addView(url, title: "Live \(index + 1)")))
         }
-        try await waitUntil { state.status?.tiles?.count == 4 && state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true }
+        // Long enough for a stalled live playlist to be reloaded on a slow simulator.
+        try await waitUntil(attempts: 600, stage: "Four streams playing") { state.status?.tiles?.count == 4 && state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true }
         try await verifyVideoSurfaces(app, stage: "Initial grid")
         let tiles = try XCTUnwrap(state.status?.tiles)
         XCTAssertEqual(tiles.filter(\.hasAudio).count, 1)
@@ -159,15 +160,17 @@ final class MultiviewUITests: XCTestCase {
     private func verifySafeApprovalFocus(_ app: XCUIApplication) async throws {
         try await waitUntil(stage: "Initial approval focus") { self.appFocusedButton(app) != nil }
         let focused = try XCTUnwrap(appFocusedButton(app))
-        let declineButtons = app.buttons.matching(identifier: "Decline").allElementsBoundByIndex
-        let details = "Focused: \(focused.elementType.rawValue) \(focused.label) \(focused.frame)\nDecline frames: "
-            + declineButtons.map { "\($0.frame) hasFocus=\($0.hasFocus)" }.joined(separator: ", ")
+        let decline = app.buttons.matching(identifier: "Decline").firstMatch
+        let declineExists = decline.exists
+        let declineFrame = declineExists ? decline.frame : .null
+        let focusedFrame = focused.frame
+        let details = "Focused: \(focused.elementType.rawValue) \(focused.label) \(focusedFrame)\nDecline: \(declineFrame) exists=\(declineExists)"
         let diagnostic = XCTAttachment(string: details)
         diagnostic.name = "Initial approval focus"
         diagnostic.lifetime = .keepAlways
         add(diagnostic)
-        let center = CGPoint(x: focused.frame.midX, y: focused.frame.midY)
-        XCTAssertTrue(focused.label == "Decline" || declineButtons.contains { $0.frame.contains(center) },
+        let center = CGPoint(x: focusedFrame.midX, y: focusedFrame.midY)
+        XCTAssertTrue(focused.label == "Decline" || (!declineFrame.isNull && declineFrame.contains(center)),
             "The first approval must initially focus Decline. " + details)
     }
 
@@ -238,7 +241,10 @@ final class MultiviewUITests: XCTestCase {
         throw NSError(domain: "TVUIFocusTimeout", code: 1)
     }
     private func appFocusedButton(_ app: XCUIApplication) -> XCUIElement? {
-        app.descendants(matching: .any).allElementsBoundByIndex.first(where: \.hasFocus)
+        let focused = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "hasFocus == YES"))
+            .firstMatch
+        return focused.exists ? focused : nil
     }
     private func verifyVideoSurfaces(_ app: XCUIApplication, stage: String) async throws {
         let surfaces = app.descendants(matching: .any).matching(identifier: "multiviewVideoSurface")

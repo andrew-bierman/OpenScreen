@@ -20,6 +20,7 @@ final class NativeReceiverModel {
     private let identityNamespace: String
     private let trustNamespace: String
     private let inMemoryTrust: Bool
+    private let injectedIdentity: DeviceIdentity?
     private var trust: DeviceTrustStore?
     private var discoveryDeadline: Task<Void, Never>?
     private var approvalDeadline: Task<Void, Never>?
@@ -33,12 +34,17 @@ final class NativeReceiverModel {
     init(mode: Mode = .approval,
          identityNamespace: String = "org.openscreen.phone.identity.v2",
          trustNamespace: String = "org.openscreen.phone.trust.v2",
-         inMemoryTrust: Bool = false) {
+         inMemoryTrust: Bool = false,
+         trustStore: DeviceTrustStore? = nil,
+         identity: DeviceIdentity? = nil) {
         self.mode = mode
         self.identityNamespace = identityNamespace
         self.trustNamespace = trustNamespace
         self.inMemoryTrust = inMemoryTrust
-        if mode == .approval {
+        self.injectedIdentity = identity
+        if let trustStore {
+            self.trust = trustStore
+        } else if mode == .approval {
             do { trust = try DeviceTrustStore(namespace: trustNamespace, inMemory: inMemoryTrust) }
             catch { message = "Unable to read secure pairing information. Unlock your phone and try again." }
         }
@@ -88,7 +94,7 @@ final class NativeReceiverModel {
         }
         do {
             if trust == nil { trust = try DeviceTrustStore(namespace: trustNamespace, inMemory: inMemoryTrust) }
-            let identity = try DeviceIdentity.load(namespace: identityNamespace)
+            let identity = try injectedIdentity ?? DeviceIdentity.load(namespace: identityNamespace)
             let remembered = trust?.contains(fingerprint: fingerprint) == true
             let parameters = SecureReceiverChannel.approvalParameters(identity: identity, expectedPeerFingerprint: fingerprint)
             let channel = SecureReceiverChannel(connection: NWConnection(to: destination.endpoint, using: parameters))

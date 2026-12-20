@@ -6,64 +6,18 @@ struct PlaybackView: View {
     let playback: PlaybackController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                VideoPlayer(player: playback.player)
-                    .aspectRatio(16 / 9, contentMode: .fit)
+            // One player identity in both layouts, so rotation does not rebuild it mid-video.
+            layout {
+                videoPlayer
+                    .frame(maxWidth: .infinity, maxHeight: isRegular ? .infinity : nil)
                     .background(Color.black)
-                List {
-                    Section {
-                        LabeledContent {
-                            Text(playback.destination)
-                                .foregroundStyle(.secondary)
-                        } label: {
-                            Label("Playing on", systemImage: "play.tv")
-                        }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Playing on")
-                        .accessibilityValue(playback.destination)
-                        .accessibilityHint("Shows the current playback destination")
-
-                        ViewThatFits(in: .horizontal) {
-                            HStack {
-                                Label("Choose an AirPlay TV", systemImage: "airplayvideo")
-                                Spacer()
-                                RoutePicker().frame(width: 60, height: 44)
-                            }
-                            VStack(alignment: .leading, spacing: 8) {
-                                Label("Choose an AirPlay TV", systemImage: "airplayvideo")
-                                RoutePicker().frame(minWidth: 60, minHeight: 44, alignment: .leading)
-                            }
-                        }
-                    } footer: {
-                        Text("AirPlay uses the system player. Keep this phone available; native OpenScreen receivers fetch the stream themselves.")
-                    }
-                    if let message = playback.message {
-                        Section("Playback needs attention") {
-                            Label(message, systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                                .accessibilityLabel("Playback warning: \(message)")
-                            Button("Retry source", systemImage: "arrow.clockwise", action: playback.retry)
-                                .accessibilityHint("Retries loading the current video")
-                            Button("Skip source", systemImage: "forward.end", action: playback.skip)
-                                .accessibilityHint("Skips to the next video in the queue")
-                        }
-                    }
-                    Section("Queue (\(playback.queue.items.count))") {
-                        if playback.queue.phase == .idle && playback.queue.current != nil {
-                            Button("Play queue", systemImage: "play.fill", action: playback.retry)
-                                .accessibilityHint("Starts playing the queued videos")
-                        }
-                        ForEach(playback.queue.items) { item in
-                            queueRow(item)
-                        }
-                        if playback.queue.items.isEmpty {
-                            Text("No videos queued").foregroundStyle(.secondary)
-                        }
-                    }
-                }
+                if isRegular { Divider() }
+                controlsAndQueueList
+                    .frame(minWidth: isRegular ? 320 : nil, idealWidth: isRegular ? 380 : nil, maxWidth: isRegular ? 420 : .infinity)
             }
             .navigationTitle("Now Playing")
             .navigationBarTitleDisplayMode(.inline)
@@ -80,6 +34,71 @@ struct PlaybackView: View {
                     .accessibilityIdentifier("Stop")
                     .accessibilityLabel("Stop playback")
                     .accessibilityHint("Stops playback and closes Now Playing")
+                }
+            }
+        }
+    }
+
+    private var isRegular: Bool { horizontalSizeClass == .regular }
+    private var layout: AnyLayout {
+        isRegular ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+    }
+
+    private var videoPlayer: some View {
+        VideoPlayer(player: playback.player)
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .background(Color.black)
+    }
+
+    private var controlsAndQueueList: some View {
+        List {
+            Section {
+                LabeledContent {
+                    Text(playback.destination)
+                        .foregroundStyle(.secondary)
+                } label: {
+                    Label("Playing on", systemImage: "play.tv")
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Playing on")
+                .accessibilityValue(playback.destination)
+                .accessibilityHint("Shows the current playback destination")
+
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Label("Choose an AirPlay TV", systemImage: "airplayvideo")
+                        Spacer()
+                        RoutePicker().frame(width: 60, height: 44)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Choose an AirPlay TV", systemImage: "airplayvideo")
+                        RoutePicker().frame(minWidth: 60, minHeight: 44, alignment: .leading)
+                    }
+                }
+            } footer: {
+                Text("AirPlay uses the system player. Keep this phone available; native OpenScreen receivers fetch the stream themselves.")
+            }
+            if let message = playback.message {
+                Section("Playback needs attention") {
+                    Label(message, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel("Playback warning: \(message)")
+                    Button("Retry source", systemImage: "arrow.clockwise", action: playback.retry)
+                        .accessibilityHint("Retries loading the current video")
+                    Button("Skip source", systemImage: "forward.end", action: playback.skip)
+                        .accessibilityHint("Skips to the next video in the queue")
+                }
+            }
+            Section("Queue (\(playback.queue.items.count))") {
+                if playback.queue.phase == .idle && playback.queue.current != nil {
+                    Button("Play queue", systemImage: "play.fill", action: playback.retry)
+                        .accessibilityHint("Starts playing the queued videos")
+                }
+                ForEach(playback.queue.items) { item in
+                    queueRow(item)
+                }
+                if playback.queue.items.isEmpty {
+                    Text("No videos queued").foregroundStyle(.secondary)
                 }
             }
         }

@@ -4,14 +4,30 @@ import SwiftUI
 struct AppView: View {
     @State private var playback = PlaybackController()
     @State private var cast = GoogleCastController.shared
-    @State private var showCastControls = false
-    @State private var castSource: MediaCandidate?
     @State private var receiver = NativeReceiverModel()
-    @State private var showReceiverControls = false
     @State private var showPlayer = false
-    @State private var receiverSource: MediaCandidate?
+    @State private var activePanel: SecondaryPanel?
     @State private var pendingSource: MediaCandidate?
     @State private var selectedDestination: PlaybackDestination?
+
+    private enum SecondaryPanel: Identifiable {
+        case cast(MediaCandidate?)
+        case receiver(MediaCandidate?)
+
+        var id: String {
+            switch self {
+            case .cast(let source): "cast-\(source?.id ?? "none")"
+            case .receiver(let source): "receiver-\(source?.id ?? "none")"
+            }
+        }
+
+        var isPrivate: Bool {
+            switch self {
+            case .cast(let source), .receiver(let source):
+                source?.isPrivate == true
+            }
+        }
+    }
 
     private enum PlaybackDestination {
         case local(MediaCandidate)
@@ -25,6 +41,14 @@ struct AppView: View {
         }
     }
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var isCompactHeight: Bool { verticalSizeClass == .compact }
+
+    private var isReceiverPanelOpen: Bool {
+        if case .receiver = activePanel { true } else { false }
+    }
+
     var body: some View {
         BrowserView(
             onPlay: { pendingSource = $0 },
@@ -34,7 +58,10 @@ struct AppView: View {
             onPrivateSessionEnded: {
                 playback.closePrivatePlayback()
                 receiver.closePrivateSession()
-            }
+                discardPrivateSelections()
+            },
+            isCompanionPanelOpen: activePanel != nil,
+            onPanelOpened: { activePanel = nil }
         )
         .sheet(item: $pendingSource, onDismiss: presentSelectedDestination) { source in
             NavigationStack {
@@ -73,77 +100,118 @@ struct AppView: View {
             .presentationDetents([.medium])
         }
         .task { cast.start() }
-        .sheet(isPresented: $showCastControls) { GoogleCastView(candidate: nil, controller: cast) }
-        .sheet(item: $castSource) { GoogleCastView(candidate: $0, controller: cast) }
-        .sheet(isPresented: $showPlayer) { PlaybackView(playback: playback) }
-        .sheet(isPresented: $showReceiverControls) {
-            NativeReceiverView(candidate: nil, model: receiver)
-        }
-        .sheet(item: $receiverSource) { NativeReceiverView(candidate: $0, model: receiver) }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 8) {
-                if cast.connected {
-                    Button {
-                        showCastControls = true
-                    } label: {
-                        Label("Cast controls", systemImage: "tv.and.mediabox")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(.regularMaterial, in: Capsule())
-                    }
-                    if cast.phase == .playing || cast.phase == .paused || cast.phase == .loading {
-                        GoogleCastMiniControls().frame(height: 72)
-                    }
-                }
-                if receiver.connected {
-                    Button {
-                        showReceiverControls = true
-                    } label: {
-                        Label("TV controls", systemImage: "tv")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(.regularMaterial, in: Capsule())
-                    }
-                }
-                if playback.queue.current != nil && !showPlayer {
-                    Button {
-                        showPlayer = true
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "play.fill")
-                                .foregroundStyle(.tint)
-                            Text("Now Playing · \(playback.queue.items.count) queued")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.up")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 11)
-                        .background(.regularMaterial, in: Capsule())
-                        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 4)
-                }
+        .panelInspector(isPresented: activePanel != nil, onDismiss: { activePanel = nil }) {
+            if let activePanel {
+                panelView(for: activePanel)
+                    .inspectorColumnWidth(min: 300, ideal: 360, max: 420)
             }
+        }
+        .sheet(isPresented: $showPlayer) {
+            PlaybackView(playback: playback)
+                .presentationSizing(.page)
+        }
+        .safeAreaInset(edge: .bottom) {
+            bottomOverlayControls
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 playback.closePrivatePlayback()
                 receiver.closePrivateSession()
-                if receiverSource?.isPrivate == true {
-                    receiverSource = nil
-                    receiver.cancelPairing()
-                }
-                if castSource?.isPrivate == true { castSource = nil }
-                if selectedDestination?.source.isPrivate == true { selectedDestination = nil }
-                if pendingSource?.isPrivate == true { pendingSource = nil }
+                discardPrivateSelections()
             }
+        }
+        // Owned here rather than by the panel view, which is rebuilt when the size class changes.
+        .onChange(of: isReceiverPanelOpen) { _, isOpen in
+            if !isOpen {
+                receiver.stopDiscovery()
+                receiver.cancelPendingApproval()
+            }
+        }
+    }
+
+    private func discardPrivateSelections() {
+        if let activePanel, activePanel.isPrivate {
+            if case .receiver = activePanel { receiver.cancelPairing() }
+            self.activePanel = nil
+        }
+        if selectedDestination?.source.isPrivate == true { selectedDestination = nil }
+        if pendingSource?.isPrivate == true { pendingSource = nil }
+    }
+
+    @ViewBuilder
+    private func panelView(for panel: SecondaryPanel) -> some View {
+        switch panel {
+        case .cast(let source):
+            GoogleCastView(candidate: source, controller: cast, onClose: { activePanel = nil })
+        case .receiver(let source):
+            NativeReceiverView(candidate: source, model: receiver, onClose: { activePanel = nil })
+        }
+    }
+
+    private var bottomOverlayControls: some View {
+        VStack(spacing: isCompactHeight ? 4 : 8) {
+            if cast.connected || receiver.connected {
+                if isCompactHeight {
+                    HStack(spacing: 6) {
+                        if cast.connected { castControlsButton }
+                        if receiver.connected { tvControlsButton }
+                    }
+                } else {
+                    if cast.connected { castControlsButton }
+                    if receiver.connected { tvControlsButton }
+                }
+            }
+            if cast.connected && (cast.phase == .playing || cast.phase == .paused || cast.phase == .loading) {
+                GoogleCastMiniControls()
+                    .frame(height: isCompactHeight ? 52 : 72)
+            }
+            if playback.queue.current != nil && !showPlayer {
+                Button {
+                    showPlayer = true
+                } label: {
+                    HStack(spacing: isCompactHeight ? 8 : 10) {
+                        Image(systemName: "play.fill")
+                            .foregroundStyle(.tint)
+                        Text("Now Playing · \(playback.queue.items.count) queued")
+                            .font(isCompactHeight ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.up")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, isCompactHeight ? 12 : 16)
+                    .padding(.vertical, isCompactHeight ? 7 : 11)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay { Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 14)
+                .padding(.bottom, isCompactHeight ? 2 : 4)
+            }
+        }
+    }
+
+    private var castControlsButton: some View {
+        Button {
+            activePanel = .cast(nil)
+        } label: {
+            Label("Cast controls", systemImage: "tv.and.mediabox")
+                .font(isCompactHeight ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
+                .padding(.horizontal, isCompactHeight ? 12 : 16)
+                .padding(.vertical, isCompactHeight ? 6 : 10)
+                .background(.regularMaterial, in: Capsule())
+        }
+    }
+
+    private var tvControlsButton: some View {
+        Button {
+            activePanel = .receiver(nil)
+        } label: {
+            Label("TV controls", systemImage: "tv")
+                .font(isCompactHeight ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
+                .padding(.horizontal, isCompactHeight ? 12 : 16)
+                .padding(.vertical, isCompactHeight ? 6 : 10)
+                .background(.regularMaterial, in: Capsule())
         }
     }
 
@@ -185,9 +253,9 @@ struct AppView: View {
             playback.play(source)
             showPlayer = true
         case .cast(let source):
-            castSource = source
+            activePanel = .cast(source)
         case .receiver(let source):
-            receiverSource = source
+            activePanel = .receiver(source)
         }
     }
 }

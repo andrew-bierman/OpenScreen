@@ -51,24 +51,45 @@ struct DeviceIdentity {
         let certificateData: Data
         if let savedCertificate { certificateData = savedCertificate }
         else {
-            let signingKey = try Certificate.PrivateKey(key)
-            let name = try DistinguishedName { CommonName("OpenScreen device") }
-            let now = Date()
-            let certificate = try Certificate(
-                version: .v3, serialNumber: .init(), publicKey: signingKey.publicKey,
-                notValidBefore: now.addingTimeInterval(-300),
-                notValidAfter: now.addingTimeInterval(10 * 365 * 24 * 60 * 60),
-                issuer: name, subject: name, signatureAlgorithm: .ecdsaWithSHA256,
-                extensions: try Certificate.Extensions {
-                    Critical(BasicConstraints.notCertificateAuthority)
-                    Critical(KeyUsage(digitalSignature: true))
-                    try ExtendedKeyUsage([.serverAuth, .clientAuth])
-                }, issuerPrivateKey: signingKey)
-            var serializer = DER.Serializer()
-            try serializer.serialize(certificate)
-            certificateData = Data(serializer.serializedBytes)
+            certificateData = try makeCertificateData(key: key, commonName: "OpenScreen device")
             try DeviceKeychain.write(certificateData, query: certificateQuery)
         }
+        return try makeIdentity(key: key, certificateData: certificateData)
+    }
+
+    static func ephemeral(commonName: String = "OpenScreen test device") throws -> Self {
+        let attributes: [String: Any] = [
+            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+            kSecAttrKeySizeInBits as String: 256
+        ]
+        var error: Unmanaged<CFError>?
+        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, &error) else {
+            throw DeviceTrustError.invalidIdentity
+        }
+        let certificateData = try makeCertificateData(key: key, commonName: commonName)
+        return try makeIdentity(key: key, certificateData: certificateData)
+    }
+
+    private static func makeCertificateData(key: SecKey, commonName: String) throws -> Data {
+        let signingKey = try Certificate.PrivateKey(key)
+        let name = try DistinguishedName { CommonName(commonName) }
+        let now = Date()
+        let certificate = try Certificate(
+            version: .v3, serialNumber: .init(), publicKey: signingKey.publicKey,
+            notValidBefore: now.addingTimeInterval(-300),
+            notValidAfter: now.addingTimeInterval(10 * 365 * 24 * 60 * 60),
+            issuer: name, subject: name, signatureAlgorithm: .ecdsaWithSHA256,
+            extensions: try Certificate.Extensions {
+                Critical(BasicConstraints.notCertificateAuthority)
+                Critical(KeyUsage(digitalSignature: true))
+                try ExtendedKeyUsage([.serverAuth, .clientAuth])
+            }, issuerPrivateKey: signingKey)
+        var serializer = DER.Serializer()
+        try serializer.serialize(certificate)
+        return Data(serializer.serializedBytes)
+    }
+
+    private static func makeIdentity(key: SecKey, certificateData: Data) throws -> Self {
         guard let certificate = SecCertificateCreateWithData(nil, certificateData as CFData),
               let identity = SecIdentityCreate(nil, certificate, key) else { throw DeviceTrustError.invalidIdentity }
         let fingerprint = SHA256.hash(data: certificateData).map { String(format: "%02x", $0) }.joined()
