@@ -4,7 +4,7 @@
 
 Use the [current release checklist](../RELEASING.md) for the scoped December 15 API results. The previous Developer portal search covered only the old namespace. Do not use that search to infer whether either current identifier is available.
 
-Andrew needs to confirm the owning team, both identifiers, the separate companion record strategy, final names, seller and signing scope. Proposed SKUs are `openscreen-ios` and `openscreen-tvos`, subject to availability. Check for existing registrations and records before proposing new ones. Keep credential changes, uploads and submissions separate.
+Andrew needs to confirm the owning team, Universal Bundle ID `com.biermancollective.openscreen.app` (single ASC listing `6849687990` for both `IOS 1.0` and `TV_OS 1.0`), final names, seller and signing scope. Check for existing registrations and records before proposing new ones. Keep credential changes, uploads and submissions separate.
 
 The [support](https://biermancollective.com/support) and [privacy](https://biermancollective.com/privacy-policy) destinations both returned HTTP 200 on December 15. Confirm the pages cover the two apps and the contacts are monitored. The app-specific [support](support.md) and [privacy](privacy.md) texts remain drafts.
 
