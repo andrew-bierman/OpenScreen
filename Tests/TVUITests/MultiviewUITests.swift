@@ -248,7 +248,8 @@ final class MultiviewUITests: XCTestCase {
     }
     private func verifyVideoSurfaces(_ app: XCUIApplication, stage: String) async throws {
         let surfaces = app.descendants(matching: .any).matching(identifier: "multiviewVideoSurface")
-        try await waitUntil(attempts: 50, stage: stage + " display readiness") {
+        // Longer than StalledLoadRecovery, which reloads a stuck stream after 10 s and again 20 s later.
+        try await waitUntil(attempts: 300, stage: stage + " display readiness") {
             surfaces.count == 4 && surfaces.allElementsBoundByIndex.allSatisfy {
                 $0.value as? String == "Video ready"
             }
