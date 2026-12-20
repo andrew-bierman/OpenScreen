@@ -52,9 +52,9 @@ The browser and receiver ship from the same source tree. The [release checklist]
 
 ## Full playback parity
 
-- [ ] Subtitles: authorized embedded/external WebVTT/SRT conversion, language selection, receiver capabilities and provider/license review. Lower priority.
+- [ ] Subtitles: authorized embedded/external WebVTT/SRT conversion, language selection, receiver capabilities and provider/license review. Lower priority. Shared `CastCore` types exist; connecting them is [#54](https://github.com/andrew-bierman/OpenScreen/issues/54).
 - [ ] Audio/codec differences, adaptive variant selection and live DVR window tests on each family.
-- [ ] Remote authoritative queue reconciliation, multiple-controller conflict/takeover and long-session stress tests.
+- [ ] Remote authoritative queue reconciliation, multiple-controller conflict/takeover and long-session stress tests. Shared `CastCore` types exist; connecting them is [#54](https://github.com/andrew-bierman/OpenScreen/issues/54).
 - [ ] Authenticated/expiring sources: document what each receiver can fetch without exporting account credentials.
 - [ ] Relay decision only after demonstrated source need; privacy, public API feasibility, costs and self-hosted deployment assessed first.
 
