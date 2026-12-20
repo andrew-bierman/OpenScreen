@@ -167,6 +167,11 @@ struct NativeReceiverView: View {
                 }
             }
             .navigationTitle("Native Apple TV")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.bold()
+                }
+            }
             .task { if !model.connected { model.search() } }
             .onDisappear { model.stopDiscovery(); model.cancelPendingApproval() }
             .onChange(of: scenePhase) { _, phase in
