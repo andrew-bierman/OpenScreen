@@ -1,5 +1,5 @@
 import Foundation
-public enum ReceiverCommand: Codable, Equatable, Sendable {
+public enum ReceiverCommand: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     case load(URL, title: String)
     case enqueue(URL, title: String)
     case addView(URL, title: String)
@@ -24,4 +24,26 @@ public enum ReceiverCommand: Codable, Equatable, Sendable {
         default: true
         }
     }
+    public var description: String {
+        switch self {
+        case .load(let url, _): "load(\(SafeURL.display(url)))"
+        case .enqueue(let url, _): "enqueue(\(SafeURL.display(url)))"
+        case .addView(let url, _): "addView(\(SafeURL.display(url)))"
+        case .removeView(let id): "removeView(\(id))"
+        case .focusAudio(let id): "focusAudio(\(id))"
+        case .expandView(let id): "expandView(\(id))"
+        case .retryView(let id): "retryView(\(id))"
+        case .restoreGrid: "restoreGrid"
+        case .exitMultiview: "exitMultiview"
+        case .next: "next"
+        case .retryCurrent: "retryCurrent"
+        case .removeCurrent: "removeCurrent"
+        case .play: "play"
+        case .pause: "pause"
+        case .seek(let value): "seek(\(value))"
+        case .stop: "stop"
+        case .status: "status"
+        }
+    }
+    public var debugDescription: String { description }
 }

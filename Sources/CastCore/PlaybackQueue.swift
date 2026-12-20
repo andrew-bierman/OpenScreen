@@ -1,8 +1,10 @@
 import Foundation
-public struct PlaybackQueue: Sendable {
+public struct PlaybackQueue: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public private(set) var items: [MediaCandidate] = []
     public private(set) var phase: PlaybackPhase = .idle
     public var current: MediaCandidate? { items.first }
+    public var description: String { "PlaybackQueue(phase: \(phase), items: \(items.map(\.safeDescription)))" }
+    public var debugDescription: String { description }
     public init() {}
     @discardableResult public mutating func enqueue(_ candidate: MediaCandidate) -> Bool {
         guard !items.contains(where: { $0.id == candidate.id }) else { return false }
