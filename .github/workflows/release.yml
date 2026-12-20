@@ -30,6 +30,11 @@ jobs:
           xcodebuild -project OpenScreen.xcodeproj -scheme OpenScreenTV -configuration Release \
             -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' \
             -derivedDataPath DerivedDataReleaseTV CODE_SIGNING_ALLOWED=NO build
+      - name: Verify release bundles
+        run: |
+          python3 scripts/verify-release-archive.py \
+            --ios-app DerivedDataRelease/Build/Products/Release-iphonesimulator/OpenScreen.app \
+            --tvos-app DerivedDataReleaseTV/Build/Products/Release-appletvsimulator/OpenScreenTV.app
       - name: Package release archives and checksums
         run: |
           mkdir -p dist
