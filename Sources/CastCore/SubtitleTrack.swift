@@ -109,8 +109,130 @@ public struct SubtitleTrack: Identifiable, Equatable, Sendable, CustomStringConv
     }
 }
 
+public struct SubtitleCue: Equatable, Sendable {
+    public let startSeconds: Double
+    public let endSeconds: Double
+    public let text: String
+
+    public init(startSeconds: Double, endSeconds: Double, text: String) {
+        self.startSeconds = startSeconds
+        self.endSeconds = endSeconds
+        self.text = text
+    }
+}
+
 public enum SubtitleConverter {
     public static let maxInputBytes = 2_000_000
+
+    public static func cues(from payload: String, format: SubtitleFormat, maxBytes: Int = maxInputBytes) throws -> [SubtitleCue] {
+        let vtt: String
+        switch format {
+        case .srt:
+            vtt = try srtToWebVTT(payload, maxBytes: maxBytes)
+        case .vtt:
+            guard maxBytes > 0, payload.utf8.count <= maxBytes else {
+                throw SubtitleValidationError.payloadTooLarge
+            }
+            vtt = payload
+        }
+        return parseWebVTTCues(vtt)
+    }
+
+    public static func parseWebVTTCues(_ vtt: String) -> [SubtitleCue] {
+        let source = vtt.hasPrefix("\u{FEFF}") ? vtt.dropFirst() : Substring(vtt)
+        let lines = source.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" })
+        var blocks: [[Substring]] = []
+        var current: [Substring] = []
+        for line in lines {
+            if line.allSatisfy(\.isASCIIWhitespace) {
+                if !current.isEmpty {
+                    blocks.append(current)
+                    current.removeAll(keepingCapacity: true)
+                }
+            } else {
+                current.append(line)
+            }
+        }
+        if !current.isEmpty { blocks.append(current) }
+
+        var cues: [SubtitleCue] = []
+        for block in blocks {
+            guard let first = block.first else { continue }
+            if first.hasPrefix("WEBVTT") || first.hasPrefix("NOTE") || first.hasPrefix("STYLE") || first.hasPrefix("REGION") {
+                continue
+            }
+            var cursor = 0
+            if !block[cursor].contains("-->") {
+                cursor += 1
+            }
+            guard cursor < block.count,
+                  let (startSeconds, endSeconds) = parseWebVTTTimingLine(block[cursor])
+            else {
+                continue
+            }
+            let payloadLines = block[(cursor + 1)...].map { stripWebVTTTags($0) }.filter { !$0.isEmpty }
+            guard !payloadLines.isEmpty else { continue }
+            cues.append(SubtitleCue(startSeconds: startSeconds, endSeconds: endSeconds, text: payloadLines.joined(separator: "\n")))
+        }
+        return cues
+    }
+
+    private static func parseWebVTTTimingLine(_ line: Substring) -> (Double, Double)? {
+        guard let arrowRange = line.range(of: "-->") else { return nil }
+        let startRaw = line[..<arrowRange.lowerBound].trimmingASCIIWhitespace()
+        let endAndSettings = line[arrowRange.upperBound...].trimmingASCIIWhitespace()
+        let endRaw = endAndSettings.split(maxSplits: 1, whereSeparator: \.isASCIIWhitespace).first ?? endAndSettings
+        guard let start = parseWebVTTTimestamp(startRaw),
+              let end = parseWebVTTTimestamp(endRaw),
+              start <= end
+        else { return nil }
+        return (start, end)
+    }
+
+    private static func parseWebVTTTimestamp(_ raw: Substring) -> Double? {
+        guard let dotIndex = raw.firstIndex(where: { $0 == "." || $0 == "," }) else { return nil }
+        let hmsPart = raw[..<dotIndex]
+        let msPart = raw[raw.index(after: dotIndex)...]
+        guard msPart.count == 3, msPart.allSatisfy(\.isASCIINumber), let millis = Int(msPart) else { return nil }
+        let parts = hmsPart.split(separator: ":", omittingEmptySubsequences: false)
+        let hours: Int
+        let minutesPart: Substring
+        let secondsPart: Substring
+        if parts.count == 3 {
+            guard (1...3).contains(parts[0].count), parts[0].allSatisfy(\.isASCIINumber),
+                  let h = Int(parts[0]) else { return nil }
+            hours = h; minutesPart = parts[1]; secondsPart = parts[2]
+        } else if parts.count == 2 {
+            hours = 0; minutesPart = parts[0]; secondsPart = parts[1]
+        } else {
+            return nil
+        }
+        guard minutesPart.count == 2, minutesPart.allSatisfy(\.isASCIINumber),
+              secondsPart.count == 2, secondsPart.allSatisfy(\.isASCIINumber),
+              let minutes = Int(minutesPart), (0..<60).contains(minutes),
+              let seconds = Int(secondsPart), (0..<60).contains(seconds)
+        else { return nil }
+        return Double(hours * 3600 + minutes * 60 + seconds) + Double(millis) / 1000.0
+    }
+
+    private static func stripWebVTTTags(_ line: Substring) -> String {
+        var result = ""
+        var index = line.startIndex
+        while index < line.endIndex {
+            let ch = line[index]
+            if ch == "<", let close = line[index...].dropFirst().prefix(maxTagLength).firstIndex(of: ">") {
+                index = line.index(after: close)
+                continue
+            }
+            result.append(ch)
+            index = line.index(after: index)
+        }
+        return result
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+    }
 
     public static func srtToWebVTT(_ srt: String, maxBytes: Int = maxInputBytes) throws -> String {
         guard maxBytes > 0, srt.utf8.count <= maxBytes else {

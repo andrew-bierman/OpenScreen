@@ -45,9 +45,22 @@ struct PlaybackView: View {
     }
 
     private var videoPlayer: some View {
-        VideoPlayer(player: playback.player)
-            .aspectRatio(16 / 9, contentMode: .fit)
-            .background(Color.black)
+        ZStack(alignment: .bottom) {
+            VideoPlayer(player: playback.player)
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .background(Color.black)
+            if let subtitle = playback.activeSubtitleText {
+                Text(subtitle)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.bottom, 16)
+                    .accessibilityIdentifier("localSubtitleOverlay")
+            }
+        }
     }
 
     private var controlsAndQueueList: some View {
@@ -77,6 +90,19 @@ struct PlaybackView: View {
                 }
             } footer: {
                 Text("AirPlay uses the system player. Keep this phone available; native OpenScreen receivers fetch the stream themselves.")
+            }
+            if !playback.availableSubtitles.isEmpty {
+                Section("Subtitles") {
+                    Picker("Subtitle track", selection: Binding(
+                        get: { playback.selectedSubtitleID ?? "" },
+                        set: { playback.selectSubtitle($0.isEmpty ? nil : $0) }
+                    )) {
+                        Text("Off").tag("")
+                        ForEach(playback.availableSubtitles) { track in
+                            Text("\(track.label) (\(track.language))").tag(track.id)
+                        }
+                    }
+                }
             }
             if let message = playback.message {
                 Section("Playback needs attention") {

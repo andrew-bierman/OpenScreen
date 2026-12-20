@@ -17,6 +17,8 @@ final class ReceiverApprovalServer {
     private(set) var message = "Ready to connect"
     private(set) var port: UInt16?
     var onCommand: ((ReceiverCommand) -> ReceiverStatus?)?
+    var onSessionCommand: ((ReceiverCommand, ControllerID, SessionCommandMetadata?) -> (ReceiverStatus, SessionResponseWire?)?)?
+    var onControllerDisconnected: ((ControllerID) -> Void)?
     var statusProvider: (() -> ReceiverStatus?)?
 
     private let identity: DeviceIdentity
@@ -202,6 +204,8 @@ final class ReceiverApprovalServer {
         let fieldCount = [packet.hello != nil, packet.approval != nil,
                           packet.command != nil, packet.status != nil].filter { $0 }.count
         guard fieldCount == 1 else { remove(id); return }
+        if packet.sessionCommand != nil && packet.command == nil { remove(id); return }
+        if packet.sessionResponse != nil && packet.status == nil { remove(id); return }
         if let hello = packet.hello {
             guard hello.isValid, client.hello == nil else { remove(id); return }
             client.hello = hello
@@ -218,7 +222,13 @@ final class ReceiverApprovalServer {
         }
         guard client.authorized, trustStore.contains(fingerprint: fingerprint),
               let command = packet.command, command.isValid else { remove(id); return }
-        if let status = onCommand?(command) { client.channel.send(ReceiverPacket(status: status)) }
+        // ControllerID is always derived from the authenticated TLS peer fingerprint, never from the wire payload.
+        let controllerID = ControllerID(fingerprint)
+        if let onSessionCommand, let result = onSessionCommand(command, controllerID, packet.sessionCommand) {
+            client.channel.send(ReceiverPacket(status: result.0, sessionResponse: result.1))
+        } else if let status = onCommand?(command) {
+            client.channel.send(ReceiverPacket(status: status))
+        }
     }
 
     private func authorize(_ id: UUID, client: Client, hello: PairingHello) {
@@ -258,9 +268,14 @@ final class ReceiverApprovalServer {
 
     private func remove(_ id: UUID) {
         guard let client = clients.removeValue(forKey: id) else { return }
+        let disconnectedFingerprint = client.authorized ? client.channel.peerFingerprint : nil
         client.timeout?.cancel()
         if pendingClientID == id { pending = nil; pendingClientID = nil; message = "Ready to connect" }
         client.channel.cancel()
+        if let disconnectedFingerprint,
+           !clients.values.contains(where: { $0.authorized && $0.channel.peerFingerprint == disconnectedFingerprint }) {
+            onControllerDisconnected?(ControllerID(disconnectedFingerprint))
+        }
         if clients.isEmpty { message = isAdvertised ? "Ready to connect" : "Local discovery is unavailable. Check your network and try again." }
     }
 }

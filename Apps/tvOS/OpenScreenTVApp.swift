@@ -15,9 +15,22 @@ struct OpenScreenTVApp: App {
                         .padding(.vertical, 36)
                 } else if host.hasMedia {
                     VStack(spacing: 16) {
-                        VideoPlayer(player: host.player)
-                            .clipShape(RoundedRectangle(cornerRadius: 24))
-                            .accessibilityIdentifier("receiverVideoPlayer")
+                        ZStack(alignment: .bottom) {
+                            VideoPlayer(player: host.player)
+                                .clipShape(RoundedRectangle(cornerRadius: 24))
+                                .accessibilityIdentifier("receiverVideoPlayer")
+                            if let subtitle = host.activeSubtitleText {
+                                Text(subtitle)
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 20)
+                                    .padding(.vertical, 10)
+                                    .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 12))
+                                    .padding(.bottom, 48)
+                                    .accessibilityIdentifier("receiverSubtitleOverlay")
+                            }
+                        }
                         if !host.pairedDevices.isEmpty {
                             HStack {
                                 if host.connectionMessage != "Ready to connect" {

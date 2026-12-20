@@ -30,6 +30,10 @@ final class NativeReceiverModel {
     private var requestID: UUID?
     private var accepted = false
     private var selectedFingerprint: String?
+    private(set) var reconciler = SenderSessionReconciler()
+    private var sessionID: SessionID?
+    private var commandQueue: [(command: ReceiverCommand, isPrivate: Bool, takeover: Bool)] = []
+    private var inFlightCommand: (envelope: SessionCommandEnvelope, isPrivate: Bool, takeover: Bool, retriesRemaining: Int)?
 
     init(mode: Mode = .approval,
          identityNamespace: String = "org.openscreen.phone.identity.v2",
@@ -95,6 +99,13 @@ final class NativeReceiverModel {
         do {
             if trust == nil { trust = try DeviceTrustStore(namespace: trustNamespace, inMemory: inMemoryTrust) }
             let identity = try injectedIdentity ?? DeviceIdentity.load(namespace: identityNamespace)
+            if reconciler.controllerID.rawValue != identity.fingerprint {
+                reconciler = SenderSessionReconciler(
+                    controllerID: ControllerID(identity.fingerprint),
+                    connectionState: .reconnecting,
+                    authoritativeSnapshot: reconciler.authoritativeSnapshot
+                )
+            }
             let remembered = trust?.contains(fingerprint: fingerprint) == true
             let parameters = SecureReceiverChannel.approvalParameters(identity: identity, expectedPeerFingerprint: fingerprint)
             let channel = SecureReceiverChannel(connection: NWConnection(to: destination.endpoint, using: parameters))
@@ -146,7 +157,19 @@ final class NativeReceiverModel {
                     try trust.remember(fingerprint: fingerprint, name: response.name)
                     accepted = true
                     message = "Approved. Waiting for TV status…"
-                    channel.send(ReceiverPacket(command: .status))
+                    if let existingSessionID = sessionID {
+                        let envelope = reconciler.beginReconnect(sessionID: existingSessionID)
+                        channel.send(ReceiverPacket(
+                            command: .status,
+                            sessionCommand: SessionCommandMetadata(
+                                sessionID: existingSessionID,
+                                expectedRevision: nil,
+                                operationID: envelope.operationID
+                            )
+                        ))
+                    } else {
+                        channel.send(ReceiverPacket(command: .status))
+                    }
                 } catch { fail("Pairing information could not be saved. Try again.") }
             case .declined:
                 fail("Connection declined on the TV. Select it to request approval again.")
@@ -163,6 +186,62 @@ final class NativeReceiverModel {
         connected = true
         self.status = status
         message = status.message ?? "Connected to \(selected.map(Self.name) ?? "TV")"
+        if let sessionWire = packet.sessionResponse {
+            reconcileSessionResponse(sessionWire, status: status)
+        }
+    }
+
+    private func reconcileSessionResponse(_ wire: SessionResponseWire, status: ReceiverStatus) {
+        let response = wire.toSessionResponse(
+            queue: reconciler.authoritativeSnapshot?.queue ?? PlaybackQueue(),
+            positionSeconds: status.position
+        )
+        let result = reconciler.reconcile(response)
+        switch result {
+        case .accepted(let snapshot):
+            sessionID = snapshot.sessionID
+            if inFlightCommand?.envelope.operationID == response.acknowledgedOperationID {
+                inFlightCommand = nil
+                dispatchNextCommand()
+            }
+        case .rejected(let reason, let snapshot):
+            if case .sessionMismatch = reason {
+                reconciler.adoptSession(snapshot)
+                sessionID = snapshot.sessionID
+                if inFlightCommand?.envelope.operationID == response.acknowledgedOperationID {
+                    inFlightCommand = nil
+                    dispatchNextCommand()
+                }
+            } else if case .staleRevision = reason,
+                      let inFlight = inFlightCommand,
+                      inFlight.envelope.operationID == response.acknowledgedOperationID,
+                      inFlight.retriesRemaining > 0,
+                      let activeSessionID = sessionID,
+                      let channel, connected {
+                let retried = reconciler.prepareCommand(inFlight.envelope.command, sessionID: activeSessionID)
+                inFlightCommand = (retried, inFlight.isPrivate, inFlight.takeover, inFlight.retriesRemaining - 1)
+                channel.send(ReceiverPacket(
+                    command: retried.command,
+                    sessionCommand: SessionCommandMetadata(
+                        sessionID: retried.sessionID,
+                        expectedRevision: retried.expectedRevision,
+                        operationID: retried.operationID,
+                        takeover: inFlight.takeover
+                    )
+                ))
+            } else if inFlightCommand?.envelope.operationID == response.acknowledgedOperationID {
+                inFlightCommand = nil
+                dispatchNextCommand()
+            }
+        case .conflict(_, _):
+            message = "Another phone is controlling this TV."
+            if inFlightCommand?.envelope.operationID == response.acknowledgedOperationID {
+                inFlightCommand = nil
+                dispatchNextCommand()
+            }
+        case .ignoredStaleSession, .ignoredStaleRevision:
+            break
+        }
     }
 
     // The V1 PSK entry point is available solely to existing transport regression tests.
@@ -187,13 +266,46 @@ final class NativeReceiverModel {
     }
 
     func send(_ command: ReceiverCommand, isPrivate: Bool = false) {
+        send(command, isPrivate: isPrivate, takeover: false)
+    }
+
+    func sendWithTakeover(_ command: ReceiverCommand, isPrivate: Bool = false) {
+        send(command, isPrivate: isPrivate, takeover: true)
+    }
+
+    private func send(_ command: ReceiverCommand, isPrivate: Bool, takeover: Bool) {
         guard connected, let channel else { return }
         switch command {
         case .load: hasPrivateSources = isPrivate
         case .addView, .enqueue: hasPrivateSources = hasPrivateSources || isPrivate
         default: break
         }
-        channel.send(ReceiverPacket(command: command))
+        if sessionID == nil {
+            channel.send(ReceiverPacket(command: command))
+            return
+        }
+        commandQueue.append((command, isPrivate, takeover))
+        dispatchNextCommand()
+    }
+
+    private func dispatchNextCommand() {
+        guard inFlightCommand == nil,
+              !commandQueue.isEmpty,
+              let channel, connected,
+              let activeSessionID = sessionID
+        else { return }
+        let next = commandQueue.removeFirst()
+        let envelope = reconciler.prepareCommand(next.command, sessionID: activeSessionID)
+        inFlightCommand = (envelope, next.isPrivate, next.takeover, 2)
+        channel.send(ReceiverPacket(
+            command: envelope.command,
+            sessionCommand: SessionCommandMetadata(
+                sessionID: envelope.sessionID,
+                expectedRevision: envelope.expectedRevision,
+                operationID: envelope.operationID,
+                takeover: next.takeover
+            )
+        ))
     }
 
     var rememberedTVs: [TrustedDevice] { trust?.records ?? [] }
@@ -220,6 +332,9 @@ final class NativeReceiverModel {
     func cancelPendingApproval() { if awaitingApproval { cancelPairing() } }
     private func fail(_ message: String) { resetConnection(); self.message = message }
     private func resetConnection() {
+        reconciler.handleDisconnect()
+        commandQueue.removeAll()
+        inFlightCommand = nil
         requestID = nil
         accepted = false
         approvalDeadline?.cancel()

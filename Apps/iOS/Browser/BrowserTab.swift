@@ -15,6 +15,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     var canGoBack = false
     var canGoForward = false
     var candidates: [MediaCandidate] = []
+    private(set) var subtitles: [SubtitleTrack] = []
     var limitation: String?
     var errorMessage: String?
     var blockedPopups = 0
@@ -114,6 +115,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         candidates = []
+        subtitles = []
         onVisit = nil
         onTitleChange = nil
     }
@@ -184,6 +186,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         pendingScope = nil
         visitedURL = nil
         candidates = []
+        subtitles = []
         limitation = nil
         errorMessage = nil
     }
@@ -237,10 +240,35 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let payload = message.body as? [String: Any], payload["scope"] as? String == scope else { return }
         if let note = payload["limitation"] as? String { limitation = String(note.prefix(256)); return }
+        if let sub = payload["subtitle"] as? [String: Any],
+           subtitles.count < 32,
+           let urlString = sub["url"] as? String, urlString.utf8.count <= 8192,
+           let subURL = URL(string: urlString),
+           let track = try? SubtitleTrack(
+               url: subURL,
+               language: sub["language"] as? String ?? "en",
+               label: sub["label"] as? String ?? "Subtitles"
+           ),
+           !subtitles.contains(where: { $0.id == track.id }) {
+            subtitles.append(track)
+            candidates = candidates.compactMap { existing in
+                try? MediaCandidate(
+                    url: existing.url,
+                    pageURL: existing.pageURL,
+                    title: existing.title,
+                    kind: existing.kind,
+                    source: existing.source,
+                    height: existing.height,
+                    isPrivate: existing.isPrivate,
+                    subtitles: subtitles
+                )
+            }
+            return
+        }
         guard candidates.count < 160, let value = payload["url"] as? String, value.utf8.count <= 8192, let url = URL(string: value), let pageURL = webView.url, SafeURL.isNetworkMedia(pageURL) else { return }
         let type = payload["type"] as? String ?? ""
         let kind: MediaKind? = type.localizedCaseInsensitiveContains("mpegurl") ? .hls : type.localizedCaseInsensitiveContains("dash") ? .dash : nil
-        guard let candidate = try? MediaCandidate(url: url, pageURL: pageURL, title: String((payload["title"] as? String ?? "Video").prefix(512)), kind: kind, source: String((payload["source"] as? String ?? "Page hint").prefix(128)), height: payload["height"] as? Int, isPrivate: isPrivate), !candidates.contains(where: { $0.id == candidate.id }) else { return }
+        guard let candidate = try? MediaCandidate(url: url, pageURL: pageURL, title: String((payload["title"] as? String ?? "Video").prefix(512)), kind: kind, source: String((payload["source"] as? String ?? "Page hint").prefix(128)), height: payload["height"] as? Int, isPrivate: isPrivate, subtitles: subtitles), !candidates.contains(where: { $0.id == candidate.id }) else { return }
         candidates.append(candidate)
     }
 }
