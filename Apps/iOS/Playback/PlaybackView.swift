@@ -10,22 +10,14 @@ struct PlaybackView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if horizontalSizeClass == .regular {
-                    HStack(spacing: 0) {
-                        videoPlayer
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Color.black)
-                        Divider()
-                        controlsAndQueueList
-                            .frame(minWidth: 320, idealWidth: 380, maxWidth: 420)
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        videoPlayer
-                        controlsAndQueueList
-                    }
-                }
+            // One player identity in both layouts, so rotation does not rebuild it mid-video.
+            layout {
+                videoPlayer
+                    .frame(maxWidth: .infinity, maxHeight: isRegular ? .infinity : nil)
+                    .background(Color.black)
+                if isRegular { Divider() }
+                controlsAndQueueList
+                    .frame(minWidth: isRegular ? 320 : nil, idealWidth: isRegular ? 380 : nil, maxWidth: isRegular ? 420 : .infinity)
             }
             .navigationTitle("Now Playing")
             .navigationBarTitleDisplayMode(.inline)
@@ -45,6 +37,11 @@ struct PlaybackView: View {
                 }
             }
         }
+    }
+
+    private var isRegular: Bool { horizontalSizeClass == .regular }
+    private var layout: AnyLayout {
+        isRegular ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
     }
 
     private var videoPlayer: some View {

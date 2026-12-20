@@ -1,10 +1,10 @@
 import XCTest
 
 @MainActor final class BrowserUITests: XCTestCase {
-    private func launchWithVideo() -> XCUIApplication {
+    private func launchWithVideo(_ extraArguments: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"]
+        app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"] + extraArguments
         app.launch()
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:'")).firstMatch
         XCTAssertTrue(media.waitForExistence(timeout: 30))
@@ -124,6 +124,14 @@ import XCTest
         tap(goButton)
         XCTAssertTrue(app.staticTexts["Enter a valid HTTP or HTTPS address."].waitForExistence(timeout: 5))
 
+        // Parses as a URL, so this one reaches the scheme check rather than failing to parse.
+        addressField.tap()
+        tap(app.buttons["Clear address"])
+        addressField.tap()
+        addressField.typeText("ftp://example.org/video.mp4")
+        tap(goButton)
+        XCTAssertTrue(app.staticTexts["Enter a valid HTTP or HTTPS address."].waitForExistence(timeout: 5))
+
         addressField.tap()
         tap(app.buttons["Clear address"])
         addressField.tap()
@@ -145,12 +153,14 @@ import XCTest
     }
 
     func testLibraryBookmarksHistoryOpenAndClear() {
-        let app = launchWithVideo()
+        // The launch-argument defaults domain hides records saved by earlier runs.
+        let app = launchWithVideo(["-browser.bookmarks", "", "-browser.history", ""])
         tap(app.buttons["Library"])
         XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
         let historyEntry = app.buttons.matching(NSPredicate(format: "label CONTAINS 'OpenScreen test cinema'")).firstMatch
         XCTAssertTrue(historyEntry.waitForExistence(timeout: 5))
 
+        XCTAssertTrue(app.staticTexts["No bookmarks yet"].exists)
         tap(app.buttons["Bookmark Current Page"])
         XCTAssertTrue(app.staticTexts["No bookmarks yet"].waitForNonExistence(timeout: 5))
         let matchingEntries = app.buttons.matching(NSPredicate(format: "label CONTAINS 'OpenScreen test cinema'"))

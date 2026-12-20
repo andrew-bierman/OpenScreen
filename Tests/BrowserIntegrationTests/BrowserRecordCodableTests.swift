@@ -29,6 +29,26 @@ final class BrowserRecordCodableTests: XCTestCase {
         XCTAssertEqual(decoded.title, "Video")
     }
 
+    @MainActor func testLibraryKeepsValidRecordsBesideInvalidOnes() throws {
+        let suite = "BrowserRecordCodableTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let keptID = UUID()
+        let json = """
+        [{"id":"\(UUID().uuidString)","url":"javascript:alert(1)","title":"Unsafe"},
+         {"title":"Incomplete"},
+         {"id":"\(keptID.uuidString)","url":"https://example.com/kept","title":"Kept"}]
+        """
+        for key in ["browser.bookmarks", "browser.history"] { defaults.set(Data(json.utf8), forKey: key) }
+
+        let library = BrowserLibrary(defaults: defaults)
+        XCTAssertEqual(library.bookmarks.map(\.id), [keptID])
+        XCTAssertEqual(library.history.map(\.id), [keptID])
+
+        library.visited(url: try XCTUnwrap(URL(string: "https://example.com/new")), title: "New")
+        XCTAssertEqual(BrowserLibrary(defaults: defaults).bookmarks.map(\.title), ["Kept"])
+    }
+
     func testDecodeTruncatesTitleTo256Characters() throws {
         let id = UUID()
         let longTitle = String(repeating: "a", count: 300)

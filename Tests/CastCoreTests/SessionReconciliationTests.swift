@@ -101,7 +101,7 @@ import Testing
         SessionCommandEnvelope(sessionID: sessionID, expectedRevision: .initial, operationID: op1, controllerID: controller, command: .load(urlA, title: "A"))
     )
     #expect(replayOp1.outcome == .duplicate)
-    #expect(replayOp1.snapshot.revision == SessionRevision(1))
+    #expect(replayOp1.snapshot.revision == SessionRevision(2))
     #expect(authority.revision == SessionRevision(2))
     #expect(authority.queue.items.count == 2)
 
@@ -141,6 +141,7 @@ import Testing
     #expect(sender.reconcile(r1) == .ignoredStaleRevision(current: SessionRevision(3), received: SessionRevision(1)))
     #expect(sender.authoritativeSnapshot?.revision == SessionRevision(3))
     #expect(sender.authoritativeSnapshot?.positionSeconds == 45)
+    #expect(sender.pendingOperations.isEmpty)
 
     // readStatus() at the same revision with a newer timestamp must be accepted as a valid refresh.
     let newerStatus = authority.readStatus(at: baseTime.addingTimeInterval(10))
@@ -316,4 +317,58 @@ import Testing
         #expect(result == .ignoredStaleRevision(current: finalSnapshot.revision, received: stale.snapshot.revision))
     }
     #expect(observer.authoritativeSnapshot?.revision == finalSnapshot.revision)
+}
+
+@Test func rejectedFirstCommandDoesNotClaimOwnership() throws {
+    let sessionID = SessionID("session-full")
+    let url = URL(string: "https://example.org/a.mp4")!
+    var queue = PlaybackQueue()
+    queue.enqueue(try MediaCandidate(url: url, pageURL: url, title: "A"))
+    var authority = ReceiverSessionAuthority(sessionID: sessionID, queue: queue, maxQueueItems: 1)
+
+    let rejected = authority.apply(SessionCommandEnvelope(
+        sessionID: sessionID, controllerID: ControllerID("a"),
+        command: .enqueue(URL(string: "https://example.org/b.mp4")!, title: "B")
+    ))
+    #expect(rejected.outcome == .rejected(.invalidCommand))
+    #expect(authority.activeControllerID == nil)
+
+    let accepted = authority.apply(SessionCommandEnvelope(sessionID: sessionID, controllerID: ControllerID("b"), command: .play))
+    #expect(accepted.outcome == .applied)
+    #expect(authority.activeControllerID == ControllerID("b"))
+}
+
+@Test func retryAfterTakeoverReportsCurrentOwner() throws {
+    let sessionID = SessionID("session-retry")
+    let first = ControllerID("a")
+    let second = ControllerID("b")
+    let url = URL(string: "https://example.org/a.mp4")!
+    var authority = ReceiverSessionAuthority(sessionID: sessionID)
+    var sender = SenderSessionReconciler(controllerID: first)
+    _ = sender.reconcile(authority.apply(sender.prepareCommand(.load(url, title: "A"), sessionID: sessionID)))
+
+    // The response to this command is lost, and another controller takes over before the retry.
+    let lost = sender.prepareCommand(.pause, sessionID: sessionID)
+    _ = authority.apply(lost)
+    _ = authority.takeover(by: second, sessionID: sessionID)
+    let retry = authority.apply(lost)
+    #expect(retry.outcome == .duplicate)
+    _ = sender.reconcile(retry)
+    #expect(sender.authoritativeSnapshot?.activeControllerID == second)
+    #expect(sender.pendingOperations.isEmpty)
+}
+
+@Test func reconnectToRestartedReceiverReportsReplacementSession() throws {
+    let oldID = SessionID("before-restart")
+    var sender = SenderSessionReconciler(authoritativeSnapshot: ReceiverSessionAuthority(sessionID: oldID).snapshot())
+    var restarted = ReceiverSessionAuthority(sessionID: SessionID("after-restart"))
+
+    let response = restarted.apply(sender.beginReconnect(sessionID: oldID))
+    guard case .rejected(.sessionMismatch, let replacement) = sender.reconcile(response) else {
+        Issue.record("Expected the replacement session to be reported")
+        return
+    }
+    sender.adoptSession(replacement)
+    #expect(sender.connectionState == .connected)
+    #expect(sender.authoritativeSnapshot?.sessionID == restarted.sessionID)
 }

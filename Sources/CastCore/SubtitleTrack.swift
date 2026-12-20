@@ -15,7 +15,7 @@ public enum SubtitleValidationError: Error, Equatable, Sendable {
     case malformedSRT(line: Int)
 }
 
-public struct SubtitleTrack: Identifiable, Equatable, Sendable {
+public struct SubtitleTrack: Identifiable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     // Deliberately not Codable: signed URLs are session-only data.
     public static let maxLabelBytes = 128
     public static let maxLanguageTagBytes = 64
@@ -27,6 +27,8 @@ public struct SubtitleTrack: Identifiable, Equatable, Sendable {
 
     public var id: String { url.absoluteString }
     public var safeDescription: String { SafeURL.display(url) }
+    public var description: String { "\(safeDescription) [\(format.rawValue), \(language)]" }
+    public var debugDescription: String { description }
 
     public init(url: URL, language: String, label: String, format: SubtitleFormat? = nil) throws {
         guard SafeURL.isNetworkMedia(url) else {
@@ -51,7 +53,7 @@ public struct SubtitleTrack: Identifiable, Equatable, Sendable {
         let trimmedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedLabel.isEmpty,
               trimmedLabel.utf8.count <= Self.maxLabelBytes,
-              !trimmedLabel.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+              !trimmedLabel.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
         else {
             throw SubtitleValidationError.invalidLabel
         }
@@ -173,10 +175,12 @@ public enum SubtitleConverter {
             payloadLines.reserveCapacity(blockLines.count - cursor)
             for offset in cursor..<blockLines.count {
                 let rawLine = blockLines[offset]
-                if rawLine.contains("-->") || rawLine.unicodeScalars.contains(where: { $0 != "\t" && CharacterSet.controlCharacters.contains($0) }) {
+                if rawLine.contains("-->") || rawLine.unicodeScalars.contains(where: { $0 != "\t" && $0.properties.generalCategory == .control }) {
                     throw SubtitleValidationError.malformedSRT(line: block.startLine + offset)
                 }
-                payloadLines.append(String(rawLine))
+                let cueText = webVTTCueText(rawLine)
+                // Removing font tags can empty a line, and a blank line would end the cue early.
+                if !cueText.isEmpty { payloadLines.append(cueText) }
             }
 
             let cue = "\(startTimestamp) --> \(endTimestamp)\n" + payloadLines.joined(separator: "\n")
@@ -184,6 +188,34 @@ public enum SubtitleConverter {
         }
 
         return "WEBVTT\n\n" + renderedCues.joined(separator: "\n\n") + "\n"
+    }
+
+    private static let supportedTags: Set<String> = ["b", "/b", "i", "/i", "u", "/u"]
+
+    /// Keeps the SRT styling WebVTT understands, drops `<font>`, and escapes everything else as literal text.
+    private static func webVTTCueText(_ line: Substring) -> String {
+        var output = ""
+        var index = line.startIndex
+        while index < line.endIndex {
+            let character = line[index]
+            if character == "<", let end = line[index...].firstIndex(of: ">") {
+                let tag = line[line.index(after: index)..<end].lowercased()
+                let isFont = tag == "font" || tag == "/font" || tag.hasPrefix("font ")
+                if isFont || supportedTags.contains(tag) {
+                    if !isFont { output += "<\(tag)>" }
+                    index = line.index(after: end)
+                    continue
+                }
+            }
+            switch character {
+            case "&": output += "&amp;"
+            case "<": output += "&lt;"
+            case ">": output += "&gt;"
+            default: output.append(character)
+            }
+            index = line.index(after: index)
+        }
+        return output
     }
 
     // Intentionally strict: only `start --> end` without trailing positioning tokens to avoid WebVTT cue-setting injection.

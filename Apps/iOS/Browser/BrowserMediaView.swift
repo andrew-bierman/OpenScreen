@@ -5,7 +5,7 @@ struct BrowserMediaView: View {
     let tab: BrowserTab
     let onPlay: (MediaCandidate) -> Void
     let onEnqueue: (MediaCandidate) -> Void
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var badgeIconSize: CGFloat = 34
 
@@ -42,7 +42,7 @@ struct BrowserMediaView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { onClose() }
                         .bold()
                         .accessibilityHint("Closes Detected Media")
                 }

@@ -58,7 +58,13 @@ final class BrowserLibrary {
     }
 
     private static func read(_ key: String, defaults: UserDefaults) -> [BrowserRecord] {
-        guard let data = defaults.data(forKey: key), let records = try? JSONDecoder().decode([BrowserRecord].self, from: data) else { return [] }
-        return records.prefix(200).compactMap { BrowserRecord(url: $0.url, title: $0.title) }
+        guard let data = defaults.data(forKey: key), let entries = try? JSONDecoder().decode([StoredEntry].self, from: data) else { return [] }
+        return Array(entries.compactMap(\.record).prefix(200))
+    }
+
+    /// Drops an unreadable or unsafe record without discarding the rest of the saved list.
+    private struct StoredEntry: Decodable {
+        let record: BrowserRecord?
+        init(from decoder: Decoder) throws { record = try? BrowserRecord(from: decoder) }
     }
 }

@@ -5,11 +5,16 @@ struct BrowserView: View {
     let onPlay: (MediaCandidate) -> Void
     let onEnqueue: (MediaCandidate) -> Void
     let onPrivateSessionEnded: () -> Void
+    /// Cast or TV controls share the trailing edge, so only one group of panels is open at a time.
+    let isCompanionPanelOpen: Bool
+    let onPanelOpened: () -> Void
 
-    init(onPlay: @escaping (MediaCandidate) -> Void, onEnqueue: @escaping (MediaCandidate) -> Void, onPrivateSessionEnded: @escaping () -> Void = {}) {
+    init(onPlay: @escaping (MediaCandidate) -> Void, onEnqueue: @escaping (MediaCandidate) -> Void, onPrivateSessionEnded: @escaping () -> Void = {}, isCompanionPanelOpen: Bool = false, onPanelOpened: @escaping () -> Void = {}) {
         self.onPlay = onPlay
         self.onEnqueue = onEnqueue
         self.onPrivateSessionEnded = onPrivateSessionEnded
+        self.isCompanionPanelOpen = isCompanionPanelOpen
+        self.onPanelOpened = onPanelOpened
     }
     private enum BrowserPanel: String, Identifiable {
         case tabs, library, media
@@ -27,14 +32,14 @@ struct BrowserView: View {
     private var compactPanelBinding: Binding<BrowserPanel?> {
         Binding(
             get: { horizontalSizeClass == .regular ? nil : activePanel },
-            set: { activePanel = $0 }
+            set: { if horizontalSizeClass != .regular { activePanel = $0 } }
         )
     }
 
     private var regularInspectorBinding: Binding<Bool> {
         Binding(
             get: { horizontalSizeClass == .regular && activePanel != nil },
-            set: { if !$0 { activePanel = nil } }
+            set: { if !$0 && horizontalSizeClass == .regular { activePanel = nil } }
         )
     }
 
@@ -94,6 +99,8 @@ struct BrowserView: View {
                 }
         }
         .onAppear(perform: connectHistory)
+        .onChange(of: activePanel != nil) { _, isOpen in if isOpen { onPanelOpened() } }
+        .onChange(of: isCompanionPanelOpen) { _, isOpen in if isOpen { activePanel = nil } }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active && tabs.contains(where: \.isPrivate) {
                 activePanel = nil
@@ -115,7 +122,8 @@ struct BrowserView: View {
                 onOpen: { url in
                     selected.load(url)
                     activePanel = nil
-                }
+                },
+                onClose: { activePanel = nil }
             )
         case .media:
             BrowserMediaView(
@@ -124,7 +132,8 @@ struct BrowserView: View {
                     activePanel = nil
                     onPlay(candidate)
                 },
-                onEnqueue: onEnqueue
+                onEnqueue: onEnqueue,
+                onClose: { activePanel = nil }
             )
         }
     }

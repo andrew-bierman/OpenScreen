@@ -86,7 +86,8 @@ run_test() {
             -collect-test-diagnostics never -test-timeouts-enabled YES
             -default-test-execution-time-allowance 900)
     fi
-    xcodebuild "${arguments[@]}" "$action"
+    # Background callers set launcher=exec so the recorded PID is xcodebuild, not a wrapper shell.
+    ${launcher:-} xcodebuild "${arguments[@]}" "$action"
 }
 
 wait_for_boot() {
@@ -138,7 +139,7 @@ fi
 
 xcrun simctl io "$tv" recordVideo --codec=h264 "$evidence/tv-visual.mp4" > "$evidence/recording.log" 2>&1 &
 recording_pid=$!
-run_test test-without-building tv OpenScreenTV tvOS "$tv" "$tv_case" > "$evidence/tv-test.log" 2>&1 &
+(launcher=exec; run_test test-without-building tv OpenScreenTV tvOS "$tv" "$tv_case") > "$evidence/tv-test.log" 2>&1 &
 tv_test_pid=$!
 for _ in $(seq 1 90); do
     if grep -q 'Waiting .* for "Allow" Button' "$evidence/tv-test.log" 2>/dev/null; then

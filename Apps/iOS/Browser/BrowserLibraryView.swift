@@ -5,7 +5,7 @@ struct BrowserLibraryView: View {
     let canBookmark: Bool
     let onBookmark: () -> Void
     let onOpen: (URL) -> Void
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 24
 
@@ -64,7 +64,7 @@ struct BrowserLibraryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { onClose() }
                         .bold()
                         .accessibilityHint("Closes Library")
                 }

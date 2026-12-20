@@ -49,16 +49,22 @@ struct AppView: View {
     private var compactPanelBinding: Binding<SecondaryPanel?> {
         Binding(
             get: { horizontalSizeClass == .regular ? nil : activePanel },
-            set: { activePanel = $0 }
+            // Moving between sheet and inspector must not read as the user closing the panel.
+            set: { if horizontalSizeClass != .regular { activePanel = $0 } }
         )
     }
 
     private var regularInspectorBinding: Binding<Bool> {
         Binding(
             get: { horizontalSizeClass == .regular && activePanel != nil },
-            set: { if !$0 { activePanel = nil } }
+            set: { if !$0 && horizontalSizeClass == .regular { activePanel = nil } }
         )
     }
+
+    private var isReceiverPanelOpen: Bool {
+        if case .receiver = activePanel { true } else { false }
+    }
+
     var body: some View {
         BrowserView(
             onPlay: { pendingSource = $0 },
@@ -68,7 +74,10 @@ struct AppView: View {
             onPrivateSessionEnded: {
                 playback.closePrivatePlayback()
                 receiver.closePrivateSession()
-            }
+                discardPrivateSelections()
+            },
+            isCompanionPanelOpen: activePanel != nil,
+            onPanelOpened: { activePanel = nil }
         )
         .sheet(item: $pendingSource, onDismiss: presentSelectedDestination) { source in
             NavigationStack {
@@ -125,25 +134,34 @@ struct AppView: View {
             if phase == .background {
                 playback.closePrivatePlayback()
                 receiver.closePrivateSession()
-                if let activePanel, activePanel.isPrivate {
-                    if case .receiver = activePanel {
-                        receiver.cancelPairing()
-                    }
-                    self.activePanel = nil
-                }
-                if selectedDestination?.source.isPrivate == true { selectedDestination = nil }
-                if pendingSource?.isPrivate == true { pendingSource = nil }
+                discardPrivateSelections()
             }
         }
+        // Owned here rather than by the panel view, which is rebuilt when the size class changes.
+        .onChange(of: isReceiverPanelOpen) { _, isOpen in
+            if !isOpen {
+                receiver.stopDiscovery()
+                receiver.cancelPendingApproval()
+            }
+        }
+    }
+
+    private func discardPrivateSelections() {
+        if let activePanel, activePanel.isPrivate {
+            if case .receiver = activePanel { receiver.cancelPairing() }
+            self.activePanel = nil
+        }
+        if selectedDestination?.source.isPrivate == true { selectedDestination = nil }
+        if pendingSource?.isPrivate == true { pendingSource = nil }
     }
 
     @ViewBuilder
     private func panelView(for panel: SecondaryPanel) -> some View {
         switch panel {
         case .cast(let source):
-            GoogleCastView(candidate: source, controller: cast)
+            GoogleCastView(candidate: source, controller: cast, onClose: { activePanel = nil })
         case .receiver(let source):
-            NativeReceiverView(candidate: source, model: receiver)
+            NativeReceiverView(candidate: source, model: receiver, onClose: { activePanel = nil })
         }
     }
 

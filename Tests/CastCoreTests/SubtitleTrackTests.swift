@@ -170,3 +170,36 @@ import Testing
         try SubtitleConverter.srtToWebVTT("1\n00:00:01,000 --> 00:00:02,000\n00:00:03,000 --> 00:00:04,000")
     }
 }
+
+@Test func subtitlesKeepUnicodeFormatCharacters() throws {
+    // Persian ZWNJ, Hebrew RLM, emoji ZWJ sequence.
+    for text in ["می\u{200C}خواهم", "שלום\u{200F}!", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"] {
+        let vtt = try SubtitleConverter.srtToWebVTT("00:00:01,000 --> 00:00:02,000\n\(text)")
+        #expect(vtt == "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n\(text)\n")
+        let track = try SubtitleTrack(url: URL(string: "https://example.org/sub.vtt")!, language: "en", label: text)
+        #expect(track.label == text)
+    }
+}
+
+@Test func cueTextEscapesLiteralsAndKeepsSupportedTags() throws {
+    func cue(_ text: String) throws -> String {
+        let vtt = try SubtitleConverter.srtToWebVTT("00:00:01,000 --> 00:00:02,000\n\(text)")
+        return String(vtt.dropFirst("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n".count).dropLast())
+    }
+    #expect(try cue("I <3 you") == "I &lt;3 you")
+    #expect(try cue("a < b > c & d") == "a &lt; b &gt; c &amp; d")
+    #expect(try cue("<i>Hi</i> <B>there</B>") == "<i>Hi</i> <b>there</b>")
+    #expect(try cue("I <3 <i>you</i>") == "I &lt;3 <i>you</i>")
+    #expect(try cue("<font color=\"red\">Red</font>") == "Red")
+    // Dropped tags must not form a blank line or a cue arrow.
+    #expect(try cue("One\n<font></font>\nTwo") == "One\nTwo")
+    #expect(try cue("--<font>>") == "--&gt;")
+}
+
+@Test func subtitleTrackDescriptionsRedactSignedURLs() throws {
+    let track = try SubtitleTrack(url: URL(string: "https://cdn.example.org/private/en.vtt?token=secret")!, language: "en", label: "English")
+    for rendered in ["\(track)", String(reflecting: track), "\([track])"] {
+        #expect(!rendered.contains("secret"))
+        #expect(!rendered.contains("/private/"))
+    }
+}

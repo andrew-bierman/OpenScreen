@@ -174,7 +174,7 @@ public struct ReceiverSessionAuthority: Sendable {
     private let maxRecordedOperations: Int
     private let maxQueueItems: Int
     private var processedOrder: [OperationKey] = []
-    private var processedResponses: [OperationKey: SessionResponse] = [:]
+    private var processedOperations: Set<OperationKey> = []
 
     public init(
         sessionID: SessionID = SessionID(),
@@ -252,9 +252,10 @@ public struct ReceiverSessionAuthority: Sendable {
         }
 
         let opKey = OperationKey(controllerID: envelope.controllerID, operationID: envelope.operationID)
-        if let prior = processedResponses[opKey] {
+        if processedOperations.contains(opKey) {
+            // Report current state: a retry must never hand the sender a superseded owner or queue.
             return SessionResponse(
-                snapshot: prior.snapshot,
+                snapshot: snapshot(at: now),
                 acknowledgedOperationID: envelope.operationID,
                 outcome: .duplicate
             )
@@ -276,10 +277,6 @@ public struct ReceiverSessionAuthority: Sendable {
             )
         }
 
-        if activeControllerID == nil {
-            activeControllerID = envelope.controllerID
-        }
-
         let mutationResult = applyMutation(envelope.command)
         guard mutationResult.isValid else {
             return SessionResponse(
@@ -287,6 +284,11 @@ public struct ReceiverSessionAuthority: Sendable {
                 acknowledgedOperationID: envelope.operationID,
                 outcome: .rejected(.invalidCommand)
             )
+        }
+
+        // Only an accepted command may claim an unowned session.
+        if activeControllerID == nil {
+            activeControllerID = envelope.controllerID
         }
 
         if mutationResult.didMutate {
@@ -299,7 +301,7 @@ public struct ReceiverSessionAuthority: Sendable {
             acknowledgedOperationID: envelope.operationID,
             outcome: .applied
         )
-        record(response, for: opKey)
+        record(opKey)
         return response
     }
 
@@ -327,9 +329,9 @@ public struct ReceiverSessionAuthority: Sendable {
         }
 
         let opKey = OperationKey(controllerID: controllerID, operationID: operationID)
-        if let prior = processedResponses[opKey] {
+        if processedOperations.contains(opKey) {
             return SessionResponse(
-                snapshot: prior.snapshot,
+                snapshot: snapshot(at: now),
                 acknowledgedOperationID: operationID,
                 outcome: .duplicate
             )
@@ -344,7 +346,7 @@ public struct ReceiverSessionAuthority: Sendable {
             acknowledgedOperationID: operationID,
             outcome: .applied
         )
-        record(response, for: opKey)
+        record(opKey)
         return response
     }
 
@@ -424,12 +426,12 @@ public struct ReceiverSessionAuthority: Sendable {
         }
     }
 
-    private mutating func record(_ response: SessionResponse, for key: OperationKey) {
+    private mutating func record(_ key: OperationKey) {
         processedOrder.append(key)
-        processedResponses[key] = response
+        processedOperations.insert(key)
         if processedOrder.count > maxRecordedOperations {
             let evicted = processedOrder.removeFirst()
-            processedResponses.removeValue(forKey: evicted)
+            processedOperations.remove(evicted)
         }
     }
 }
@@ -517,8 +519,21 @@ public struct SenderSessionReconciler: Sendable {
     public mutating func reconcile(_ response: SessionResponse) -> ReconciliationResult {
         if let current = authoritativeSnapshot {
             if response.snapshot.sessionID != current.sessionID {
+                // The receiver restarted: report it so the caller can decide to adoptSession(_:).
+                if connectionState == .reconnecting, case .rejected(let reason) = response.outcome,
+                   case .sessionMismatch(_, current.sessionID) = reason {
+                    return .rejected(reason, snapshot: response.snapshot)
+                }
                 return .ignoredStaleSession(expected: current.sessionID, received: response.snapshot.sessionID)
             }
+        }
+
+        // An acknowledgement settles its operation even when the snapshot it carries is stale.
+        if let ackID = response.acknowledgedOperationID {
+            pendingOperations.removeAll { $0.operationID == ackID }
+        }
+
+        if let current = authoritativeSnapshot {
             if response.snapshot.revision < current.revision {
                 return .ignoredStaleRevision(current: current.revision, received: response.snapshot.revision)
             }
@@ -526,10 +541,6 @@ public struct SenderSessionReconciler: Sendable {
                response.snapshot.updatedAt < current.updatedAt {
                 return .ignoredStaleRevision(current: current.revision, received: response.snapshot.revision)
             }
-        }
-
-        if let ackID = response.acknowledgedOperationID {
-            pendingOperations.removeAll { $0.operationID == ackID }
         }
 
         switch response.outcome {
