@@ -38,7 +38,8 @@ private struct AdaptivePanel<Panel: View>: ViewModifier {
         // Rotation also closes the sheet, and reports that before the size class changes. So wait until it
         // has closed: if a sheet is still wanted then, the person swiped it away.
         .sheet(isPresented: $isSheetShown, onDismiss: { if isSheetWanted && !isSheetShown { onDismiss() } }) {
-            panel()
+            // The default sheet is glass at the medium height, and the page and toolbar show through the list.
+            panel().presentationBackground(Color(.systemGroupedBackground))
         }
         .onChange(of: isPresented && !isColumn, initial: true) { _, wanted in
             isSheetWanted = wanted

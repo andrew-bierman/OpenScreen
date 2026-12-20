@@ -74,7 +74,7 @@ Source observations checked on 2026-12-10. The corrected unsigned archive baseli
 
 ## Screenshot plan and reviewer handoff
 
-The [framed drafts](app-store/screenshots) use real Debug simulator screens from Xcode 26.5 on December 15, 2026. They show the browser, tabs and private mode on iPhone 17 Pro Max and iPad Pro 13-inch (M5), plus the connection screen on Apple TV 4K at 1080p. The receiver status reflects its own UI. It does not prove that another device can discover or pair with it. See [regeneration and review](../CONTRIBUTING.md#app-store-screenshot-drafts). The older captures below are historical references.
+The [framed drafts](app-store/screenshots) use real Debug simulator screens, retaken on December 20, 2026 with Xcode 27.3 (build 27C47) on the iOS and tvOS 27.3 simulators. The Tabs panel has an opaque background, so the page does not show through it. They show the browser, tabs and private mode on iPhone 17 Pro Max and iPad Pro 13-inch (M5), plus the connection screen on Apple TV 4K at 1080p. The receiver status reflects its own UI. It does not prove that another device can discover or pair with it. See [regeneration and review](../CONTRIBUTING.md#app-store-screenshot-drafts). The older captures below are historical references.
 
 Use owned fixtures, native captures and the matching candidate. For each final image record filename or receipt, date, device/OS, pixel dimensions, bundle ID, version/build and source revision. Examples below match Apple's published sizes as checked on 2026-12-10. Recheck the applicable slots at capture time. [Apple screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/), [owned media fixtures](../Fixtures/README.md)
 
