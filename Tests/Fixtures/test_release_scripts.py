@@ -1,0 +1,185 @@
+"""Unit tests for release archive verification and generate-project preflight."""
+import importlib.util
+from pathlib import Path
+import plistlib
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load_script(name: str):
+    path = ROOT / 'scripts' / name
+    spec = importlib.util.spec_from_file_location(name.replace('-', '_').removesuffix('.py'), path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+verify_release = load_script('verify-release-archive.py')
+generate_project = load_script('generate-project.py')
+
+
+def write_plist(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('wb') as handle:
+        plistlib.dump(payload, handle)
+
+
+def create_valid_bundle(root: Path, *, name: str, bundle_id: str, license_dir: str) -> Path:
+    app = root / f'{name}.app'
+    app.mkdir(parents=True, exist_ok=True)
+    write_plist(
+        app / 'Info.plist',
+        {
+            'CFBundleIdentifier': bundle_id,
+            'CFBundleShortVersionString': '1.0.0',
+            'CFBundleVersion': '1',
+        },
+    )
+    write_plist(
+        app / 'PrivacyInfo.xcprivacy',
+        {'NSPrivacyTracking': False, 'NSPrivacyCollectedDataTypes': []},
+    )
+    (app / 'LICENSE').write_text('MIT License\n')
+    (app / 'Assets.car').write_bytes(b'BOMStore-stub')
+    notice = app / license_dir / 'NOTICE.txt'
+    notice.parent.mkdir(parents=True, exist_ok=True)
+    notice.write_text('Third-party notice\n')
+    return app
+
+
+class VerifyReleaseArchiveTests(unittest.TestCase):
+    def test_valid_ios_and_tvos_bundles_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ios_app = create_valid_bundle(
+                root,
+                name='OpenScreen',
+                bundle_id=verify_release.DEFAULT_IOS_BUNDLE_ID,
+                license_dir='Licenses',
+            )
+            tvos_app = create_valid_bundle(
+                root,
+                name='OpenScreenTV',
+                bundle_id=verify_release.DEFAULT_TVOS_BUNDLE_ID,
+                license_dir='pairing',
+            )
+            self.assertEqual(
+                verify_release.main(['--ios-app', str(ios_app), '--tvos-app', str(tvos_app)]),
+                0,
+            )
+
+    def test_missing_privacy_manifest_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ios_app = create_valid_bundle(
+                Path(tmp),
+                name='OpenScreen',
+                bundle_id=verify_release.DEFAULT_IOS_BUNDLE_ID,
+                license_dir='Licenses',
+            )
+            (ios_app / 'PrivacyInfo.xcprivacy').unlink()
+            self.assertEqual(verify_release.main(['--ios-app', str(ios_app)]), 1)
+
+    def test_missing_license_or_assets_car_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ios_app = create_valid_bundle(
+                root,
+                name='OpenScreen',
+                bundle_id=verify_release.DEFAULT_IOS_BUNDLE_ID,
+                license_dir='Licenses',
+            )
+            (ios_app / 'LICENSE').unlink()
+            self.assertEqual(verify_release.main(['--ios-app', str(ios_app)]), 1)
+
+            tvos_app = create_valid_bundle(
+                root,
+                name='OpenScreenTV',
+                bundle_id=verify_release.DEFAULT_TVOS_BUNDLE_ID,
+                license_dir='pairing',
+            )
+            (tvos_app / 'Assets.car').unlink()
+            self.assertEqual(verify_release.main(['--tvos-app', str(tvos_app)]), 1)
+
+    def test_wrong_bundle_id_or_missing_version_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ios_app = create_valid_bundle(
+                Path(tmp),
+                name='OpenScreen',
+                bundle_id='com.example.wrong',
+                license_dir='Licenses',
+            )
+            self.assertEqual(verify_release.main(['--ios-app', str(ios_app)]), 1)
+
+            write_plist(
+                ios_app / 'Info.plist',
+                {
+                    'CFBundleIdentifier': verify_release.DEFAULT_IOS_BUNDLE_ID,
+                    'CFBundleShortVersionString': '',
+                    'CFBundleVersion': '1',
+                },
+            )
+            self.assertEqual(verify_release.main(['--ios-app', str(ios_app)]), 1)
+
+    def test_xctest_leak_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ios_app = create_valid_bundle(
+                Path(tmp),
+                name='OpenScreen',
+                bundle_id=verify_release.DEFAULT_IOS_BUNDLE_ID,
+                license_dir='Licenses',
+            )
+            (ios_app / 'PlugIns' / 'LeakTests.xctest').mkdir(parents=True)
+            self.assertEqual(verify_release.main(['--ios-app', str(ios_app)]), 1)
+
+
+class GenerateProjectPreflightTests(unittest.TestCase):
+    def test_missing_xcodegen_fails_before_running(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            deps = repo / 'Dependencies'
+            deps.mkdir()
+            (deps / 'Package.resolved').write_text('{}')
+
+            called = []
+            rc = generate_project.generate_project(
+                repo,
+                which=lambda _cmd: None,
+                run=lambda *args, **kwargs: called.append(args),
+            )
+            self.assertEqual(rc, 1)
+            self.assertEqual(called, [])
+
+    def test_missing_package_resolved_fails_before_running(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            called = []
+            rc = generate_project.generate_project(
+                repo,
+                which=lambda _cmd: '/opt/homebrew/bin/xcodegen',
+                run=lambda *args, **kwargs: called.append(args),
+            )
+            self.assertEqual(rc, 1)
+            self.assertEqual(called, [])
+
+    def test_preflight_passes_when_requirements_exist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            deps = repo / 'Dependencies'
+            deps.mkdir()
+            (deps / 'Package.resolved').write_text('{"version": 2}')
+
+            called = []
+            rc = generate_project.generate_project(
+                repo,
+                which=lambda _cmd: '/opt/homebrew/bin/xcodegen',
+                run=lambda cmd, **kwargs: called.append((cmd, kwargs.get('cwd'))),
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(called, [(['xcodegen', 'generate'], repo)])
+            copied = repo / 'OpenScreen.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'
+            self.assertTrue(copied.is_file())
+            self.assertEqual(copied.read_text(), '{"version": 2}')
