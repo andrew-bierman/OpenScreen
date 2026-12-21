@@ -645,3 +645,46 @@ public struct SenderSessionReconciler: Sendable {
         }
     }
 }
+
+/// Where a sender command goes while the session identity may not be known yet.
+public enum PreSessionCommandRoute: Equatable, Sendable {
+    /// Wrap in session metadata and send through the serialised queue.
+    case versioned
+    /// Hold in the queue until the first session reply arrives.
+    case hold
+    /// The receiver never sends session replies, so send the bare command.
+    case unversioned
+}
+
+/// Decides how to route commands issued before the first session reply.
+/// The first status packet after approval is unsolicited; the second answers the initial `.status` command.
+/// If that answer carries no session reply, the receiver predates session versioning.
+public struct PreSessionCommandGate: Equatable, Sendable {
+    public private(set) var statusPacketsWithoutSession = 0
+    public private(set) var receiverLacksSessions = false
+
+    public init() {}
+
+    public mutating func noteStatusPacket(hasSessionResponse: Bool) {
+        guard !hasSessionResponse else { return }
+        statusPacketsWithoutSession += 1
+        if statusPacketsWithoutSession >= 2 { receiverLacksSessions = true }
+    }
+
+    public func route(sessionKnown: Bool) -> PreSessionCommandRoute {
+        if sessionKnown { return .versioned }
+        return receiverLacksSessions ? .unversioned : .hold
+    }
+}
+
+/// Short user-facing text for a command the sender could not complete, or nil when no notice is needed.
+public enum CommandDropNotice {
+    public static func message(for reason: SessionRejectionReason) -> String? {
+        switch reason {
+        case .sessionMismatch: return "The TV restarted. Send that again."
+        case .invalidCommand: return "The TV could not use that command."
+        case .staleRevision: return "The TV changed before that arrived. Send that again."
+        case .controllerConflict: return "Another phone is controlling this TV."
+        }
+    }
+}

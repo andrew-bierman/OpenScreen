@@ -52,9 +52,9 @@ The browser and receiver ship from the same source tree. The [release checklist]
 
 ## Full playback parity
 
-- [ ] Subtitles: authorized embedded/external WebVTT/SRT conversion, language selection, receiver capabilities and provider/license review. Lower priority. Shared `CastCore` types exist; connecting them is [#54](https://github.com/andrew-bierman/OpenScreen/issues/54).
+- [ ] Subtitles: external WebVTT/SRT tracks found by the browser are validated, converted and shown in the phone player (with a track picker) and on the native TV receiver (first track only; no TV-side picker). Open: embedded tracks, TV language selection, per-family receiver capabilities, hardware qualification and provider/license review. Lower priority.
 - [ ] Audio/codec differences, adaptive variant selection and live DVR window tests on each family.
-- [ ] Remote authoritative queue reconciliation, multiple-controller conflict/takeover and long-session stress tests. Shared `CastCore` types exist; connecting them is [#54](https://github.com/andrew-bierman/OpenScreen/issues/54).
+- [ ] Remote authoritative queue reconciliation, multiple-controller conflict/takeover and long-session stress tests. The native phone sender now sends versioned, serialised commands (commands issued before the first session reply are held and flushed after it; a restarted TV or rejected command shows a message). Open: a user-facing takeover control (the sender API exists, no UI calls it), long-session stress tests and hardware verification ([#54](https://github.com/andrew-bierman/OpenScreen/issues/54)).
 - [ ] Authenticated/expiring sources: document what each receiver can fetch without exporting account credentials.
 - [ ] Relay decision only after demonstrated source need; privacy, public API feasibility, costs and self-hosted deployment assessed first.
 

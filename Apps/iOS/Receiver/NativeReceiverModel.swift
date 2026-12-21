@@ -32,6 +32,7 @@ final class NativeReceiverModel {
     private var selectedFingerprint: String?
     private(set) var reconciler = SenderSessionReconciler()
     private var sessionID: SessionID?
+    private var preSessionGate = PreSessionCommandGate()
     private var commandQueue: [(command: ReceiverCommand, isPrivate: Bool, takeover: Bool)] = []
     private var inFlightCommand: (envelope: SessionCommandEnvelope, isPrivate: Bool, takeover: Bool, retriesRemaining: Int)?
 
@@ -186,9 +187,11 @@ final class NativeReceiverModel {
         connected = true
         self.status = status
         message = status.message ?? "Connected to \(selected.map(Self.name) ?? "TV")"
+        preSessionGate.noteStatusPacket(hasSessionResponse: packet.sessionResponse != nil)
         if let sessionWire = packet.sessionResponse {
             reconcileSessionResponse(sessionWire, status: status)
         }
+        flushHeldCommandsIfReady()
     }
 
     private func reconcileSessionResponse(_ wire: SessionResponseWire, status: ReceiverStatus) {
@@ -202,16 +205,17 @@ final class NativeReceiverModel {
             sessionID = snapshot.sessionID
             if inFlightCommand?.envelope.operationID == response.acknowledgedOperationID {
                 inFlightCommand = nil
-                dispatchNextCommand()
             }
+            dispatchNextCommand()
         case .rejected(let reason, let snapshot):
             if case .sessionMismatch = reason {
                 reconciler.adoptSession(snapshot)
                 sessionID = snapshot.sessionID
                 if inFlightCommand?.envelope.operationID == response.acknowledgedOperationID {
                     inFlightCommand = nil
-                    dispatchNextCommand()
+                    notifyDropped(reason)
                 }
+                dispatchNextCommand()
             } else if case .staleRevision = reason,
                       let inFlight = inFlightCommand,
                       inFlight.envelope.operationID == response.acknowledgedOperationID,
@@ -231,6 +235,7 @@ final class NativeReceiverModel {
                 ))
             } else if inFlightCommand?.envelope.operationID == response.acknowledgedOperationID {
                 inFlightCommand = nil
+                notifyDropped(reason)
                 dispatchNextCommand()
             }
         case .conflict(_, _):
@@ -280,12 +285,30 @@ final class NativeReceiverModel {
         case .addView, .enqueue: hasPrivateSources = hasPrivateSources || isPrivate
         default: break
         }
-        if sessionID == nil {
+        if preSessionGate.route(sessionKnown: sessionID != nil) == .unversioned {
             channel.send(ReceiverPacket(command: command))
             return
         }
+        // Held (no session yet) or versioned: both serialise through the queue; held commands flush after the first session reply.
         commandQueue.append((command, isPrivate, takeover))
         dispatchNextCommand()
+    }
+
+    private func notifyDropped(_ reason: SessionRejectionReason) {
+        if let notice = CommandDropNotice.message(for: reason) { message = notice }
+    }
+
+    /// Sends commands held before the first session reply, bare when the receiver has no session support.
+    private func flushHeldCommandsIfReady() {
+        switch preSessionGate.route(sessionKnown: sessionID != nil) {
+        case .hold: break
+        case .versioned: dispatchNextCommand()
+        case .unversioned:
+            guard let channel else { return }
+            let held = commandQueue
+            commandQueue.removeAll()
+            for item in held { channel.send(ReceiverPacket(command: item.command)) }
+        }
     }
 
     private func dispatchNextCommand() {
@@ -335,6 +358,7 @@ final class NativeReceiverModel {
         reconciler.handleDisconnect()
         commandQueue.removeAll()
         inFlightCommand = nil
+        preSessionGate = PreSessionCommandGate()
         requestID = nil
         accepted = false
         approvalDeadline?.cancel()

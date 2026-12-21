@@ -18,14 +18,14 @@ Updated 2026-12-19. **Documentation-verified** means an official source describe
 | Progressive/HLS playback | Verified homepage | AVPlayer direct URL path | Device/session/codec differences remain; source observation is not playback proof |
 | DASH and other formats | Detailed benchmark format coverage unverified | DASH labeled; Apple AVPlayer path rejects it | Receiver-specific format support open |
 | Play/pause/seek | Benchmark detailed controls behavior unverified | System local player and native receiver controls | Live seek windows and each hardware route need qualification |
-| Queues | Verified homepage/FAQ | Ephemeral phone queue and separate TV-authoritative queue | Full multi-controller/revision reconciliation remains open |
+| Queues | Verified homepage/FAQ | Ephemeral phone queue and separate TV-authoritative queue | Revision-checked, serialised commands are wired in the native sender; user-facing takeover, stress and hardware tests remain open |
 | Live streams | Verified homepage | HLS path and finite-duration guard in native receiver | Live DVR/window controls and endurance remain open |
-| Subtitles | Verified homepage | Not implemented | Lower-priority full-parity milestone retained |
+| Subtitles | Verified homepage | External WebVTT/SRT tracks: phone player picker; native TV shows the first track | Embedded tracks, TV track selection and hardware qualification open; lower-priority milestone retained |
 | Direct TV playback | Verified homepage/FAQ | Native tvOS receiver fetches selected source itself | Earlier native physical SD playback passed; new approval protocol and broader source/device qualification remain open |
 | Phone/cloud relay | Verified FAQ | Neither implemented | Needs source-specific feasibility, privacy and cost decision |
 | Cookies/headers/expiry | FAQ relay context confirms source-dependent work | No browser credential export; errors retain source/retry | Full authenticated/expiring-source compatibility open |
 | Discovery/pairing | Verified supported-device docs | AirPlay system picker; native Bonjour + mutual-certificate TLS, TV approval and remembered Keychain pins | New native approval flow has separate simulator/hardware gates; SDK discovery is not interchangeable |
-| Reconnection | FAQ troubleshooting verified; exact behavior unverified | Native status-first reconnection, no automatic restart, ephemeral source/queue | Full session identity/revision/takeover model and hardware background tests open |
+| Reconnection | FAQ troubleshooting verified; exact behavior unverified | Native status-first reconnection, no automatic restart, ephemeral source/queue | Session identity/revision checks are wired; takeover UI and hardware background tests open |
 | Privacy | Verified FAQ privacy modes | No app analytics/backend, ephemeral sources/queues, redacted display, private storage isolation | Release audit covers crash reports, multiwindow, snapshots and distribution |
 | Monetization | Benchmark has paid features; not copied | Free code, no IAP | Optional future IAP is outside current implementation |
 

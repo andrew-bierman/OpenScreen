@@ -469,3 +469,34 @@ import Testing
     #expect(claim.outcome == .applied)
     #expect(authority.activeControllerID == ControllerID("tls-phone"))
 }
+
+@Test func commandsHoldUntilTheFirstSessionReply() {
+    var gate = PreSessionCommandGate()
+    #expect(gate.route(sessionKnown: false) == .hold)
+    gate.noteStatusPacket(hasSessionResponse: false) // unsolicited status
+    #expect(gate.route(sessionKnown: false) == .hold)
+    #expect(gate.route(sessionKnown: true) == .versioned)
+}
+
+@Test func receiverWithoutSessionRepliesFallsBackToUnversioned() {
+    var gate = PreSessionCommandGate()
+    gate.noteStatusPacket(hasSessionResponse: false)
+    gate.noteStatusPacket(hasSessionResponse: false) // reply to .status carried no session
+    #expect(gate.route(sessionKnown: false) == .unversioned)
+    #expect(gate.route(sessionKnown: true) == .versioned)
+}
+
+@Test func sessionReplyNeverMarksReceiverAsLegacy() {
+    var gate = PreSessionCommandGate()
+    gate.noteStatusPacket(hasSessionResponse: false)
+    gate.noteStatusPacket(hasSessionResponse: true)
+    gate.noteStatusPacket(hasSessionResponse: true)
+    #expect(!gate.receiverLacksSessions)
+}
+
+@Test func dropNoticesAreSpecific() {
+    let a = SessionID("a"), b = SessionID("b")
+    #expect(CommandDropNotice.message(for: .sessionMismatch(expected: a, received: b)) == "The TV restarted. Send that again.")
+    #expect(CommandDropNotice.message(for: .invalidCommand)?.isEmpty == false)
+    #expect(CommandDropNotice.message(for: .staleRevision(current: .initial, expected: .initial)) != nil)
+}
