@@ -18,7 +18,6 @@ final class PlaybackController {
     @ObservationIgnored private var subtitleCues: [SubtitleCue] = []
     @ObservationIgnored private var subtitleTask: Task<Void, Never>?
     @ObservationIgnored private var timeObserver: Any?
-    private static let ephemeralSession = URLSession(configuration: .ephemeral)
     var destination: String { player.isExternalPlaybackActive ? "AirPlay" : "This iPhone or iPad" }
 
     init() {
@@ -85,9 +84,7 @@ final class PlaybackController {
             }
         }
         subtitleTask = Task { [weak self] in
-            guard let (data, response) = try? await Self.ephemeralSession.data(from: track.url),
-                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let text = String(data: data, encoding: .utf8),
+            guard let text = try? await SubtitleFetcher.fetchText(from: track.url),
                   let cues = try? SubtitleConverter.cues(from: text, format: track.format),
                   !Task.isCancelled
             else { return }

@@ -80,7 +80,7 @@ struct ReceiverPacket: Codable, Sendable {
 enum ReceiverWire {
     static let approvalService = "_openscreen2._tcp"
     static let service = "_openscreen._tcp"
-    static let maximum = 16_384
+    static let maximum = ReceiverWireLimit.maximum
     static func encode(_ packet: ReceiverPacket) throws -> Data {
         let body = try JSONEncoder().encode(packet)
         guard body.count <= maximum else { throw CocoaError(.coderInvalidValue) }

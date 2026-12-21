@@ -227,7 +227,7 @@ final class ReceiverHostTests: XCTestCase {
         let controllerA = ControllerID("fingerprint-a")
         let controllerB = ControllerID("fingerprint-b")
         let privateURL = try source("private")
-        let subURL = try XCTUnwrap(URL(string: "https://example.org/sub.vtt"))
+        let subURL = try XCTUnwrap(URL(string: "https://blocked.local/sub.vtt"))
         let subtitle = ReceiverSubtitle(url: subURL, language: "en", label: "English", format: "vtt")
 
         let loadResp = host.executeSessionCommand(
