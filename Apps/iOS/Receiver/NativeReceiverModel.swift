@@ -279,6 +279,26 @@ final class NativeReceiverModel {
         send(command, isPrivate: isPrivate, takeover: false)
     }
 
+    /// Sends load/enqueue with at most 16 subtitle tracks, dropping trailing tracks until the
+    /// encoded command fits one frame. The media itself always loads; if even the command
+    /// without subtitles cannot be sent, the user is told and nothing is sent.
+    func sendSource(_ candidate: MediaCandidate, enqueue: Bool) {
+        func build(_ subtitles: [ReceiverSubtitle]) -> ReceiverCommand {
+            enqueue
+                ? .enqueue(candidate.url, title: candidate.title, isPrivate: candidate.isPrivate, subtitles: subtitles)
+                : .load(candidate.url, title: candidate.title, isPrivate: candidate.isPrivate, subtitles: subtitles)
+        }
+        let bare = build([])
+        let tooLong = candidate.url.absoluteString.utf8.count > 8192
+            || (ReceiverWireLimit.encodedSize(of: bare).map { $0 > ReceiverWireLimit.maximum - ReceiverWireLimit.envelopeReserve } ?? true)
+        if tooLong { message = "That link is too long to send to the TV."; return }
+        guard bare.isValid else { message = "That link cannot be sent to the TV."; return }
+        // One invalid track must not wipe the others.
+        let all = candidate.subtitles.map(ReceiverSubtitle.init(track:)).filter { $0.subtitleTrack != nil }
+        let kept = SubtitleFetchPolicy.trimmed(all) { ReceiverWireLimit.fits(build($0)) }
+        send(build(kept), isPrivate: candidate.isPrivate)
+    }
+
     func sendWithTakeover(_ command: ReceiverCommand, isPrivate: Bool = false) {
         send(command, isPrivate: isPrivate, takeover: true)
     }
