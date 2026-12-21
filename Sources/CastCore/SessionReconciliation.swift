@@ -645,3 +645,51 @@ public struct SenderSessionReconciler: Sendable {
         }
     }
 }
+
+/// Where a sender command goes while the session identity may not be known yet.
+public enum PreSessionCommandRoute: Equatable, Sendable {
+    /// Wrap in session metadata and send through the serialised queue.
+    case versioned
+    /// Hold in the queue until the first session reply arrives.
+    case hold
+    /// The receiver never sends session replies, so send the bare command.
+    case unversioned
+}
+
+/// Decides how to route commands issued before the first session reply.
+/// The receiver also broadcasts bare status packets on its own schedule, so packet counts say nothing about
+/// session support. A receiver is treated as legacy only when no session reply arrives within a timeout
+/// after the sender asked for status.
+public struct PreSessionCommandGate: Equatable, Sendable {
+    public private(set) var sawSessionResponse = false
+    public private(set) var receiverLacksSessions = false
+
+    public init() {}
+
+    public mutating func noteSessionResponse() {
+        sawSessionResponse = true
+        receiverLacksSessions = false
+    }
+
+    /// Call when the reply window for the initial status request has passed.
+    public mutating func noteReplyTimeout() {
+        if !sawSessionResponse { receiverLacksSessions = true }
+    }
+
+    public func route(sessionKnown: Bool) -> PreSessionCommandRoute {
+        if sessionKnown { return .versioned }
+        return receiverLacksSessions ? .unversioned : .hold
+    }
+}
+
+/// Short user-facing text for a command the sender could not complete, or nil when no notice is needed.
+public enum CommandDropNotice {
+    public static func message(for reason: SessionRejectionReason) -> String? {
+        switch reason {
+        case .sessionMismatch: return "The TV restarted. Send that again."
+        case .invalidCommand: return "The TV could not use that command."
+        case .staleRevision: return "The TV changed before that arrived. Send that again."
+        case .controllerConflict: return "Another phone is controlling this TV."
+        }
+    }
+}

@@ -24,6 +24,9 @@ final class NativeReceiverModel {
     private var trust: DeviceTrustStore?
     private var discoveryDeadline: Task<Void, Never>?
     private var approvalDeadline: Task<Void, Never>?
+    private var sessionReplyDeadline: Task<Void, Never>?
+    /// Shown in place of status text until the next command, so the 1 Hz status broadcasts do not erase it.
+    private var pendingDropNotice: String?
     private var browser: NWBrowser?
     private var discoveryID = UUID()
     private var channel: SecureReceiverChannel?
@@ -32,6 +35,7 @@ final class NativeReceiverModel {
     private var selectedFingerprint: String?
     private(set) var reconciler = SenderSessionReconciler()
     private var sessionID: SessionID?
+    private var preSessionGate = PreSessionCommandGate()
     private var commandQueue: [(command: ReceiverCommand, isPrivate: Bool, takeover: Bool)] = []
     private var inFlightCommand: (envelope: SessionCommandEnvelope, isPrivate: Bool, takeover: Bool, retriesRemaining: Int)?
 
@@ -170,6 +174,7 @@ final class NativeReceiverModel {
                     } else {
                         channel.send(ReceiverPacket(command: .status))
                     }
+                    startSessionReplyDeadline(for: channel)
                 } catch { fail("Pairing information could not be saved. Try again.") }
             case .declined:
                 fail("Connection declined on the TV. Select it to request approval again.")
@@ -185,10 +190,13 @@ final class NativeReceiverModel {
         awaitingApproval = false
         connected = true
         self.status = status
-        message = status.message ?? "Connected to \(selected.map(Self.name) ?? "TV")"
+        message = pendingDropNotice ?? status.message ?? "Connected to \(selected.map(Self.name) ?? "TV")"
         if let sessionWire = packet.sessionResponse {
+            preSessionGate.noteSessionResponse()
+            sessionReplyDeadline?.cancel()
             reconcileSessionResponse(sessionWire, status: status)
         }
+        flushHeldCommandsIfReady()
     }
 
     private func reconcileSessionResponse(_ wire: SessionResponseWire, status: ReceiverStatus) {
@@ -202,16 +210,17 @@ final class NativeReceiverModel {
             sessionID = snapshot.sessionID
             if inFlightCommand?.envelope.operationID == response.acknowledgedOperationID {
                 inFlightCommand = nil
-                dispatchNextCommand()
             }
+            dispatchNextCommand()
         case .rejected(let reason, let snapshot):
             if case .sessionMismatch = reason {
                 reconciler.adoptSession(snapshot)
                 sessionID = snapshot.sessionID
                 if inFlightCommand?.envelope.operationID == response.acknowledgedOperationID {
                     inFlightCommand = nil
-                    dispatchNextCommand()
+                    notifyDropped(reason)
                 }
+                dispatchNextCommand()
             } else if case .staleRevision = reason,
                       let inFlight = inFlightCommand,
                       inFlight.envelope.operationID == response.acknowledgedOperationID,
@@ -231,6 +240,7 @@ final class NativeReceiverModel {
                 ))
             } else if inFlightCommand?.envelope.operationID == response.acknowledgedOperationID {
                 inFlightCommand = nil
+                notifyDropped(reason)
                 dispatchNextCommand()
             }
         case .conflict(_, _):
@@ -295,17 +305,48 @@ final class NativeReceiverModel {
 
     private func send(_ command: ReceiverCommand, isPrivate: Bool, takeover: Bool) {
         guard connected, let channel else { return }
+        pendingDropNotice = nil
         switch command {
         case .load: hasPrivateSources = isPrivate
         case .addView, .enqueue: hasPrivateSources = hasPrivateSources || isPrivate
         default: break
         }
-        if sessionID == nil {
+        // The legacy test pairing never receives session replies, so it always sends bare commands.
+        if mode == .legacyTest || preSessionGate.route(sessionKnown: sessionID != nil) == .unversioned {
             channel.send(ReceiverPacket(command: command))
             return
         }
+        // Held (no session yet) or versioned: both serialise through the queue; held commands flush after the first session reply.
         commandQueue.append((command, isPrivate, takeover))
         dispatchNextCommand()
+    }
+
+    /// A receiver that never answers the initial status request with a session reply predates session support.
+    private func startSessionReplyDeadline(for channel: SecureReceiverChannel) {
+        sessionReplyDeadline?.cancel()
+        sessionReplyDeadline = Task { [weak self, weak channel] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, let self, self.channel === channel, self.connected else { return }
+            self.preSessionGate.noteReplyTimeout()
+            self.flushHeldCommandsIfReady()
+        }
+    }
+
+    private func notifyDropped(_ reason: SessionRejectionReason) {
+        if let notice = CommandDropNotice.message(for: reason) { pendingDropNotice = notice; message = notice }
+    }
+
+    /// Sends commands held before the first session reply, bare when the receiver has no session support.
+    private func flushHeldCommandsIfReady() {
+        switch preSessionGate.route(sessionKnown: sessionID != nil) {
+        case .hold: break
+        case .versioned: dispatchNextCommand()
+        case .unversioned:
+            guard let channel else { return }
+            let held = commandQueue
+            commandQueue.removeAll()
+            for item in held { channel.send(ReceiverPacket(command: item.command)) }
+        }
     }
 
     private func dispatchNextCommand() {
@@ -355,6 +396,9 @@ final class NativeReceiverModel {
         reconciler.handleDisconnect()
         commandQueue.removeAll()
         inFlightCommand = nil
+        preSessionGate = PreSessionCommandGate()
+        sessionReplyDeadline?.cancel()
+        pendingDropNotice = nil
         requestID = nil
         accepted = false
         approvalDeadline?.cancel()
