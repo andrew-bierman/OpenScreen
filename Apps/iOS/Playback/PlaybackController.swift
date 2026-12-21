@@ -83,9 +83,8 @@ final class PlaybackController {
                 self.activeSubtitleText = self.subtitleCues.first { seconds >= $0.startSeconds && seconds <= $0.endSeconds }?.text
             }
         }
-        guard let mediaURL = queue.current?.url else { return }
         subtitleTask = Task { [weak self] in
-            guard let text = try? await SubtitleFetcher.fetchText(from: track.url, mediaURL: mediaURL),
+            guard let text = try? await SubtitleFetcher.fetchText(from: track.url),
                   let cues = try? SubtitleConverter.cues(from: text, format: track.format),
                   !Task.isCancelled
             else { return }

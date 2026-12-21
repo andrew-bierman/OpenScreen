@@ -83,7 +83,7 @@ final class ReceiverHost {
         player.replaceCurrentItem(with: AVPlayerItem(url: candidate.url))
         hasMedia = true
         player.play()
-        loadSubtitles(for: candidate.subtitles.first, mediaURL: candidate.url)
+        loadSubtitles(for: candidate.subtitles.first)
         recoverCurrentIfStalled()
     }
     private func recoverCurrentIfStalled() {
@@ -105,7 +105,7 @@ final class ReceiverHost {
             self.timeObserver = nil
         }
     }
-    private func loadSubtitles(for track: SubtitleTrack?, mediaURL: URL) {
+    private func loadSubtitles(for track: SubtitleTrack?) {
         clearSubtitles()
         guard let track else { return }
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
@@ -117,7 +117,7 @@ final class ReceiverHost {
             }
         }
         subtitleTask = Task { [weak self] in
-            guard let text = try? await SubtitleFetcher.fetchText(from: track.url, mediaURL: mediaURL),
+            guard let text = try? await SubtitleFetcher.fetchText(from: track.url),
                   let cues = try? SubtitleConverter.cues(from: text, format: track.format),
                   !Task.isCancelled
             else { return }

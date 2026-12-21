@@ -80,18 +80,12 @@ struct ReceiverPacket: Codable, Sendable {
 enum ReceiverWire {
     static let approvalService = "_openscreen2._tcp"
     static let service = "_openscreen._tcp"
-    static let maximum = 16_384
+    static let maximum = ReceiverWireLimit.maximum
     static func encode(_ packet: ReceiverPacket) throws -> Data {
         let body = try JSONEncoder().encode(packet)
         guard body.count <= maximum else { throw CocoaError(.coderInvalidValue) }
         var length = UInt32(body.count).bigEndian
         return withUnsafeBytes(of: &length) { Data($0) } + body
-    }
-    /// Room reserved for session metadata that wraps a command.
-    static let envelopeReserve = 1_024
-    static func fitsCommand(_ command: ReceiverCommand) -> Bool {
-        guard let body = try? JSONEncoder().encode(ReceiverPacket(command: command)) else { return false }
-        return body.count + envelopeReserve <= maximum
     }
     static func length(_ header: Data) -> Int? {
         guard header.count == 4 else { return nil }
