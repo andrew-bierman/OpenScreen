@@ -10,7 +10,7 @@ struct OpenScreenTVApp: App {
             ZStack {
                 ambientBackdrop
                 if host.multiview.isActive {
-                    MultiviewGrid(playback: host.multiview, onExit: { host.execute(.exitMultiview) })
+                    MultiviewGrid(playback: host.multiview, onExit: { host.executeLocal(.exitMultiview) })
                         .padding(.horizontal, 48)
                         .padding(.vertical, 36)
                 } else if host.hasMedia {

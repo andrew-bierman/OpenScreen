@@ -53,7 +53,7 @@ final class ReceiverHost {
     private func finishQueueItem(_ item: AVPlayerItem) {
         guard !multiview.isActive, item === player.currentItem, item !== endedItem else { return }
         endedItem = item
-        execute(.next)
+        executeLocal(.next)
     }
     private func exitMultiview() {
         multiview.exit(preservingQueuePlayer: true)
@@ -277,10 +277,16 @@ final class ReceiverHost {
         if leaveMultiview { exitMultiview() }
     }
 
+    /// Commands from the legacy pairing path and tests. Production remote commands arrive via
+    /// `executeSessionCommand` with an authenticated controller, so this must never act as the owner there.
     func execute(_ command: ReceiverCommand) {
-        // Legacy pairing and tests only. Production commands arrive via `executeSessionCommand`
-        // with an authenticated controller, so this must never act as the owner there.
         guard legacyPairingForTests else { return }
+        executeLocal(command)
+    }
+
+    /// Commands that originate on the TV itself: auto-advance at the end of an item and the on-screen
+    /// Multiview exit. They run with the current owner's authority, or without claiming ownership.
+    func executeLocal(_ command: ReceiverCommand) {
         if let owner = sessionAuthority.activeControllerID {
             _ = executeSessionCommand(command, controllerID: owner, metadata: nil)
         } else {

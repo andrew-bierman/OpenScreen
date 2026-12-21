@@ -204,4 +204,17 @@ final class MultiviewTests: XCTestCase {
         host.execute(.load(try source("main"), title: "Main"))
         XCTAssertEqual(host.status().queueCount, 0)
     }
+
+    /// The on-screen Exit and end-of-item advance run on production hosts, which are not in legacy mode.
+    func testOnScreenExitAndPublicMultiviewWorkOutsideLegacyPairing() throws {
+        let host = ReceiverHost()
+        defer { host.revoke() }
+        let owner = ControllerID("owner")
+        _ = session(host, .load(try source("pub-main"), title: "Public main"), as: owner)
+        _ = session(host, .addView(try source("pub-tile"), title: "Public tile"), as: owner)
+        XCTAssertTrue(host.multiview.isActive)
+        host.executeLocal(.exitMultiview)
+        XCTAssertFalse(host.multiview.isActive)
+        XCTAssertNil(host.status().tiles)
+    }
 }
