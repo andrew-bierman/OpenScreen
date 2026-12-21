@@ -45,6 +45,47 @@ final class BrowserIntegrationTests: XCTestCase {
         XCTAssertNil(BrowserRecord(url: try XCTUnwrap(URL(string: "https://user:secret@example.com/video")), title: "Example"))
     }
 
+    func testYouTubeVideosStayDistinctInBookmarksAndHistory() throws {
+        let suite = "BrowserQueryTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let a = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=AAAAAAAAAAA&si=tok&t=5#x"))
+        let b = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=BBBBBBBBBBB"))
+        let library = BrowserLibrary(defaults: defaults)
+        library.bookmark(url: a, title: "A")
+        library.bookmark(url: b, title: "B")
+        library.bookmark(url: a, title: "A again")
+        XCTAssertEqual(library.bookmarks.map(\.url.absoluteString), [
+            "https://www.youtube.com/watch?v=AAAAAAAAAAA",
+            "https://www.youtube.com/watch?v=BBBBBBBBBBB"
+        ])
+        library.visited(url: a, title: "")
+        library.visited(url: b, title: "")
+        library.fillMissingTitle("A title", for: a)
+        XCTAssertEqual(library.history.map(\.title), ["", "A title"])
+        let reloaded = BrowserLibrary(defaults: defaults)
+        XCTAssertEqual(reloaded.bookmarks.count, 2)
+        XCTAssertEqual(reloaded.history.count, 2)
+    }
+
+    func testPersistedStrippedAndUnsafeRecordsDecodeSafely() throws {
+        let suite = "BrowserLegacyTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let json = """
+        [{"id":"\(UUID().uuidString)","url":"https://www.youtube.com/watch","title":"Old"},
+         {"id":"\(UUID().uuidString)","url":"https://example.com/x?v=1&token=s#f","title":"Leaky"},
+         {"id":"\(UUID().uuidString)","url":"https://www.youtube.com/watch?v=a%26token%3Ds","title":"Evil"}]
+        """
+        defaults.set(Data(json.utf8), forKey: "browser.bookmarks")
+        let library = BrowserLibrary(defaults: defaults)
+        XCTAssertEqual(library.bookmarks.map(\.url.absoluteString), [
+            "https://www.youtube.com/watch",
+            "https://example.com/x",
+            "https://www.youtube.com/watch"
+        ])
+    }
+
     func testLibraryInsertionDeduplicationAndIndividualDeletionPersist() throws {
         let suite = "BrowserLibraryTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

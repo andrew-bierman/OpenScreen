@@ -14,7 +14,7 @@ SwiftUI owns navigation, forms, sheets and system typography. WKWebView bridges 
 
 ## Discovery is a bounded observation
 
-Document-start scripts run in every frame, observe video/source changes and media events, and gather URL hints from page APIs. Native code validates shape, size, scheme and navigation scope. Exact signed URLs are retained in memory for identity; user-visible addresses omit query strings and credentials. HLS quality parsing does not itself prove the media or child segments can play.
+Document-start scripts run in every frame, observe video/source changes and media events, and gather URL hints from page APIs. Native code validates shape, size, scheme and navigation scope. Exact signed URLs are retained in memory for identity; user-visible and saved addresses omit fragments, credentials and query strings, except an allowlist of plain-token content keys on named hosts (YouTube `v`, `list`; see `SavedAddressPolicy`). HLS quality parsing does not itself prove the media or child segments can play.
 
 WebKit does not offer unrestricted public interception of arbitrary HTTP(S) requests through WKURLSchemeHandler. Cross-origin frames, workers, opaque responses, MSE and protected players can hide URLs. The app reports those limits instead of using private APIs or decrypting content. See [browser research](../Research/browser-research.md).
 

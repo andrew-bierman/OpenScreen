@@ -21,7 +21,7 @@ struct BrowserLibraryView: View {
                     .disabled(!canBookmark)
                     .accessibilityHint("Saves the current page to bookmarks")
                 } footer: {
-                    Text("Saved addresses omit query strings and fragments to protect session tokens. Private pages are never saved.")
+                    Text("Saved addresses omit fragments and query strings to protect session tokens, except video and playlist IDs on YouTube. Private pages are never saved.")
                 }
 
                 Section("Bookmarks") {
