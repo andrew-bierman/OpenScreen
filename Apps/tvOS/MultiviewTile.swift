@@ -8,9 +8,11 @@ final class MultiviewTile: Identifiable {
     let title: String
     let player: AVPlayer
     let usesQueuePlayer: Bool
+    let isPrivate: Bool
     private let recovery = StalledLoadRecovery()
-    init(id: UUID = UUID(), url: URL, title: String, player: AVPlayer = AVPlayer(), usesQueuePlayer: Bool = false) {
+    init(id: UUID = UUID(), url: URL, title: String, player: AVPlayer = AVPlayer(), usesQueuePlayer: Bool = false, isPrivate: Bool = false) {
         self.id = id; self.url = url; self.title = title; self.player = player; self.usesQueuePlayer = usesQueuePlayer
+        self.isPrivate = isPrivate
     }
     func retry() {
         load()

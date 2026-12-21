@@ -100,7 +100,7 @@ struct NativeReceiverView: View {
                             if let limit = model.status?.multiviewLimit {
                                 Button("Add selected source to Multiview") {
                                     model.send(
-                                        .addView(candidate.url, title: candidate.title),
+                                        .addView(candidate.url, title: candidate.title, isPrivate: candidate.isPrivate),
                                         isPrivate: candidate.isPrivate)
                                 }
                                 .disabled((model.status?.tiles?.count ?? 0) >= limit)
