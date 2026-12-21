@@ -657,18 +657,23 @@ public enum PreSessionCommandRoute: Equatable, Sendable {
 }
 
 /// Decides how to route commands issued before the first session reply.
-/// The first status packet after approval is unsolicited; the second answers the initial `.status` command.
-/// If that answer carries no session reply, the receiver predates session versioning.
+/// The receiver also broadcasts bare status packets on its own schedule, so packet counts say nothing about
+/// session support. A receiver is treated as legacy only when no session reply arrives within a timeout
+/// after the sender asked for status.
 public struct PreSessionCommandGate: Equatable, Sendable {
-    public private(set) var statusPacketsWithoutSession = 0
+    public private(set) var sawSessionResponse = false
     public private(set) var receiverLacksSessions = false
 
     public init() {}
 
-    public mutating func noteStatusPacket(hasSessionResponse: Bool) {
-        guard !hasSessionResponse else { return }
-        statusPacketsWithoutSession += 1
-        if statusPacketsWithoutSession >= 2 { receiverLacksSessions = true }
+    public mutating func noteSessionResponse() {
+        sawSessionResponse = true
+        receiverLacksSessions = false
+    }
+
+    /// Call when the reply window for the initial status request has passed.
+    public mutating func noteReplyTimeout() {
+        if !sawSessionResponse { receiverLacksSessions = true }
     }
 
     public func route(sessionKnown: Bool) -> PreSessionCommandRoute {

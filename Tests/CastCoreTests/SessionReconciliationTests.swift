@@ -473,30 +473,52 @@ import Testing
 @Test func commandsHoldUntilTheFirstSessionReply() {
     var gate = PreSessionCommandGate()
     #expect(gate.route(sessionKnown: false) == .hold)
-    gate.noteStatusPacket(hasSessionResponse: false) // unsolicited status
-    #expect(gate.route(sessionKnown: false) == .hold)
     #expect(gate.route(sessionKnown: true) == .versioned)
+    gate.noteSessionResponse()
+    #expect(gate.route(sessionKnown: false) == .hold)
 }
 
-@Test func receiverWithoutSessionRepliesFallsBackToUnversioned() {
+@Test func receiverThatNeverRepliesFallsBackToUnversionedAfterTheTimeout() {
     var gate = PreSessionCommandGate()
-    gate.noteStatusPacket(hasSessionResponse: false)
-    gate.noteStatusPacket(hasSessionResponse: false) // reply to .status carried no session
+    #expect(gate.route(sessionKnown: false) == .hold)
+    gate.noteReplyTimeout()
     #expect(gate.route(sessionKnown: false) == .unversioned)
     #expect(gate.route(sessionKnown: true) == .versioned)
 }
 
-@Test func sessionReplyNeverMarksReceiverAsLegacy() {
+@Test func aSessionReplyBeforeTheTimeoutKeepsTheReceiverVersioned() {
     var gate = PreSessionCommandGate()
-    gate.noteStatusPacket(hasSessionResponse: false)
-    gate.noteStatusPacket(hasSessionResponse: true)
-    gate.noteStatusPacket(hasSessionResponse: true)
+    gate.noteSessionResponse()
+    gate.noteReplyTimeout()
     #expect(!gate.receiverLacksSessions)
+    // A late reply from a slow receiver also clears an earlier timeout.
+    var slow = PreSessionCommandGate()
+    slow.noteReplyTimeout()
+    slow.noteSessionResponse()
+    #expect(!slow.receiverLacksSessions)
+    #expect(slow.route(sessionKnown: false) == .hold)
+}
+
+@Test func aFreshGateHoldsAgainAfterAReconnect() {
+    var gate = PreSessionCommandGate()
+    gate.noteReplyTimeout()
+    gate = PreSessionCommandGate()
+    #expect(gate == PreSessionCommandGate())
+    #expect(gate.route(sessionKnown: false) == .hold)
 }
 
 @Test func dropNoticesAreSpecific() {
     let a = SessionID("a"), b = SessionID("b")
-    #expect(CommandDropNotice.message(for: .sessionMismatch(expected: a, received: b)) == "The TV restarted. Send that again.")
-    #expect(CommandDropNotice.message(for: .invalidCommand)?.isEmpty == false)
-    #expect(CommandDropNotice.message(for: .staleRevision(current: .initial, expected: .initial)) != nil)
+    let messages = [
+        CommandDropNotice.message(for: .sessionMismatch(expected: a, received: b)),
+        CommandDropNotice.message(for: .invalidCommand),
+        CommandDropNotice.message(for: .staleRevision(current: .initial, expected: .initial)),
+        CommandDropNotice.message(for: .controllerConflict(activeController: ControllerID("x"), requestingController: ControllerID("y")))
+    ]
+    #expect(messages == [
+        "The TV restarted. Send that again.",
+        "The TV could not use that command.",
+        "The TV changed before that arrived. Send that again.",
+        "Another phone is controlling this TV."
+    ])
 }
