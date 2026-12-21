@@ -34,12 +34,10 @@ struct BrowserRecord: Codable, Identifiable, Equatable {
         self.title = Self.sanitizeTitle(rawTitle)
     }
 
+    /// Persistence is intentionally lossy: query/fragment may contain bearer credentials,
+    /// so only reviewed non-secret query keys on known hosts survive (see SavedAddressPolicy).
     private static func sanitize(_ url: URL) -> URL? {
-        guard SafeURL.isNetworkMedia(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        // Persistence is intentionally lossy: query/fragment may contain bearer credentials.
-        parts.query = nil
-        parts.fragment = nil
-        return parts.url
+        SavedAddressPolicy.sanitize(url)
     }
 
     private static func sanitizeTitle(_ title: String) -> String {
