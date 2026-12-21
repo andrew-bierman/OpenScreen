@@ -20,6 +20,8 @@ final class ReceiverApprovalServer {
     var onSessionCommand: ((ReceiverCommand, ControllerID, SessionCommandMetadata?) -> (ReceiverStatus, SessionResponseWire?)?)?
     var onControllerDisconnected: ((ControllerID) -> Void)?
     var statusProvider: (() -> ReceiverStatus?)?
+    /// Per-controller status; takes precedence over `statusProvider` so private titles can be withheld from non-owners.
+    var viewerStatusProvider: ((ControllerID) -> ReceiverStatus?)?
 
     private let identity: DeviceIdentity
     private let trustStore: DeviceTrustStore
@@ -168,10 +170,16 @@ final class ReceiverApprovalServer {
     }
 
     func broadcastStatus() {
-        guard let status = statusProvider?() else { return }
         for client in clients.values where client.authorized {
-            client.channel.send(ReceiverPacket(status: status))
+            if let status = status(for: client) { client.channel.send(ReceiverPacket(status: status)) }
         }
+    }
+
+    private func status(for client: Client) -> ReceiverStatus? {
+        if let viewerStatusProvider, let fingerprint = client.channel.peerFingerprint {
+            return viewerStatusProvider(ControllerID(fingerprint))
+        }
+        return statusProvider?()
     }
 
     private func admit(_ connection: NWConnection) {
@@ -238,7 +246,7 @@ final class ReceiverApprovalServer {
         if pendingClientID == id { pending = nil; pendingClientID = nil }
         message = "Connected"
         respond(client, hello: hello, decision: .accepted)
-        if let status = statusProvider?() { client.channel.send(ReceiverPacket(status: status)) }
+        if let status = status(for: client) { client.channel.send(ReceiverPacket(status: status)) }
     }
 
     private func respond(_ client: Client, hello: PairingHello, decision: PairingDecision) {

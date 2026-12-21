@@ -135,4 +135,73 @@ final class MultiviewTests: XCTestCase {
         XCTAssertTrue(host.multiview.tiles.isEmpty)
         XCTAssertTrue(tiles.allSatisfy { $0.player.currentItem == nil })
     }
+
+    private func session(_ host: ReceiverHost, _ command: ReceiverCommand, as controller: ControllerID, takeover: Bool = false) -> SessionResponse? {
+        host.executeSessionCommand(
+            command, controllerID: controller,
+            metadata: SessionCommandMetadata(sessionID: host.sessionAuthority.sessionID, expectedRevision: nil, operationID: OperationID(), takeover: takeover)
+        )
+    }
+
+    func testOwnerDisconnectRemovesPrivateTilesAndLeavesMultiview() throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let owner = ControllerID("owner")
+        _ = session(host, .load(try source("priv-main"), title: "Secret main", isPrivate: true), as: owner)
+        _ = session(host, .addView(try source("priv-tile"), title: "Secret tile", isPrivate: true), as: owner)
+        XCTAssertTrue(host.multiview.isActive)
+        XCTAssertEqual(host.status(viewer: ControllerID("stranger")).tiles?.map(\.title), ["Private source", "Private source"])
+        XCTAssertEqual(host.status(viewer: ControllerID("stranger")).currentTitle, "Private source")
+        XCTAssertEqual(host.status(viewer: owner).tiles?.map(\.title), ["Secret main", "Secret tile"])
+
+        host.controllerDisconnected(owner)
+        XCTAssertFalse(host.multiview.isActive)
+        XCTAssertEqual(host.status().queueCount, 0)
+        XCTAssertNil(host.status().tiles)
+    }
+
+    func testNonOwnerDisconnectKeepsOwnersPrivateContent() throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let owner = ControllerID("owner")
+        _ = session(host, .load(try source("priv-main"), title: "Secret main", isPrivate: true), as: owner)
+        _ = session(host, .addView(try source("priv-tile"), title: "Secret tile", isPrivate: true), as: owner)
+        host.controllerDisconnected(ControllerID("bystander"))
+        XCTAssertEqual(host.multiview.tiles.count, 2)
+        XCTAssertEqual(host.status().queueCount, 1)
+        XCTAssertEqual(host.sessionAuthority.activeControllerID, owner)
+    }
+
+    func testTakeoverRemovesPreviousOwnersPrivateTilesButKeepsPublicOnes() throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let owner = ControllerID("owner")
+        _ = session(host, .load(try source("pub-main"), title: "Public main"), as: owner)
+        _ = session(host, .addView(try source("priv-tile"), title: "Secret tile", isPrivate: true), as: owner)
+        XCTAssertEqual(host.multiview.tiles.count, 2)
+        _ = session(host, .status, as: ControllerID("new"), takeover: true)
+        XCTAssertFalse(host.multiview.isActive, "Only the public queue tile remains, so Multiview exits")
+        XCTAssertEqual(host.status().queueCount, 1)
+    }
+
+    func testMultiviewQueueNavigationEnforcesOwnershipAndAcknowledges() throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let owner = ControllerID("owner")
+        _ = session(host, .load(try source("main"), title: "Main"), as: owner)
+        _ = session(host, .addView(try source("tile"), title: "Tile"), as: owner)
+        let intruder = try XCTUnwrap(session(host, .next, as: ControllerID("other")))
+        if case .rejected(.controllerConflict) = intruder.outcome {} else { XCTFail("Non-owner must be rejected, got \(intruder.outcome)") }
+        let ack = try XCTUnwrap(session(host, .removeCurrent, as: owner))
+        XCTAssertEqual(ack.outcome, .applied)
+        XCTAssertNotNil(ack.acknowledgedOperationID)
+        XCTAssertEqual(host.status().queueCount, 1, "Queue navigation is deferred while Multiview is active")
+    }
+
+    func testLegacyExecuteIsInertOutsideLegacyPairing() throws {
+        let host = ReceiverHost()
+        defer { host.revoke() }
+        host.execute(.load(try source("main"), title: "Main"))
+        XCTAssertEqual(host.status().queueCount, 0)
+    }
 }

@@ -32,7 +32,7 @@ public struct ReceiverSubtitle: Codable, Equatable, Sendable, CustomStringConver
 public enum ReceiverCommand: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     case load(URL, title: String, isPrivate: Bool = false, subtitles: [ReceiverSubtitle] = [])
     case enqueue(URL, title: String, isPrivate: Bool = false, subtitles: [ReceiverSubtitle] = [])
-    case addView(URL, title: String)
+    case addView(URL, title: String, isPrivate: Bool = false)
     case removeView(UUID)
     case focusAudio(UUID)
     case expandView(UUID)
@@ -88,7 +88,11 @@ public enum ReceiverCommand: Codable, Equatable, Sendable, CustomStringConvertib
             )
         case .addView:
             let nested = try container.nestedContainer(keyedBy: MediaPayloadKeys.self, forKey: .addView)
-            self = .addView(try nested.decode(URL.self, forKey: ._0), title: try nested.decode(String.self, forKey: .title))
+            self = .addView(
+                try nested.decode(URL.self, forKey: ._0),
+                title: try nested.decode(String.self, forKey: .title),
+                isPrivate: try nested.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
+            )
         case .removeView:
             let nested = try container.nestedContainer(keyedBy: SingleValueKeys.self, forKey: .removeView)
             self = .removeView(try nested.decode(UUID.self, forKey: ._0))
@@ -149,10 +153,11 @@ public enum ReceiverCommand: Codable, Equatable, Sendable, CustomStringConvertib
             try nested.encode(title, forKey: .title)
             if isPrivate { try nested.encode(isPrivate, forKey: .isPrivate) }
             if !subtitles.isEmpty { try nested.encode(subtitles, forKey: .subtitles) }
-        case .addView(let url, let title):
+        case .addView(let url, let title, let isPrivate):
             var nested = container.nestedContainer(keyedBy: MediaPayloadKeys.self, forKey: .addView)
             try nested.encode(url, forKey: ._0)
             try nested.encode(title, forKey: .title)
+            if isPrivate { try nested.encode(isPrivate, forKey: .isPrivate) }
         case .removeView(let id):
             var nested = container.nestedContainer(keyedBy: SingleValueKeys.self, forKey: .removeView)
             try nested.encode(id, forKey: ._0)
@@ -196,7 +201,7 @@ public enum ReceiverCommand: Codable, Equatable, Sendable, CustomStringConvertib
                 && title.utf8.count <= 2048
                 && subtitles.count <= 16
                 && subtitles.allSatisfy { $0.subtitleTrack != nil }
-        case .addView(let url, let title):
+        case .addView(let url, let title, _):
             SafeURL.isNetworkMedia(url) && title.utf8.count <= 2048
         case .seek(let value): value.isFinite && value >= 0 && value <= 31_536_000
         default: true
@@ -206,7 +211,7 @@ public enum ReceiverCommand: Codable, Equatable, Sendable, CustomStringConvertib
         switch self {
         case .load(let url, _, let isPrivate, _): "load(\(SafeURL.display(url))\(isPrivate ? ", private" : ""))"
         case .enqueue(let url, _, let isPrivate, _): "enqueue(\(SafeURL.display(url))\(isPrivate ? ", private" : ""))"
-        case .addView(let url, _): "addView(\(SafeURL.display(url)))"
+        case .addView(let url, _, let isPrivate): "addView(\(SafeURL.display(url))\(isPrivate ? ", private" : ""))"
         case .removeView(let id): "removeView(\(id))"
         case .focusAudio(let id): "focusAudio(\(id))"
         case .expandView(let id): "expandView(\(id))"

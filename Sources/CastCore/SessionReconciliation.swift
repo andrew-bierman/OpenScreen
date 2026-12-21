@@ -313,6 +313,37 @@ public struct ReceiverSessionAuthority: Sendable {
         return response
     }
 
+    /// Non-mutating admission check that mirrors `apply`'s session, validity, ownership, and revision
+    /// rules. Returns a rejection, or nil when `apply` would accept the envelope. Callers use it when
+    /// they must refuse or acknowledge a command without mutating the queue.
+    public func preflightRejection(_ envelope: SessionCommandEnvelope, at now: Date = Date()) -> SessionResponse? {
+        func rejected(_ reason: SessionRejectionReason) -> SessionResponse {
+            SessionResponse(snapshot: snapshot(at: now), acknowledgedOperationID: envelope.operationID, outcome: .rejected(reason))
+        }
+        guard envelope.sessionID.isValid, envelope.controllerID.isValid, envelope.operationID.isValid,
+              envelope.command.isValid else { return rejected(.invalidCommand) }
+        if envelope.sessionID != sessionID {
+            return rejected(.sessionMismatch(expected: sessionID, received: envelope.sessionID))
+        }
+        if let active = activeControllerID, active != envelope.controllerID {
+            return rejected(.controllerConflict(activeController: active, requestingController: envelope.controllerID))
+        }
+        if let expectedRevision = envelope.expectedRevision, expectedRevision != revision {
+            return rejected(.staleRevision(current: revision, expected: expectedRevision))
+        }
+        return nil
+    }
+
+    /// Acknowledges a command that was admitted but intentionally not applied (for example queue
+    /// navigation while Multiview owns playback). It changes no state and does not claim ownership.
+    public func acknowledgeWithoutApplying(_ envelope: SessionCommandEnvelope, at now: Date = Date()) -> SessionResponse {
+        preflightRejection(envelope, at: now) ?? SessionResponse(
+            snapshot: snapshot(at: now),
+            acknowledgedOperationID: envelope.operationID,
+            outcome: .applied
+        )
+    }
+
     /// Explicitly transfers active controller ownership and advances the session revision.
     public mutating func takeover(
         by controllerID: ControllerID,
@@ -643,5 +674,21 @@ public struct SenderSessionReconciler: Sendable {
             }
             return false
         }
+    }
+}
+
+/// Decides when a controller's private session content (queue items and Multiview tiles) must be removed.
+/// Pure so the receiver cannot wipe one controller's private content because another one left.
+public enum PrivateSessionCleanupPolicy {
+    /// A controller disconnected. `owner` is the active controller captured before ownership was released.
+    /// Content owned by nobody is cleaned up too, since no controller remains to hold it.
+    public static func shouldCleanUpOnDisconnect(disconnecting: ControllerID, owner: ControllerID?) -> Bool {
+        owner == nil || owner == disconnecting
+    }
+
+    /// A controller took over the session. Private content of a different (or absent) previous owner
+    /// is removed; a controller taking over its own session keeps its content.
+    public static func shouldCleanUpOnTakeover(previousOwner: ControllerID?, newOwner: ControllerID) -> Bool {
+        previousOwner != newOwner
     }
 }

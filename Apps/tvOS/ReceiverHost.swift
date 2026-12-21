@@ -38,6 +38,7 @@ final class ReceiverHost {
     private var subtitleCues: [SubtitleCue] = []
     private var subtitleTask: Task<Void, Never>?
     private var timeObserver: Any?
+    private static let redactedTitle = "Private source"
     private static let ephemeralSession = URLSession(configuration: .ephemeral)
     func observeEnd() {
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
@@ -188,22 +189,18 @@ final class ReceiverHost {
             let trust = try DeviceTrustStore(namespace: "org.openscreen.tv.trust.v2")
             approvalTrustStore = trust
             let server = ReceiverApprovalServer(identity: identity, trustStore: trust, displayName: "OpenScreen TV")
-            server.onCommand = { [weak self] command in
-                guard let self else { return nil }
-                self.execute(command)
-                return self.status()
-            }
+            // No `onCommand` fallback: every authorized command carries its TLS-derived controller
+            // identity through `onSessionCommand`, so nothing can act as the owner anonymously.
             server.onSessionCommand = { [weak self] command, controllerID, metadata in
                 guard let self else { return nil }
                 let response = self.executeSessionCommand(command, controllerID: controllerID, metadata: metadata)
-                return (self.status(), response.map(SessionResponseWire.init(from:)))
+                return (self.status(viewer: controllerID), response.map(SessionResponseWire.init(from:)))
             }
             server.onControllerDisconnected = { [weak self] controllerID in
-                guard let self else { return }
-                self.sessionAuthority.releaseOwnership(ifHeldBy: controllerID)
-                self.removePrivateItemsAndStopIfNeeded()
+                self?.controllerDisconnected(controllerID)
             }
-            server.statusProvider = { [weak self] in self?.status() }
+            server.statusProvider = { [weak self] in self?.status(viewer: nil) }
+            server.viewerStatusProvider = { [weak self] controllerID in self?.status(viewer: controllerID) }
             approvalServer = server
             #if DEBUG
             // UI automation uses an explicit port to isolate approval and playback from
@@ -248,15 +245,27 @@ final class ReceiverHost {
         sessionAuthority.markDisconnected()
         sessionAuthority.releaseOwnership()
         sessionAuthority.removePrivateItems()
+        queueItemIDs.removeAll()
         player.isMuted = false
         player.pause(); player.replaceCurrentItem(with: nil); hasMedia = false
         message = "Pairing revoked"
     }
 
+    func controllerDisconnected(_ controllerID: ControllerID) {
+        // Capture the owner before release: only the owner's departure may remove private content.
+        let owner = sessionAuthority.activeControllerID
+        sessionAuthority.releaseOwnership(ifHeldBy: controllerID)
+        if PrivateSessionCleanupPolicy.shouldCleanUpOnDisconnect(disconnecting: controllerID, owner: owner) {
+            removePrivateItemsAndStopIfNeeded()
+        }
+    }
+
     private func removePrivateItemsAndStopIfNeeded() {
+        let leaveMultiview = multiview.removePrivateTiles()
         let items = sessionAuthority.queue.items
         let index = sessionAuthority.playbackIndex
         let currentWasPrivate = items.indices.contains(index) && items[index].isPrivate
+        for item in items where item.isPrivate { queueItemIDs.removeValue(forKey: item.id) }
         sessionAuthority.removePrivateItems()
         if currentWasPrivate {
             clearSubtitles()
@@ -265,9 +274,13 @@ final class ReceiverHost {
             hasMedia = false
             if !sessionAuthority.queue.items.isEmpty { loadCurrent() }
         }
+        if leaveMultiview { exitMultiview() }
     }
 
     func execute(_ command: ReceiverCommand) {
+        // Legacy pairing and tests only. Production commands arrive via `executeSessionCommand`
+        // with an authenticated controller, so this must never act as the owner there.
+        guard legacyPairingForTests else { return }
         if let owner = sessionAuthority.activeControllerID {
             _ = executeSessionCommand(command, controllerID: owner, metadata: nil)
         } else {
@@ -300,22 +313,18 @@ final class ReceiverHost {
         let operationID = metadata?.operationID ?? OperationID()
         let isTakeover = metadata?.takeover == true
         if isTakeover {
+            let previousOwner = sessionAuthority.activeControllerID
             let takeoverResponse = sessionAuthority.takeover(
                 by: controllerID,
                 sessionID: targetSession,
                 operationID: OperationID("takeover:\(operationID.rawValue)")
             )
             if case .applied = takeoverResponse.outcome {
-                removePrivateItemsAndStopIfNeeded()
+                if PrivateSessionCleanupPolicy.shouldCleanUpOnTakeover(previousOwner: previousOwner, newOwner: controllerID) {
+                    removePrivateItemsAndStopIfNeeded()
+                }
             } else {
                 return takeoverResponse
-            }
-        }
-        if multiview.isActive {
-            switch command {
-            case .next, .retryCurrent, .removeCurrent, .seek:
-                return sessionAuthority.readStatus()
-            default: break
             }
         }
         let indexBefore = sessionAuthority.playbackIndex
@@ -326,6 +335,15 @@ final class ReceiverHost {
             controllerID: controllerID,
             command: command
         )
+        if multiview.isActive {
+            switch command {
+            case .next, .retryCurrent, .removeCurrent, .seek:
+                // Queue navigation waits for Multiview to exit. Ownership and revision are still
+                // enforced, and the controller gets an explicit acknowledgement or rejection.
+                return sessionAuthority.acknowledgeWithoutApplying(envelope)
+            default: break
+            }
+        }
         let response = sessionAuthority.apply(envelope, claimController: claimController)
         guard case .applied = response.outcome else {
             return response
@@ -341,14 +359,14 @@ final class ReceiverHost {
                 sessionAuthority.selectPlaybackIndex(sessionAuthority.queue.items.count - 1)
                 loadCurrent()
             }
-        case .addView(let url, let title):
+        case .addView(let url, let title, let isPrivate):
             let primary: MultiviewTile?
             let playingIndex = sessionAuthority.playbackIndex
             if sessionAuthority.queue.items.indices.contains(playingIndex), player.currentItem != nil {
                 let entry = sessionAuthority.queue.items[playingIndex]
-                primary = MultiviewTile(id: itemID(for: entry), url: entry.url, title: entry.title, player: player, usesQueuePlayer: true)
+                primary = MultiviewTile(id: itemID(for: entry), url: entry.url, title: entry.title, player: player, usesQueuePlayer: true, isPrivate: entry.isPrivate)
             } else { primary = nil }
-            multiview.add(url: url, title: title, primary: primary)
+            multiview.add(url: url, title: title, isPrivate: isPrivate, primary: primary)
         case .removeView(let id): multiview.remove(id)
         case .focusAudio(let id): multiview.focusAudio(id)
         case .expandView(let id): multiview.expand(id)
@@ -378,14 +396,22 @@ final class ReceiverHost {
         hasMedia = player.currentItem != nil
         return response
     }
-    func status() -> ReceiverStatus {
+    /// Status as seen by `viewer`. Private titles are shown only to the session owner; a nil viewer is
+    /// the local receiver UI.
+    func status(viewer: ControllerID? = nil) -> ReceiverStatus {
+        let redact = viewer != nil && viewer != sessionAuthority.activeControllerID
         var result = ReceiverPlaybackStatus.observe(player)
         result.multiviewLimit = MultiviewPlayback.limit
         if multiview.isActive {
             result.phase = "Multiview"
             result.message = nil
             result.duration = nil
-            result.tiles = multiview.statuses()
+            let privateTiles = redact ? multiview.privateTileIDs : []
+            result.tiles = multiview.statuses().map { tile in
+                privateTiles.contains(tile.id)
+                    ? ReceiverTileStatus(id: tile.id, title: Self.redactedTitle, phase: tile.phase, message: tile.message, hasAudio: tile.hasAudio)
+                    : tile
+            }
             result.expandedTileID = multiview.expandedTileID
         }
         if let notice = multiview.notice { result.message = notice }
@@ -393,7 +419,7 @@ final class ReceiverHost {
         result.queueCount = items.count
         if items.indices.contains(sessionAuthority.playbackIndex) {
             let current = items[sessionAuthority.playbackIndex]
-            result.currentTitle = current.title
+            result.currentTitle = redact && current.isPrivate ? Self.redactedTitle : current.title
             result.currentID = itemID(for: current)
         }
         return result
