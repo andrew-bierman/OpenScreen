@@ -8,7 +8,7 @@ OpenScreen and the OpenScreenTV companion are provided by Bierman Collective LLC
 
 The apps do not require an app account and have no app-operated backend or analytics service. Regular browsing uses persistent WebKit website storage. Bookmarks and bounded browsing history are stored locally. Private tabs use nonpersistent website storage and do not add history or bookmarks. Private mode does not hide activity from sites, network operators or a playback receiver.
 
-Visited websites receive ordinary requests and may use their own cookies and tracking. Selecting native TV playback sends the selected media address/title and playback commands to that receiver, which fetches the media directly. URLs can contain access tokens. Native playback does not forward browser cookies or headers. TV playback can continue after a private phone session closes.
+Visited websites receive ordinary requests and may use their own cookies and tracking. Selecting native TV playback sends the selected media address/title and playback commands to that receiver, which fetches the media directly. If the page exposed external subtitle files, their addresses are sent too, and the phone or TV requests them directly from the subtitle host (no browser cookies or headers). URLs can contain access tokens. Native playback does not forward browser cookies or headers. TV playback can continue after a private phone session closes.
 
 Native discovery advertises a service and public receiver identity on the local network. Pairing identities and remembered trust are stored in Keychain; Forget removes remembered trust. No developer-operated relay receives this traffic.
 
