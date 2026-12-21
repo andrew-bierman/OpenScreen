@@ -44,6 +44,142 @@ final class MultiviewTests: XCTestCase {
         XCTAssertTrue(host.player.currentItem === original)
         XCTAssertFalse(host.player.isMuted)
     }
+
+    /// Receiver-side regression guard for the grid UI test: expanding one tile and restoring the grid
+    /// must leave every player and item in place (no reload) and every live playhead advancing.
+    /// It does not cover the SwiftUI layer detach and reattach; only the UI test exercises that.
+    func testLiveTilesKeepAdvancingAcrossExpandAndRestore() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let run = UUID().uuidString
+        let urls = try (0..<4).map { try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/live.m3u8?run=\(run)&tile=\($0)")) }
+        host.execute(.load(urls[0], title: "Live 1"))
+        for index in 1...3 { host.execute(.addView(urls[index], title: "Live \(index + 1)")) }
+        await wait { host.multiview.statuses().count == 4 && host.multiview.statuses().allSatisfy { $0.phase == "Playing" } }
+        XCTAssertEqual(host.multiview.tiles.count, 4)
+        XCTAssertTrue(host.multiview.statuses().allSatisfy { $0.phase == "Playing" }, "Tiles never all reached Playing: \(host.multiview.statuses().map(\.phase))")
+        let tiles = host.multiview.tiles
+        let items = tiles.map { $0.player.currentItem }
+        let selected = try XCTUnwrap(tiles.last)
+        host.execute(.expandView(selected.id))
+        XCTAssertEqual(host.status().expandedTileID, selected.id)
+        host.execute(.restoreGrid)
+        XCTAssertNil(host.status().expandedTileID)
+        for (tile, item) in zip(tiles, items) {
+            XCTAssertTrue(tile.player.currentItem === item, "\(tile.title) was reloaded by expand/restore")
+        }
+        let before = tiles.map { $0.player.currentTime().seconds }
+        XCTAssertTrue(before.allSatisfy(\.isFinite), "Playhead not finite before sampling: \(before)")
+        await wait(seconds: 60) {
+            zip(before, tiles).allSatisfy { $1.player.currentTime().seconds > $0 + 1 }
+        }
+        for (start, tile) in zip(before, tiles) {
+            let now = tile.player.currentTime().seconds
+            XCTAssertTrue(now.isFinite, "\(tile.title) playhead is not finite")
+            XCTAssertGreaterThan(now, start + 1, "\(tile.title) stopped advancing after restore")
+            XCTAssertEqual(ReceiverPlaybackStatus.observe(tile.player).phase, "Playing")
+        }
+    }
+
+    private func liveGrid(_ host: ReceiverHost, count: Int = 4) async throws {
+        let run = UUID().uuidString
+        let urls = try (0..<count).map { try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/live.m3u8?run=\(run)&tile=\($0)")) }
+        host.execute(.load(urls[0], title: "Live 1"))
+        for index in 1..<count { host.execute(.addView(urls[index], title: "Live \(index + 1)")) }
+        await wait { host.multiview.statuses().count == count && host.multiview.statuses().allSatisfy { $0.phase == "Playing" } }
+        XCTAssertEqual(host.multiview.statuses().map(\.phase), Array(repeating: "Playing", count: count))
+        host.multiview.resumeChecks = [.milliseconds(200), .milliseconds(400)]
+    }
+    /// Detaching video layers on expand/restore can leave players the user never paused in the paused
+    /// state. The system pause may land after restore, so the grid re-checks a few times and resumes them.
+    func testSystemPausedTilesResumeAfterRestore() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        try await liveGrid(host)
+        let tiles = host.multiview.tiles
+        host.execute(.expandView(try XCTUnwrap(tiles.last).id))
+        host.execute(.restoreGrid)
+        XCTAssertTrue(host.multiview.hasPendingResumeChecks)
+        tiles[1].player.pause()
+        tiles[3].player.pause()
+        await wait(seconds: 30) { host.multiview.statuses().allSatisfy { $0.phase == "Playing" } }
+        XCTAssertEqual(host.multiview.statuses().map(\.phase), Array(repeating: "Playing", count: 4))
+    }
+    func testUserPauseStaysPausedAcrossExpandAndRestore() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        try await liveGrid(host)
+        host.execute(.pause)
+        XCTAssertTrue(host.multiview.isUserPaused)
+        XCTAssertFalse(host.multiview.hasPendingResumeChecks)
+        let tiles = host.multiview.tiles
+        host.execute(.expandView(try XCTUnwrap(tiles.last).id))
+        host.execute(.restoreGrid)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertTrue(tiles.allSatisfy { $0.player.timeControlStatus == .paused }, "A user pause must survive expand/restore")
+        host.execute(.play)
+        XCTAssertFalse(host.multiview.isUserPaused)
+        await wait(seconds: 30) { host.multiview.statuses().allSatisfy { $0.phase == "Playing" } }
+        XCTAssertEqual(host.multiview.statuses().map(\.phase), Array(repeating: "Playing", count: 4))
+    }
+    func testPrimaryPausedBeforeMultiviewStaysPausedAndNewTileFollows() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let run = UUID().uuidString
+        let urls = try (0..<2).map { try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/live.m3u8?run=\(run)&tile=\($0)")) }
+        host.execute(.load(urls[0], title: "Live 1"))
+        await wait { host.status().phase == "Playing" }
+        host.execute(.pause) // Not in Multiview yet, so this pauses the player directly.
+        XCTAssertEqual(host.player.timeControlStatus, .paused)
+        host.execute(.addView(urls[1], title: "Live 2"))
+        host.multiview.resumeChecks = [.milliseconds(200), .milliseconds(400)]
+        XCTAssertTrue(host.multiview.isUserPaused, "The primary's pause is the user's intent")
+        let tiles = host.multiview.tiles
+        XCTAssertEqual(tiles.count, 2)
+        host.execute(.expandView(tiles[1].id))
+        host.execute(.restoreGrid)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertTrue(tiles.allSatisfy { $0.player.timeControlStatus == .paused }, "Primary and the added tile must stay paused")
+        host.execute(.play)
+        await wait(seconds: 30) { host.multiview.statuses().allSatisfy { $0.phase == "Playing" } }
+        XCTAssertEqual(host.multiview.statuses().map(\.phase), ["Playing", "Playing"])
+    }
+    func testTileAddedWhileUserPausedIsPausedAndStaysPaused() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        try await liveGrid(host, count: 2)
+        host.execute(.pause)
+        host.execute(.addView(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/live.m3u8?added=\(UUID().uuidString)")), title: "Added"))
+        let tiles = host.multiview.tiles
+        XCTAssertEqual(tiles.count, 3)
+        XCTAssertTrue(host.multiview.isUserPaused)
+        host.execute(.expandView(tiles[2].id))
+        host.execute(.restoreGrid)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertTrue(tiles.allSatisfy { $0.player.timeControlStatus == .paused })
+        host.execute(.play)
+        await wait(seconds: 30) { host.multiview.statuses().allSatisfy { $0.phase == "Playing" } }
+        XCTAssertEqual(host.multiview.statuses().map(\.phase), Array(repeating: "Playing", count: 3))
+    }
+    func testResumeChecksFinishAndStopBeingPending() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        try await liveGrid(host)
+        host.execute(.expandView(try XCTUnwrap(host.multiview.tiles.last).id))
+        XCTAssertTrue(host.multiview.hasPendingResumeChecks)
+        await wait(seconds: 10) { !host.multiview.hasPendingResumeChecks }
+        XCTAssertFalse(host.multiview.hasPendingResumeChecks)
+    }
+    func testExitCancelsPendingResumeChecks() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        try await liveGrid(host)
+        host.execute(.expandView(try XCTUnwrap(host.multiview.tiles.last).id))
+        XCTAssertTrue(host.multiview.hasPendingResumeChecks)
+        host.execute(.exitMultiview)
+        XCTAssertFalse(host.multiview.hasPendingResumeChecks)
+        XCTAssertTrue(host.multiview.tiles.isEmpty)
+    }
     func testSlowFirstPlaylistRecoversInEveryTile() async throws {
         let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }
