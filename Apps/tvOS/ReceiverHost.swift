@@ -244,8 +244,9 @@ final class ReceiverHost {
         clearSubtitles()
         sessionAuthority.markDisconnected()
         sessionAuthority.releaseOwnership()
+        // The public queue survives a revoke for an explicit retry, so only private items lose their IDs.
+        for item in sessionAuthority.queue.items where item.isPrivate { queueItemIDs.removeValue(forKey: item.id) }
         sessionAuthority.removePrivateItems()
-        queueItemIDs.removeAll()
         player.isMuted = false
         player.pause(); player.replaceCurrentItem(with: nil); hasMedia = false
         message = "Pairing revoked"
