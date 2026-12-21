@@ -278,11 +278,13 @@ final class NativeReceiverModel {
                 ? .enqueue(candidate.url, title: candidate.title, isPrivate: candidate.isPrivate, subtitles: subtitles)
                 : .load(candidate.url, title: candidate.title, isPrivate: candidate.isPrivate, subtitles: subtitles)
         }
-        guard ReceiverWireLimit.fits(build([])) else {
-            message = "That link is too long to send to the TV."
-            return
-        }
-        let all = candidate.subtitles.map(ReceiverSubtitle.init(track:))
+        let bare = build([])
+        let tooLong = candidate.url.absoluteString.utf8.count > 8192
+            || (ReceiverWireLimit.encodedSize(of: bare).map { $0 > ReceiverWireLimit.maximum - ReceiverWireLimit.envelopeReserve } ?? true)
+        if tooLong { message = "That link is too long to send to the TV."; return }
+        guard bare.isValid else { message = "That link cannot be sent to the TV."; return }
+        // One invalid track must not wipe the others.
+        let all = candidate.subtitles.map(ReceiverSubtitle.init(track:)).filter { $0.subtitleTrack != nil }
         let kept = SubtitleFetchPolicy.trimmed(all) { ReceiverWireLimit.fits(build($0)) }
         send(build(kept), isPrivate: candidate.isPrivate)
     }

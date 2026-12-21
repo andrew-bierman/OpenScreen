@@ -38,12 +38,27 @@ public enum SubtitleFetchPolicy {
             && !(current.scheme?.lowercased() == "https" && next.scheme?.lowercased() == "http")
     }
 
-    /// Lexical check plus name resolution: every resolved address must be public.
-    public static func isFetchable(_ url: URL, resolver: SubtitleHostResolver) async -> Bool {
+    /// Lexical check plus name resolution: every resolved address must be a numeric literal
+    /// and public. The lookup is bounded by `timeout` even if the resolver never returns.
+    public static func isFetchable(
+        _ url: URL, resolver: @escaping SubtitleHostResolver, timeout: TimeInterval = resolveTimeout
+    ) async -> Bool {
         guard isFetchable(url), let host = normalizedHost(url) else { return false }
         if isIPLiteral(host) { return true }
-        guard let addresses = try? await resolver(host), !addresses.isEmpty else { return false }
-        return addresses.allSatisfy(isPublicHost)
+        guard let addresses = try? await SubtitleFetcher.resolve(host, with: resolver, timeout: timeout),
+              !addresses.isEmpty else { return false }
+        return addresses.allSatisfy { isStrictNumericAddress($0) && isPublicHost($0) }
+    }
+
+    /// True only for strict IPv4 dotted-quad or IPv6 text (optional `%zone`), never a name.
+    static func isStrictNumericAddress(_ text: String) -> Bool {
+        if text.contains(":") {
+            let bare = text.split(separator: "%", maxSplits: 1).first.map(String.init) ?? text
+            var a6 = in6_addr()
+            return inet_pton(AF_INET6, bare, &a6) == 1
+        }
+        var a4 = in_addr()
+        return inet_pton(AF_INET, text, &a4) == 1
     }
 
     /// Streaming byte cap helper: true when `current + incoming` still fits.
@@ -84,6 +99,8 @@ public enum SubtitleFetchPolicy {
             let value = UInt32(bigEndian: v4.s_addr)
             return isPublicIPv4(UInt8(value >> 24), UInt8((value >> 16) & 255), UInt8((value >> 8) & 255), UInt8(value & 255))
         }
+        guard host.unicodeScalars.allSatisfy({ ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "." || $0 == "-" || $0 == "_" })
+        else { return false }
         if host.allSatisfy({ $0.isNumber || $0 == "." || $0 == "x" }) && host.first?.isNumber == true { return false }
         for suffix in reservedSuffixes where host == suffix || host.hasSuffix("." + suffix) { return false }
         return host.contains(".")
@@ -103,6 +120,9 @@ public enum SubtitleFetchPolicy {
         case (192, 168): return false
         case (192, 0) where c == 0 || c == 2: return false
         case (192, 88) where c == 99: return false
+        case (192, 31) where c == 196: return false
+        case (192, 52) where c == 193: return false
+        case (192, 175) where c == 48: return false
         case (198, 51) where c == 100: return false
         case (203, 0) where c == 113: return false
         case (198, 18...19): return false
@@ -123,6 +143,8 @@ public enum SubtitleFetchPolicy {
         if b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8 { return false }      // 2001:db8::/32
         if b[0] == 0 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && b[4] == 0 && b[5] == 1 { return false } // 64:ff9b:1::/48
         if b[0] == 0x01 && b[1..<8].allSatisfy({ $0 == 0 }) { return false }                  // 100::/64
+        if b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && (b[3] & 0xf0) == 0x10 { return false } // 2001:10::/28
+        if b[0] == 0x26 && b[1] == 0x20 && b[2] == 0 && b[3] == 0x4f && b[4] == 0x80 && b[5] == 0 { return false } // 2620:4f:8000::/48
         let mapped = b[0..<10].allSatisfy { $0 == 0 } && b[10] == 0xff && b[11] == 0xff       // ::ffff:a.b.c.d
         let compatible = b[0..<12].allSatisfy { $0 == 0 }                                     // ::a.b.c.d
         let nat64 = b[0] == 0 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && b[4..<12].allSatisfy { $0 == 0 }
@@ -149,30 +171,93 @@ public enum SubtitleFetchError: Error, Equatable, Sendable {
     case blockedHost, badStatus, tooLarge, notText, network, resolutionFailed
 }
 
+/// Resumes a continuation exactly once, even if the result arrives before the continuation is stored.
+final class ResumeOnce<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Error>?
+    private var pending: Result<T, Error>?
+    private var done = false
+    func set(_ c: CheckedContinuation<T, Error>) {
+        lock.lock()
+        if let pending { lock.unlock(); c.resume(with: pending); return }
+        continuation = c; lock.unlock()
+    }
+    func resume(with result: Result<T, Error>) {
+        lock.lock()
+        if done { lock.unlock(); return }
+        done = true
+        if let c = continuation { continuation = nil; lock.unlock(); c.resume(with: result) }
+        else { pending = result; lock.unlock() }
+    }
+}
+
 /// Fetches subtitle text under `SubtitleFetchPolicy`. Thrown errors never carry a URL.
+///
+/// Connections bypass system proxies (`connectionProxyDictionary = [:]`) on purpose so the local
+/// resolver check and the peer-address check describe the real connection. Behind a system
+/// proxy that therefore means the proxy is not used for subtitle fetches.
 public enum SubtitleFetcher {
-    /// Resolves with getaddrinfo on a background queue and gives up after `resolveTimeout`.
+    /// Resolves with getaddrinfo on a bounded pool (at most 4 lookups at once, coalesced per host).
     public static let systemResolver: SubtitleHostResolver = { host in
-        try await withCheckedThrowingContinuation { continuation in
-            let once = ResumeOnce(continuation)
-            DispatchQueue.global(qos: .utility).async { once.resume(with: Result { try lookup(host) }) }
-            DispatchQueue.global().asyncAfter(deadline: .now() + SubtitleFetchPolicy.resolveTimeout) {
-                once.resume(with: .failure(SubtitleFetchError.resolutionFailed))
+        let once = ResumeOnce<[String]>()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<[String], Error>) in
+                once.set(c)
+                ResolverGate.shared.submit(host, once)
             }
-        }
+        } onCancel: { once.resume(with: .failure(CancellationError())) }
     }
 
-    private final class ResumeOnce: @unchecked Sendable {
+    /// Runs `resolver` unstructured so a resolver that ignores cancellation cannot hang the caller.
+    static func resolve(_ host: String, with resolver: @escaping SubtitleHostResolver, timeout: TimeInterval) async throws -> [String] {
+        let once = ResumeOnce<[String]>()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<[String], Error>) in
+                once.set(c)
+                let worker = Task {
+                    do { once.resume(with: .success(try await resolver(host))) }
+                    catch { once.resume(with: .failure(error)) }
+                }
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                    once.resume(with: .failure(SubtitleFetchError.resolutionFailed)); worker.cancel()
+                }
+            }
+        } onCancel: { once.resume(with: .failure(CancellationError())) }
+    }
+
+    private final class ResolverGate: @unchecked Sendable {
+        static let shared = ResolverGate()
+        static let maxConcurrent = 4
+        private let queue = DispatchQueue(label: "openscreen.subtitle.resolve", qos: .utility, attributes: .concurrent)
         private let lock = NSLock()
-        private var continuation: CheckedContinuation<[String], Error>?
-        init(_ continuation: CheckedContinuation<[String], Error>) { self.continuation = continuation }
-        func resume(with result: Result<[String], Error>) {
-            lock.lock(); let c = continuation; continuation = nil; lock.unlock()
-            c?.resume(with: result)
+        private var waiters: [String: [ResumeOnce<[String]>]] = [:]
+        private var order: [String] = []
+        private var running = 0
+
+        func submit(_ host: String, _ once: ResumeOnce<[String]>) {
+            lock.lock()
+            if waiters[host] != nil { waiters[host]!.append(once) }
+            else { waiters[host] = [once]; order.append(host) }
+            lock.unlock()
+            pump()
+        }
+
+        private func pump() {
+            lock.lock()
+            while running < Self.maxConcurrent, !order.isEmpty {
+                let host = order.removeFirst(); running += 1
+                queue.async { [self] in
+                    let result = Result { try SubtitleFetcher.lookup(host) }
+                    lock.lock(); let all = waiters.removeValue(forKey: host) ?? []; running -= 1; lock.unlock()
+                    all.forEach { $0.resume(with: result) }
+                    pump()
+                }
+            }
+            lock.unlock()
         }
     }
 
-    private static func lookup(_ host: String) throws -> [String] {
+    static func lookup(_ host: String) throws -> [String] {
         var hints = addrinfo()
         hints.ai_family = AF_UNSPEC
         hints.ai_socktype = SOCK_STREAM
@@ -182,11 +267,15 @@ public enum SubtitleFetcher {
         var results: [String] = []
         var node: UnsafeMutablePointer<addrinfo>? = first
         while let current = node {
-            var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            if let addr = current.pointee.ai_addr,
-               getnameinfo(addr, current.pointee.ai_addrlen, &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 {
-                results.append(String(cString: buffer))
+            let family = current.pointee.ai_family
+            guard family == AF_INET || family == AF_INET6, let addr = current.pointee.ai_addr else {
+                throw SubtitleFetchError.resolutionFailed
             }
+            var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(addr, current.pointee.ai_addrlen, &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else {
+                throw SubtitleFetchError.resolutionFailed
+            }
+            results.append(String(cString: buffer))
             node = current.pointee.ai_next
         }
         return results
@@ -195,39 +284,66 @@ public enum SubtitleFetcher {
     public static func fetchText(
         from url: URL,
         resolver: @escaping SubtitleHostResolver = SubtitleFetcher.systemResolver,
-        configuration: URLSessionConfiguration = .ephemeral
+        configuration: URLSessionConfiguration = .ephemeral,
+        resolveTimeout: TimeInterval = SubtitleFetchPolicy.resolveTimeout
     ) async throws -> String {
-        guard await SubtitleFetchPolicy.isFetchable(url, resolver: resolver) else { throw SubtitleFetchError.blockedHost }
+        try Task.checkCancellation()
+        let allowed = await SubtitleFetchPolicy.isFetchable(url, resolver: resolver, timeout: resolveTimeout)
+        try Task.checkCancellation()
+        guard allowed else { throw SubtitleFetchError.blockedHost }
         configuration.timeoutIntervalForRequest = SubtitleFetchPolicy.requestTimeout
         configuration.timeoutIntervalForResource = SubtitleFetchPolicy.resourceTimeout
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.httpShouldSetCookies = false
-        let delegate = FetchDelegate(resolver: resolver)
+        configuration.connectionProxyDictionary = [:]
+        let delegate = FetchDelegate(resolver: resolver, resolveTimeout: resolveTimeout)
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
+        defer { session.invalidateAndCancel(); delegate.cancel() }
         var request = URLRequest(url: url, timeoutInterval: SubtitleFetchPolicy.requestTimeout)
         request.httpShouldHandleCookies = false
+        let task = session.dataTask(with: request)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                delegate.begin(continuation)
-                session.dataTask(with: request).resume()
+                if delegate.begin(continuation, task: task) { task.resume() }
             }
-        } onCancel: { session.invalidateAndCancel() }
+        } onCancel: { delegate.cancel() }
     }
 
     private final class FetchDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         private let resolver: SubtitleHostResolver
+        private let resolveTimeout: TimeInterval
         private let lock = NSLock()
         private var continuation: CheckedContinuation<String, Error>?
+        private var task: URLSessionTask?
+        private var redirectTask: Task<Void, Never>?
+        private var cancelled = false
         private var data = Data()
         private var failure: SubtitleFetchError?
         private var hops = 0
 
-        init(resolver: @escaping SubtitleHostResolver) { self.resolver = resolver }
+        init(resolver: @escaping SubtitleHostResolver, resolveTimeout: TimeInterval) {
+            self.resolver = resolver; self.resolveTimeout = resolveTimeout
+        }
 
-        func begin(_ continuation: CheckedContinuation<String, Error>) {
-            lock.lock(); self.continuation = continuation; lock.unlock()
+        /// Returns false (after resuming with CancellationError) if cancellation already happened.
+        func begin(_ continuation: CheckedContinuation<String, Error>, task: URLSessionTask) -> Bool {
+            lock.lock()
+            if cancelled { lock.unlock(); continuation.resume(throwing: CancellationError()); return false }
+            self.continuation = continuation; self.task = task
+            lock.unlock()
+            return true
+        }
+
+        /// Safe at any time: resumes the stored continuation exactly once and cancels in-flight work.
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            let c = continuation; continuation = nil
+            let t = task; let r = redirectTask; redirectTask = nil
+            lock.unlock()
+            c?.resume(throwing: CancellationError())
+            r?.cancel(); t?.cancel()
         }
 
         private func fail(_ error: SubtitleFetchError) {
@@ -265,21 +381,30 @@ public enum SubtitleFetcher {
                   SubtitleFetchPolicy.isRedirectAllowed(from: from, to: to, hops: hop) else {
                 fail(.blockedHost); completionHandler(nil); task.cancel(); return
             }
-            // Resolve before allowing the redirect; the handler may be called asynchronously.
-            let resolver = self.resolver
-            Task { [weak self] in
-                if await SubtitleFetchPolicy.isFetchable(to, resolver: resolver) {
+            // Resolve before allowing the redirect; the handler is called exactly once, possibly later.
+            let resolver = self.resolver, timeout = resolveTimeout
+            let resolution = Task { [weak self] in
+                let ok = await SubtitleFetchPolicy.isFetchable(to, resolver: resolver, timeout: timeout)
+                if ok && !Task.isCancelled {
                     completionHandler(request)
                 } else {
-                    self?.fail(.blockedHost); completionHandler(nil); task.cancel()
+                    if !Task.isCancelled { self?.fail(.blockedHost) }
+                    completionHandler(nil); task.cancel()
                 }
             }
+            lock.lock()
+            if cancelled { lock.unlock(); resolution.cancel() } else { redirectTask = resolution; lock.unlock() }
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
-            // Defence in depth: discard the body if the connected peer is not public.
+            // Defence in depth: discard the body if the connected peer is not public, or unknown
+            // for a transaction that used the network.
             for transaction in metrics.transactionMetrics {
-                if let peer = transaction.remoteAddress, !SubtitleFetchPolicy.isPublicHost(peer) { fail(.blockedHost) }
+                if let peer = transaction.remoteAddress {
+                    if !SubtitleFetchPolicy.isPublicHost(peer) { fail(.blockedHost) }
+                } else if transaction.resourceFetchType == .networkLoad {
+                    fail(.blockedHost)
+                }
             }
         }
 
@@ -290,7 +415,9 @@ public enum SubtitleFetcher {
             lock.unlock()
             guard let continuation else { return }
             if let failure { continuation.resume(throwing: failure) }
-            else if error != nil { continuation.resume(throwing: SubtitleFetchError.network) }
+            else if let error {
+                continuation.resume(throwing: (error as? URLError)?.code == .cancelled ? CancellationError() : SubtitleFetchError.network)
+            }
             else if let text = String(data: body, encoding: .utf8) { continuation.resume(returning: text) }
             else { continuation.resume(throwing: SubtitleFetchError.notText) }
         }

@@ -37,6 +37,10 @@ struct SubtitleFetchPolicyTests {
         "https://[64:ff9b::7f00:1]/a.vtt", "https://[2002:7f00:1::]/a.vtt",
         "https://[2001::1]/a.vtt", "https://[2001:0:4136:e378::1]/a.vtt", "https://[64:ff9b:1::1]/a.vtt",
         "https://[100::1]/a.vtt", "https://[2001:db8::1]/a.vtt",
+        "https://192.31.196.1/a.vtt", "https://192.52.193.1/a.vtt", "https://192.175.48.1/a.vtt",
+        "https://[2001:10::1]/a.vtt", "https://[2001:1f::1]/a.vtt", "https://[2620:4f:8000::1]/a.vtt",
+        "https://[::ffff:127.0.0.1]/a.vtt", "https://[fe80::1%25en0]/a.vtt", "https://[::1%25lo0]/a.vtt",
+        "https://bad_host!.example.org/a.vtt",
     ])
     func rejectsInternalHosts(_ raw: String) {
         guard let url = URL(string: raw) else { return }   // unparseable is also rejected
@@ -46,7 +50,7 @@ struct SubtitleFetchPolicyTests {
     @Test(arguments: [
         "https://172.15.0.1/a.vtt", "https://172.32.0.1/a.vtt", "https://100.63.0.1/a.vtt",
         "https://100.128.0.1/a.vtt", "https://198.17.0.1/a.vtt", "https://198.20.0.1/a.vtt",
-        "https://198.51.101.1/a.vtt", "https://203.0.114.1/a.vtt", "https://192.0.1.1/a.vtt",
+        "https://198.51.101.1/a.vtt", "https://192.31.197.1/a.vtt", "https://[2001:20::1]/a.vtt", "https://[2620:4f:8001::1]/a.vtt", "https://203.0.114.1/a.vtt", "https://192.0.1.1/a.vtt",
         "https://[2001:4860:4860::8888]/a.vtt", "https://[2001:1::1]/a.vtt",
     ])
     func allowsBoundaryNeighbours(_ raw: String) {
@@ -70,6 +74,36 @@ struct SubtitleFetchPolicyTests {
         #expect(!(await SubtitleFetchPolicy.isFetchable(url, resolver: { _ in [] })))
         #expect(!(await SubtitleFetchPolicy.isFetchable(url, resolver: { _ in throw SubtitleFetchError.resolutionFailed })))
         #expect(await SubtitleFetchPolicy.isFetchable(url, resolver: { _ in ["93.184.216.34", "2606:4700::1111"] }))
+    }
+
+    @Test func junkAndMixedResolverResultsAreRejected() async {
+        let url = u("https://mixed.example.net/a.vtt")
+        #expect(!(await SubtitleFetchPolicy.isFetchable(url, resolver: { _ in ["evil.example.com"] })))
+        #expect(!(await SubtitleFetchPolicy.isFetchable(url, resolver: { _ in ["8.8.8.8", "not-an-ip.example.com"] })))
+        #expect(!(await SubtitleFetchPolicy.isFetchable(url, resolver: { _ in ["8.8.8.8", "192.168.1.5"] })))
+        #expect(!(await SubtitleFetchPolicy.isFetchable(url, resolver: { _ in ["::ffff:127.0.0.1"] })))
+        #expect(!(await SubtitleFetchPolicy.isFetchable(url, resolver: { _ in ["fe80::1%en0"] })))
+        #expect(!(await SubtitleFetchPolicy.isFetchable(url, resolver: { _ in ["127.1"] })))   // non-strict form
+        #expect(await SubtitleFetchPolicy.isFetchable(url, resolver: { _ in ["8.8.8.8", "2606:4700::1111%en0"] }))
+    }
+
+    @Test func neverReturningResolverTimesOut() async {
+        let url = u("https://hang.example.net/a.vtt")
+        let ok = await SubtitleFetchPolicy.isFetchable(url, resolver: { _ in
+            await withCheckedContinuation { (_: CheckedContinuation<[String], Never>) in }
+        }, timeout: 0.2)
+        #expect(!ok)
+    }
+
+    @Test func invalidSubtitleOrTitleThroughWireLimit() {
+        let good = subs(2)
+        let invalid = ReceiverSubtitle(url: u("ftp://cdn.example.net/x.vtt"), language: "en", label: "x", format: "vtt")
+        #expect(!ReceiverWireLimit.fits(.load(media, title: "t", subtitles: [invalid] + good)))
+        let kept = ([invalid] + good).filter { $0.subtitleTrack != nil }
+        #expect(kept == good)
+        #expect(ReceiverWireLimit.fits(.load(media, title: "t", subtitles: kept)))
+        #expect(!ReceiverWireLimit.fits(.load(media, title: String(repeating: "t", count: 2049), subtitles: [])))
+        #expect(ReceiverWireLimit.fits(.load(media, title: String(repeating: "t", count: 2048), subtitles: [])))
     }
 
     @Test func redirectChecksHostSchemeAndHops() {

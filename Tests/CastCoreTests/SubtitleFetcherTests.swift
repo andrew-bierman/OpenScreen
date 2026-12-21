@@ -7,6 +7,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     enum Stub: Sendable {
         case body(status: Int, headers: [String: String], chunks: [Data])
         case redirect(String)
+        case hang
     }
     nonisolated(unsafe) static var stubs: [String: Stub] = [:]
     static let lock = NSLock()
@@ -21,6 +22,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.fileDoesNotExist)); return
         }
         switch stub {
+        case .hang: return
         case .redirect(let target):
             let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: nil, headerFields: ["Location": target])!
             client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: URL(string: target)!), redirectResponse: response)
@@ -138,5 +140,60 @@ struct SubtitleFetcherTests {
         do { _ = try await fetch("https://missing.example.net/secret?sig=abc"); Issue.record("expected failure") }
         catch let error as SubtitleFetchError { #expect(error == .network); #expect(!"\(error)".contains("secret")) }
         catch { Issue.record("unexpected error type") }
+    }
+
+    @Test func cancelBeforeStartDoesNotHang() async {
+        StubProtocol.set("https://cb.example.net/a.vtt", ok(Data("WEBVTT".utf8)))
+        let task = Task { try await fetch("https://cb.example.net/a.vtt") }
+        task.cancel()
+        await expectFinishes(task)
+    }
+
+    @Test func cancelMidFlightDoesNotHang() async {
+        // No response is ever delivered by this stub.
+        StubProtocol.set("https://cm.example.net/a.vtt", .hang)
+        let task = Task { try await fetch("https://cm.example.net/a.vtt") }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        task.cancel()
+        await expectFinishes(task)
+    }
+
+    @Test func cancelDuringResolutionDoesNotHang() async {
+        let task = Task {
+            try await SubtitleFetcher.fetchText(
+                from: URL(string: "https://cr.example.net/a.vtt")!,
+                resolver: { _ in await withCheckedContinuation { (_: CheckedContinuation<[String], Never>) in } },
+                configuration: config(), resolveTimeout: 30)
+        }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        task.cancel()
+        await expectFinishes(task)
+    }
+
+    @Test func redirectWithNeverReturningResolverIsBlocked() async {
+        StubProtocol.set("https://hr.example.net/a.vtt", .redirect("https://hr-hang.example.net/b.vtt"))
+        StubProtocol.set("https://hr-hang.example.net/b.vtt", ok(Data("WEBVTT".utf8)))
+        let resolver: SubtitleHostResolver = { host in
+            if host.hasPrefix("hr-hang") { await withCheckedContinuation { (_: CheckedContinuation<[String], Never>) in } }
+            return ["93.184.216.34"]
+        }
+        do {
+            _ = try await SubtitleFetcher.fetchText(from: URL(string: "https://hr.example.net/a.vtt")!,
+                                                    resolver: resolver, configuration: config(), resolveTimeout: 0.3)
+            Issue.record("expected blockedHost")
+        } catch let error as SubtitleFetchError { #expect(error == .blockedHost) }
+        catch { Issue.record("unexpected error type") }
+    }
+
+    /// Fails the test if the task does not finish within 5 s; accepts CancellationError or any result.
+    func expectFinishes(_ task: Task<String, Error>) async {
+        let finished = await withTaskGroup(of: Bool.self) { group in
+            group.addTask { _ = await task.result; return true }
+            group.addTask { try? await Task.sleep(nanoseconds: 5_000_000_000); return false }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        #expect(finished)
     }
 }
