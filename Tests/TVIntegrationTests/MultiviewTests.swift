@@ -44,6 +44,30 @@ final class MultiviewTests: XCTestCase {
         XCTAssertTrue(host.player.currentItem === original)
         XCTAssertFalse(host.player.isMuted)
     }
+    /// Receiver half of the UI test: expanding one tile and restoring the grid must leave every live
+    /// stream playing, and each stream's playhead must keep advancing, not merely report "Playing".
+    func testLiveTilesKeepAdvancingAcrossExpandAndRestore() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let run = UUID().uuidString
+        let urls = try (0..<4).map { try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/live.m3u8?run=\(run)&tile=\($0)")) }
+        host.execute(.load(urls[0], title: "Live 1"))
+        for index in 1...3 { host.execute(.addView(urls[index], title: "Live \(index + 1)")) }
+        await wait { host.multiview.statuses().allSatisfy { $0.phase == "Playing" } && host.multiview.statuses().count == 4 }
+        let selected = try XCTUnwrap(host.multiview.tiles.last)
+        host.execute(.expandView(selected.id))
+        XCTAssertEqual(host.status().expandedTileID, selected.id)
+        host.execute(.restoreGrid)
+        XCTAssertNil(host.status().expandedTileID)
+        let before = host.multiview.tiles.map { $0.player.currentTime().seconds }
+        await wait(seconds: 60) {
+            zip(before, host.multiview.tiles).allSatisfy { $1.player.currentTime().seconds > $0 + 1 }
+        }
+        for (start, tile) in zip(before, host.multiview.tiles) {
+            XCTAssertGreaterThan(tile.player.currentTime().seconds, start + 1, "\(tile.title) stopped advancing after restore")
+            XCTAssertEqual(ReceiverPlaybackStatus.observe(tile.player).phase, "Playing")
+        }
+    }
     func testSlowFirstPlaylistRecoversInEveryTile() async throws {
         let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }

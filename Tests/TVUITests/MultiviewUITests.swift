@@ -73,7 +73,7 @@ final class MultiviewUITests: XCTestCase {
         }
         // Long enough for a stalled live playlist to be reloaded on a slow simulator.
         try await waitUntil(attempts: 600, stage: "Four streams playing") { state.status?.tiles?.count == 4 && state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true }
-        try await verifyVideoSurfaces(app, stage: "Initial grid")
+        try await verifyVideoSurfaces(app, stage: "Initial grid", receiver: { tileSummary(state.status) })
         let tiles = try XCTUnwrap(state.status?.tiles)
         XCTAssertEqual(tiles.filter(\.hasAudio).count, 1)
         let selected = try XCTUnwrap(tiles.last)
@@ -84,7 +84,7 @@ final class MultiviewUITests: XCTestCase {
         try await waitUntil { state.status?.expandedTileID == nil && state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true }
         XCTAssertTrue(app.buttons["Pause all"].exists)
         XCTAssertTrue(app.buttons["Exit Multiview"].exists)
-        try await verifyVideoSurfaces(app, stage: "Restored grid")
+        try await verifyVideoSurfaces(app, stage: "Restored grid", receiver: { tileSummary(state.status) })
         let first = try XCTUnwrap(tiles.first)
         let firstMenu = app.descendants(matching: .any).matching(identifier: "multiviewMenu-\(first.id.uuidString)").firstMatch
         XCTAssertTrue(firstMenu.waitForExistence(timeout: 5))
@@ -100,13 +100,15 @@ final class MultiviewUITests: XCTestCase {
         let grid = app.buttons["Return to grid"]
         XCTAssertTrue(grid.waitForExistence(timeout: 5))
         try select(grid, moving: .down)
-        try await waitUntil { state.status?.expandedTileID == nil }
-        try await verifyVideoSurfaces(app, stage: "Menu-restored grid")
+        try await waitUntil(attempts: 600, stage: "Menu-restored grid playing") { state.status?.expandedTileID == nil && state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true }
+        try await verifyVideoSurfaces(app, stage: "Menu-restored grid", receiver: { tileSummary(state.status) })
         for _ in 0..<8 {
             let revision = state.statusRevision
             try await Task.sleep(for: .seconds(2))
             XCTAssertTrue(state.connected)
-            XCTAssertGreaterThan(state.statusRevision, revision)
+            // The receiver broadcasts once a second, but a loaded runner can delay a broadcast by more
+            // than the two-second sample, so wait for the next one instead of asserting on a fixed window.
+            try await waitUntil(attempts: 200, stage: "Receiver status heartbeat") { state.statusRevision > revision }
             XCTAssertEqual(state.status?.tiles?.count, 4)
             XCTAssertTrue(state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true)
         }
@@ -246,13 +248,27 @@ final class MultiviewUITests: XCTestCase {
             .firstMatch
         return focused.exists ? focused : nil
     }
-    private func verifyVideoSurfaces(_ app: XCUIApplication, stage: String) async throws {
+    private func tileSummary(_ status: ReceiverStatus?) -> String {
+        (status?.tiles ?? []).map { "\($0.title)=\($0.phase)\($0.message.map { " (\($0))" } ?? "")" }.joined(separator: ", ")
+    }
+    /// One XCUI query per poll. Each `value` read on a resolved element is another snapshot of a UI with
+    /// four live video layers, which takes seconds on a loaded runner, so a per-element check polled
+    /// 300 times spent minutes in snapshots instead of waiting a fixed time. The deadline is wall-clock.
+    private func verifyVideoSurfaces(_ app: XCUIApplication, stage: String, receiver: () -> String) async throws {
         let surfaces = app.descendants(matching: .any).matching(identifier: "multiviewVideoSurface")
-        // Longer than StalledLoadRecovery, which reloads a stuck stream after 10 s and again 20 s later.
-        try await waitUntil(attempts: 300, stage: stage + " display readiness") {
-            surfaces.count == 4 && surfaces.allElementsBoundByIndex.allSatisfy {
-                $0.value as? String == "Video ready"
+        let ready = surfaces.matching(NSPredicate(format: "value == %@", "Video ready"))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(120))
+        while ready.count != 4 || surfaces.count != 4 {
+            if ContinuousClock.now >= deadline {
+                let values = surfaces.allElementsBoundByIndex.map { $0.value as? String ?? "missing" }.joined(separator: "/")
+                let shot = XCTAttachment(screenshot: app.screenshot())
+                shot.name = stage + " not ready"
+                shot.lifetime = .keepAlways
+                add(shot)
+                XCTFail("Actual TV UI/receiver fixture did not reach expected state: \(stage) display readiness. receiver tiles: [\(receiver())]; surfaces: \(surfaces.count) \(values)")
+                throw NSError(domain: "TVUIFixtureTimeout", code: 1)
             }
+            try await Task.sleep(for: .milliseconds(500))
         }
         let details = surfaces.allElementsBoundByIndex.map { "\($0.frame) ready=\($0.value as? String ?? "missing")" }.joined(separator: "\n")
         let diagnostic = XCTAttachment(string: details)
@@ -266,12 +282,12 @@ final class MultiviewUITests: XCTestCase {
             XCTAssertEqual(surface.value as? String, "Video ready")
         }
     }
-    private func waitUntil(attempts: Int = 200, stage: String = "TV playback or control", _ condition: () -> Bool) async throws {
+    private func waitUntil(attempts: Int = 200, stage: String = "TV playback or control", detail: () -> String = { "" }, _ condition: () -> Bool) async throws {
         for _ in 0..<attempts {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(100))
         }
-        XCTFail("Actual TV UI/receiver fixture did not reach expected state: \(stage)")
+        XCTFail("Actual TV UI/receiver fixture did not reach expected state: \(stage). \(detail())")
         throw NSError(domain: "TVUIFixtureTimeout", code: 1)
     }
 }
