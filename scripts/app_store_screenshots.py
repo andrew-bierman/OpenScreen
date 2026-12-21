@@ -57,9 +57,14 @@ def capture(key, target, build):
         sim("launch", udid, bundle)
         time.sleep(30)
         (RAW / key).mkdir(parents=True, exist_ok=True)
+        running = []
         for slide in target.get("slides", SPEC["slides"]):
             arguments = target.get("arguments", {}).get(slide["id"], slide.get("arguments", []))
-            print(sim("launch", "--terminate-running-process", udid, bundle, *arguments))
+            # Relaunch only when the slide needs different arguments. On tvOS, terminating the running app sends
+            # the simulator to the home screen and the relaunch does not bring the app back to the front.
+            if arguments != running:
+                print(sim("launch", "--terminate-running-process", udid, bundle, *arguments))
+                running = arguments
             time.sleep(int(os.getenv("SETTLE_SECONDS", "20")))
             sim("io", udid, "screenshot", RAW / key / slide["filename"])
     finally:
