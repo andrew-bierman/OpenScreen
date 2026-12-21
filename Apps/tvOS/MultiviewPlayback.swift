@@ -14,6 +14,7 @@ final class MultiviewPlayback {
     /// Re-check times after a layout change. Overridable so tests need not wait seconds.
     var resumeChecks: [Duration] = [.milliseconds(300), .milliseconds(700), .seconds(2)]
     private var resumeTask: Task<Void, Never>?
+    private var resumeGeneration = 0
     var hasPendingResumeChecks: Bool { resumeTask != nil }
 
     func add(url: URL, title: String, isPrivate: Bool = false, primary: MultiviewTile?) {
@@ -22,12 +23,16 @@ final class MultiviewPlayback {
         }
         let initialCount = tiles.isEmpty && primary != nil ? 1 : tiles.count
         guard initialCount < Self.limit else { notice = "Multiview supports up to four streams. Remove a stream first."; return }
-        if tiles.isEmpty { isUserPaused = false }
+        if tiles.isEmpty {
+            // A pause the user made on the primary before Multiview started is their intent too.
+            isUserPaused = primary.map { $0.player.currentItem != nil && $0.player.timeControlStatus == .paused } ?? false
+        }
         if tiles.isEmpty, let primary { tiles.append(primary); audioFocusID = primary.id }
         let tile = MultiviewTile(url: url, title: title, isPrivate: isPrivate)
         tile.player.isMuted = true
         tiles.append(tile)
         tile.retry()
+        if isUserPaused { tile.player.pause() } // "Pause all" also covers a stream added afterwards.
         if audioFocusID == nil { focusAudio(tile.id) }
         notice = nil
     }
@@ -50,12 +55,15 @@ final class MultiviewPlayback {
         resumeTask?.cancel()
         resumePausedTiles()
         let checks = resumeChecks
+        resumeGeneration += 1
+        let generation = resumeGeneration
         resumeTask = Task { [weak self] in
             for delay in checks {
                 try? await Task.sleep(for: delay)
                 guard !Task.isCancelled, let self else { return }
                 self.resumePausedTiles()
             }
+            if let self, self.resumeGeneration == generation { self.resumeTask = nil }
         }
     }
     private func resumePausedTiles() {
