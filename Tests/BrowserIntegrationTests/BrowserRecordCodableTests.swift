@@ -29,6 +29,14 @@ final class BrowserRecordCodableTests: XCTestCase {
         XCTAssertEqual(decoded.title, "Video")
     }
 
+    func testYouTubeVideoRecordRoundTripsThroughEncodeAndDecode() throws {
+        let url = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=abcdefghijk&si=x#t"))
+        let record = try XCTUnwrap(BrowserRecord(url: url, title: "Video"))
+        XCTAssertEqual(record.url.absoluteString, "https://www.youtube.com/watch?v=abcdefghijk")
+        let decoded = try decoder.decode(BrowserRecord.self, from: JSONEncoder().encode(record))
+        XCTAssertEqual(decoded, record)
+    }
+
     @MainActor func testLibraryKeepsValidRecordsBesideInvalidOnes() throws {
         let suite = "BrowserRecordCodableTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

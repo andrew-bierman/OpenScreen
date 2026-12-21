@@ -6,7 +6,7 @@ Updated 2026-12-19. **Documentation-verified** means an official source describe
 
 | Capability | iWebTV documentation | OpenScreen implementation | Test status / remaining gap |
 |---|---|---|---|
-| Tabs, bookmarks, history | Verified homepage/FAQ | Native tabs, sanitized library | Integration/UI evidence recorded separately; saved addresses omit fragments and query strings except YouTube `v`/`list` (short plain tokens); other sites' query-selected pages reopen without the query |
+| Tabs, bookmarks, history | Verified homepage/FAQ | Native tabs, sanitized library | Integration/UI evidence recorded separately; saved addresses omit fragments and query strings except YouTube `v`/`list` on watch and playlist pages (short plain tokens; the address bar and tab switcher still show the full page address); other sites' query-selected pages reopen without the query |
 | Search/navigation | Verified homepage | Explicit URL navigation/back/forward/reload | No automatic external search provider or search suggestions yet |
 | Private sessions | Verified FAQ private/anonymous modes | Disposable nonpersistent private tabs; no private history/bookmark writes | Persistent authenticated private profile is not implemented |
 | Desktop mode | Verified FAQ | WebKit preferred content mode and reload | Actual user-agent/reload simulator test passes; physical browsing qualification open |

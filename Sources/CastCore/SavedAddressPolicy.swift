@@ -3,34 +3,50 @@ import Foundation
 /// Decides which part of a visited address may be persisted in bookmarks and history.
 ///
 /// Default is strip-everything: query and fragment can carry bearer credentials (signed or session URLs).
-/// The only exception is a small reviewed allowlist of query keys per host that are plain content
+/// The only exception is a small reviewed allowlist of query keys per host and path that are plain content
 /// selectors, so `watch?v=A` and `watch?v=B` stay distinct. Nothing else is ever kept.
 public enum SavedAddressPolicy {
-    struct Rule {
-        /// Matches the host itself or any subdomain (dot boundary), so `evilyoutube.com` never matches.
-        let domain: String
-        /// Allowed query key and the maximum length of its value.
-        let keys: [String: Int]
+    private struct KeyRule {
+        /// Exact paths the key may appear on; nil means any path on the host.
+        let paths: Set<String>?
+        let length: ClosedRange<Int>
     }
 
-    static let rules: [Rule] = [
-        Rule(domain: "youtube.com", keys: ["v": 16, "list": 48]),
-        Rule(domain: "youtu.be", keys: ["list": 48])
+    private struct HostRule {
+        /// Matches the host itself or any subdomain (dot boundary), so `evilyoutube.com` never matches.
+        let domain: String
+        let keys: [String: KeyRule]
+    }
+
+    private static let rules: [HostRule] = [
+        HostRule(domain: "youtube.com", keys: [
+            "v": KeyRule(paths: ["/watch"], length: 11...11),
+            "list": KeyRule(paths: ["/watch", "/playlist"], length: 1...48)
+        ]),
+        HostRule(domain: "youtu.be", keys: ["list": KeyRule(paths: nil, length: 1...48)])
     ]
 
     /// Value must be a short plain token, so a credential or URL cannot ride in an allowed key.
-    private static func isPlainToken(_ value: String, maxLength: Int) -> Bool {
-        guard !value.isEmpty, value.utf8.count <= maxLength else { return false }
+    private static func isPlainToken(_ value: String, length: ClosedRange<Int>) -> Bool {
+        guard length.contains(value.utf8.count) else { return false }
         return value.utf8.allSatisfy { byte in
             (byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A) || byte == 0x2D || byte == 0x5F
         }
     }
 
-    static func allowedKeys(forHost host: String) -> [String: Int] {
-        let host = host.lowercased()
-        var allowed: [String: Int] = [:]
+    private static func normalized(host: String) -> String {
+        var host = host.lowercased()
+        if host.hasSuffix(".") { host.removeLast() }
+        return host
+    }
+
+    private static func allowedKeys(host: String, path: String) -> [String: KeyRule] {
+        let host = normalized(host: host)
+        var allowed: [String: KeyRule] = [:]
         for rule in rules where host == rule.domain || host.hasSuffix("." + rule.domain) {
-            allowed.merge(rule.keys) { current, _ in current }
+            for (key, keyRule) in rule.keys where keyRule.paths?.contains(path) ?? true {
+                allowed[key] = keyRule
+            }
         }
         return allowed
     }
@@ -40,13 +56,14 @@ public enum SavedAddressPolicy {
     public static func sanitize(_ url: URL) -> URL? {
         guard SafeURL.isNetworkMedia(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         parts.fragment = nil
-        let allowed = allowedKeys(forHost: parts.host ?? "")
+        let allowed = allowedKeys(host: parts.host ?? "", path: parts.path)
+        var seen = Set<String>()
         var kept: [String: String] = [:]
         if !allowed.isEmpty {
             for item in parts.queryItems ?? [] {
-                // First occurrence wins; later duplicates are dropped. Keys are case-sensitive.
-                guard kept[item.name] == nil, let maxLength = allowed[item.name],
-                      let value = item.value, isPlainToken(value, maxLength: maxLength) else { continue }
+                // First occurrence wins even when malformed, so a later duplicate cannot slip through. Keys are case-sensitive.
+                guard seen.insert(item.name).inserted, let rule = allowed[item.name],
+                      let value = item.value, isPlainToken(value, length: rule.length) else { continue }
                 kept[item.name] = value
             }
         }

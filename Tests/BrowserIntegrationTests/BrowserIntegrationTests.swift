@@ -64,8 +64,9 @@ final class BrowserIntegrationTests: XCTestCase {
         library.fillMissingTitle("A title", for: a)
         XCTAssertEqual(library.history.map(\.title), ["", "A title"])
         let reloaded = BrowserLibrary(defaults: defaults)
-        XCTAssertEqual(reloaded.bookmarks.count, 2)
-        XCTAssertEqual(reloaded.history.count, 2)
+        let expected = ["https://www.youtube.com/watch?v=AAAAAAAAAAA", "https://www.youtube.com/watch?v=BBBBBBBBBBB"]
+        XCTAssertEqual(reloaded.bookmarks.map(\.url.absoluteString), expected)
+        XCTAssertEqual(reloaded.history.map(\.url.absoluteString), expected.reversed())
     }
 
     func testPersistedStrippedAndUnsafeRecordsDecodeSafely() throws {
@@ -75,14 +76,16 @@ final class BrowserIntegrationTests: XCTestCase {
         let json = """
         [{"id":"\(UUID().uuidString)","url":"https://www.youtube.com/watch","title":"Old"},
          {"id":"\(UUID().uuidString)","url":"https://example.com/x?v=1&token=s#f","title":"Leaky"},
-         {"id":"\(UUID().uuidString)","url":"https://www.youtube.com/watch?v=a%26token%3Ds","title":"Evil"}]
+         {"id":"\(UUID().uuidString)","url":"https://www.youtube.com/watch?v=a%26token%3Ds","title":"Evil"},
+         {"id":"\(UUID().uuidString)","url":"https://www.youtube.com/watch?v=abcdefghijk&token=s#f","title":"Mixed"}]
         """
         defaults.set(Data(json.utf8), forKey: "browser.bookmarks")
         let library = BrowserLibrary(defaults: defaults)
         XCTAssertEqual(library.bookmarks.map(\.url.absoluteString), [
             "https://www.youtube.com/watch",
             "https://example.com/x",
-            "https://www.youtube.com/watch"
+            "https://www.youtube.com/watch",
+            "https://www.youtube.com/watch?v=abcdefghijk"
         ])
     }
 
