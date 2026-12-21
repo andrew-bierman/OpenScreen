@@ -87,6 +87,12 @@ enum ReceiverWire {
         var length = UInt32(body.count).bigEndian
         return withUnsafeBytes(of: &length) { Data($0) } + body
     }
+    /// Room reserved for session metadata that wraps a command.
+    static let envelopeReserve = 1_024
+    static func fitsCommand(_ command: ReceiverCommand) -> Bool {
+        guard let body = try? JSONEncoder().encode(ReceiverPacket(command: command)) else { return false }
+        return body.count + envelopeReserve <= maximum
+    }
     static func length(_ header: Data) -> Int? {
         guard header.count == 4 else { return nil }
         let size = header.reduce(0) { ($0 << 8) | Int($1) }

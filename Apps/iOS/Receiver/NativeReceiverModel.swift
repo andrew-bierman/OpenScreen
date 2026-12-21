@@ -269,6 +269,13 @@ final class NativeReceiverModel {
         send(command, isPrivate: isPrivate, takeover: false)
     }
 
+    /// At most 16 tracks, and few enough that the encoded command fits the wire limit.
+    /// Trailing tracks are dropped; the media itself always loads.
+    func wireSubtitles(for candidate: MediaCandidate) -> [ReceiverSubtitle] {
+        let all = candidate.subtitles.map(ReceiverSubtitle.init(track:))
+        return SubtitleFetchPolicy.trimmed(all) { ReceiverWire.fitsCommand(.load(candidate.url, title: candidate.title, isPrivate: candidate.isPrivate, subtitles: $0)) }
+    }
+
     func sendWithTakeover(_ command: ReceiverCommand, isPrivate: Bool = false) {
         send(command, isPrivate: isPrivate, takeover: true)
     }

@@ -38,7 +38,6 @@ final class ReceiverHost {
     private var subtitleCues: [SubtitleCue] = []
     private var subtitleTask: Task<Void, Never>?
     private var timeObserver: Any?
-    private static let ephemeralSession = URLSession(configuration: .ephemeral)
     func observeEnd() {
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] notification in
@@ -84,7 +83,7 @@ final class ReceiverHost {
         player.replaceCurrentItem(with: AVPlayerItem(url: candidate.url))
         hasMedia = true
         player.play()
-        loadSubtitles(for: candidate.subtitles.first)
+        loadSubtitles(for: candidate.subtitles.first, mediaURL: candidate.url)
         recoverCurrentIfStalled()
     }
     private func recoverCurrentIfStalled() {
@@ -106,7 +105,7 @@ final class ReceiverHost {
             self.timeObserver = nil
         }
     }
-    private func loadSubtitles(for track: SubtitleTrack?) {
+    private func loadSubtitles(for track: SubtitleTrack?, mediaURL: URL) {
         clearSubtitles()
         guard let track else { return }
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
@@ -118,9 +117,7 @@ final class ReceiverHost {
             }
         }
         subtitleTask = Task { [weak self] in
-            guard let (data, response) = try? await Self.ephemeralSession.data(from: track.url),
-                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let text = String(data: data, encoding: .utf8),
+            guard let text = try? await SubtitleFetcher.fetchText(from: track.url, mediaURL: mediaURL),
                   let cues = try? SubtitleConverter.cues(from: text, format: track.format),
                   !Task.isCancelled
             else { return }

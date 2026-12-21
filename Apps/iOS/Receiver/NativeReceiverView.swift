@@ -97,7 +97,7 @@ struct NativeReceiverView: View {
                                         candidate.url,
                                         title: candidate.title,
                                         isPrivate: candidate.isPrivate,
-                                        subtitles: candidate.subtitles.map(ReceiverSubtitle.init(track:))
+                                        subtitles: model.wireSubtitles(for: candidate)
                                     ),
                                     isPrivate: candidate.isPrivate)
                             }
@@ -107,7 +107,7 @@ struct NativeReceiverView: View {
                                         candidate.url,
                                         title: candidate.title,
                                         isPrivate: candidate.isPrivate,
-                                        subtitles: candidate.subtitles.map(ReceiverSubtitle.init(track:))
+                                        subtitles: model.wireSubtitles(for: candidate)
                                     ),
                                     isPrivate: candidate.isPrivate)
                             }
