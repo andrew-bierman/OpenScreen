@@ -9,6 +9,12 @@ final class MultiviewPlayback {
     private(set) var expandedTileID: UUID?
     private(set) var notice: String?
     var isActive: Bool { !tiles.isEmpty }
+    /// True after the user paused every tile (`pause()`); cleared by `play()` and by a fresh Multiview.
+    private(set) var isUserPaused = false
+    /// Re-check times after a layout change. Overridable so tests need not wait seconds.
+    var resumeChecks: [Duration] = [.milliseconds(300), .milliseconds(700), .seconds(2)]
+    private var resumeTask: Task<Void, Never>?
+    var hasPendingResumeChecks: Bool { resumeTask != nil }
 
     func add(url: URL, title: String, isPrivate: Bool = false, primary: MultiviewTile?) {
         guard !tiles.contains(where: { $0.url == url }), !(tiles.isEmpty && primary?.url == url) else {
@@ -16,6 +22,7 @@ final class MultiviewPlayback {
         }
         let initialCount = tiles.isEmpty && primary != nil ? 1 : tiles.count
         guard initialCount < Self.limit else { notice = "Multiview supports up to four streams. Remove a stream first."; return }
+        if tiles.isEmpty { isUserPaused = false }
         if tiles.isEmpty, let primary { tiles.append(primary); audioFocusID = primary.id }
         let tile = MultiviewTile(url: url, title: title, isPrivate: isPrivate)
         tile.player.isMuted = true
@@ -33,12 +40,38 @@ final class MultiviewPlayback {
     func expand(_ id: UUID) {
         guard tiles.contains(where: { $0.id == id }) else { return }
         expandedTileID = id
+        resumeUnpausedTiles()
     }
-    func restoreGrid() { expandedTileID = nil }
+    func restoreGrid() { expandedTileID = nil; resumeUnpausedTiles() }
+    /// Detaching and reattaching video layers on an expand or restore can leave players that the user
+    /// never paused in the paused state (observed on tvOS CI: two of four tiles Paused after restore).
+    /// The system pause can land after SwiftUI has rebuilt the layers, so check again a few times, then stop.
+    private func resumeUnpausedTiles() {
+        resumeTask?.cancel()
+        resumePausedTiles()
+        let checks = resumeChecks
+        resumeTask = Task { [weak self] in
+            for delay in checks {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self else { return }
+                self.resumePausedTiles()
+            }
+        }
+    }
+    private func resumePausedTiles() {
+        guard !isUserPaused else { return }
+        for tile in tiles {
+            let player = tile.player
+            guard let item = player.currentItem, item.status != .failed, player.timeControlStatus == .paused else { continue }
+            if item.duration.seconds.isFinite, player.currentTime().seconds >= item.duration.seconds { continue }
+            player.play()
+        }
+    }
     func retry(_ id: UUID) { tiles.first(where: { $0.id == id })?.retry() }
     func remove(_ id: UUID) {
         guard let index = tiles.firstIndex(where: { $0.id == id }) else { return }
         tiles[index].stop(); tiles.remove(at: index)
+        if tiles.isEmpty { resumeTask?.cancel(); resumeTask = nil } else { resumeUnpausedTiles() }
         if expandedTileID == id { expandedTileID = nil }
         if audioFocusID == id {
             audioFocusID = nil
@@ -66,9 +99,10 @@ final class MultiviewPlayback {
         notice = nil
         return tiles.allSatisfy(\.usesQueuePlayer)
     }
-    func play() { tiles.forEach { $0.player.play() } }
-    func pause() { tiles.forEach { $0.player.pause() } }
+    func play() { isUserPaused = false; tiles.forEach { $0.player.play() } }
+    func pause() { isUserPaused = true; resumeTask?.cancel(); resumeTask = nil; tiles.forEach { $0.player.pause() } }
     func exit(preservingQueuePlayer: Bool) {
+        resumeTask?.cancel(); resumeTask = nil; isUserPaused = false
         for tile in tiles {
             if preservingQueuePlayer && tile.usesQueuePlayer { tile.player.isMuted = false }
             else { tile.stop() }
