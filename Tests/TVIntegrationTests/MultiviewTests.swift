@@ -44,8 +44,10 @@ final class MultiviewTests: XCTestCase {
         XCTAssertTrue(host.player.currentItem === original)
         XCTAssertFalse(host.player.isMuted)
     }
-    /// Receiver half of the UI test: expanding one tile and restoring the grid must leave every live
-    /// stream playing, and each stream's playhead must keep advancing, not merely report "Playing".
+
+    /// Receiver-side regression guard for the grid UI test: expanding one tile and restoring the grid
+    /// must leave every player and item in place (no reload) and every live playhead advancing.
+    /// It does not cover the SwiftUI layer detach and reattach; only the UI test exercises that.
     func testLiveTilesKeepAdvancingAcrossExpandAndRestore() async throws {
         let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }
@@ -53,18 +55,28 @@ final class MultiviewTests: XCTestCase {
         let urls = try (0..<4).map { try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/live.m3u8?run=\(run)&tile=\($0)")) }
         host.execute(.load(urls[0], title: "Live 1"))
         for index in 1...3 { host.execute(.addView(urls[index], title: "Live \(index + 1)")) }
-        await wait { host.multiview.statuses().allSatisfy { $0.phase == "Playing" } && host.multiview.statuses().count == 4 }
-        let selected = try XCTUnwrap(host.multiview.tiles.last)
+        await wait { host.multiview.statuses().count == 4 && host.multiview.statuses().allSatisfy { $0.phase == "Playing" } }
+        XCTAssertEqual(host.multiview.tiles.count, 4)
+        XCTAssertTrue(host.multiview.statuses().allSatisfy { $0.phase == "Playing" }, "Tiles never all reached Playing: \(host.multiview.statuses().map(\.phase))")
+        let tiles = host.multiview.tiles
+        let items = tiles.map { $0.player.currentItem }
+        let selected = try XCTUnwrap(tiles.last)
         host.execute(.expandView(selected.id))
         XCTAssertEqual(host.status().expandedTileID, selected.id)
         host.execute(.restoreGrid)
         XCTAssertNil(host.status().expandedTileID)
-        let before = host.multiview.tiles.map { $0.player.currentTime().seconds }
-        await wait(seconds: 60) {
-            zip(before, host.multiview.tiles).allSatisfy { $1.player.currentTime().seconds > $0 + 1 }
+        for (tile, item) in zip(tiles, items) {
+            XCTAssertTrue(tile.player.currentItem === item, "\(tile.title) was reloaded by expand/restore")
         }
-        for (start, tile) in zip(before, host.multiview.tiles) {
-            XCTAssertGreaterThan(tile.player.currentTime().seconds, start + 1, "\(tile.title) stopped advancing after restore")
+        let before = tiles.map { $0.player.currentTime().seconds }
+        XCTAssertTrue(before.allSatisfy(\.isFinite), "Playhead not finite before sampling: \(before)")
+        await wait(seconds: 60) {
+            zip(before, tiles).allSatisfy { $1.player.currentTime().seconds > $0 + 1 }
+        }
+        for (start, tile) in zip(before, tiles) {
+            let now = tile.player.currentTime().seconds
+            XCTAssertTrue(now.isFinite, "\(tile.title) playhead is not finite")
+            XCTAssertGreaterThan(now, start + 1, "\(tile.title) stopped advancing after restore")
             XCTAssertEqual(ReceiverPlaybackStatus.observe(tile.player).phase, "Playing")
         }
     }
