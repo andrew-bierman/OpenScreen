@@ -100,5 +100,6 @@
   };
   window.__openScreenDiscovery = {scope, rescan};
   window.addEventListener('message', event => { if (event.data === 'openscreen-rescan' && event.source === window.parent) rescan(); });
+  window.addEventListener('pageshow', event => { if (event.persisted) rescan(); });
   document.addEventListener('DOMContentLoaded', scan, {once: true}); scan();
 })();
