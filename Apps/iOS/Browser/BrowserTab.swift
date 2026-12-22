@@ -185,6 +185,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         if let pendingScope { scope = pendingScope }
         pendingScope = nil
         visitedURL = nil
+        title = pageTitle ?? webView.url?.host ?? "New Tab"
         candidates = []
         subtitles = []
         limitation = nil
