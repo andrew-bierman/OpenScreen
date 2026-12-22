@@ -129,6 +129,22 @@ class VerifyReleaseArchiveTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/testflight.yml').read_text()
         self.assertEqual(workflow.count('CURRENT_PROJECT_VERSION="$BUILD_NUMBER"'), 2)
 
+    def test_display_names_match_project_and_plists(self):
+        """The TV app is OpenScreen TV on the home screen; the iOS app stays OpenScreen."""
+        project = (ROOT / 'project.yml').read_text()
+        expected = {'OpenScreen': 'OpenScreen', 'OpenScreenTV': 'OpenScreen TV'}
+        platforms = {'OpenScreen': 'iOS', 'OpenScreenTV': 'tvOS'}
+        for target, display_name in expected.items():
+            with self.subTest(target=target):
+                section = re.search(rf'^  {target}:\n((?:    .*\n|\n)+)', project, re.M)
+                self.assertIsNotNone(section)
+                configured = re.search(r'CFBundleDisplayName: (.+)', section[1])
+                self.assertIsNotNone(configured)
+                self.assertEqual(configured[1].strip(), display_name)
+                with (ROOT / 'Apps' / platforms[target] / 'Info.plist').open('rb') as handle:
+                    info = plistlib.load(handle)
+                self.assertEqual(info['CFBundleDisplayName'], display_name)
+
     def test_wrong_bundle_id_or_missing_version_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             ios_app = create_valid_bundle(

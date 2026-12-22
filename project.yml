@@ -106,7 +106,7 @@ targets:
     info:
       path: Apps/tvOS/Info.plist
       properties:
-        CFBundleDisplayName: OpenScreen
+        CFBundleDisplayName: OpenScreen TV
         CFBundleShortVersionString: '1.0.0'
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
