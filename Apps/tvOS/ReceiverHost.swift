@@ -6,13 +6,23 @@ import CastCore
 
 @MainActor @Observable
 final class ReceiverHost {
+    typealias IdentityLoader = @Sendable (String) throws -> DeviceIdentity
+    typealias TrustRecordsLoader = @Sendable (String) throws -> [TrustedDevice]
     private let legacyPairingForTests: Bool
+    private let identityLoader: IdentityLoader
+    private let trustRecordsLoader: TrustRecordsLoader
     private(set) var approvalServer: ReceiverApprovalServer?
     private var approvalTrustStore: DeviceTrustStore?
     private(set) var hasMedia = false
     var pairedDevices: [TrustedDevice] { approvalTrustStore?.records ?? [] }
     var connectionMessage: String { approvalServer?.message ?? message }
-    init(legacyPairingForTests: Bool = false) { self.legacyPairingForTests = legacyPairingForTests }
+    init(legacyPairingForTests: Bool = false,
+         identityLoader: @escaping IdentityLoader = { try DeviceIdentity.load(namespace: $0) },
+         trustRecordsLoader: @escaping TrustRecordsLoader = { try DeviceTrustStore.loadRecords(namespace: $0, inMemory: false) }) {
+        self.legacyPairingForTests = legacyPairingForTests
+        self.identityLoader = identityLoader
+        self.trustRecordsLoader = trustRecordsLoader
+    }
     let player = AVPlayer()
     let multiview = MultiviewPlayback()
     private(set) var code = ""
@@ -180,46 +190,66 @@ final class ReceiverHost {
             }
         } catch { message = "Receiver could not start. Retry on your local network." }
     }
+    /// Identity generation signs a certificate and touches the Keychain, so it must not run on the
+    /// main actor at launch; the listener starts once the identity and persisted trust are ready.
     private func startApproval() {
-        do {
-            let identity = try DeviceIdentity.load(namespace: "org.openscreen.tv.identity.v2")
-            let trust = try DeviceTrustStore(namespace: "org.openscreen.tv.trust.v2")
-            approvalTrustStore = trust
-            let server = ReceiverApprovalServer(identity: identity, trustStore: trust, displayName: "OpenScreen TV")
-            // No `onCommand` fallback: every authorized command carries its TLS-derived controller
-            // identity through `onSessionCommand`, so nothing can act as the owner anonymously.
-            server.onSessionCommand = { [weak self] command, controllerID, metadata in
-                guard let self else { return nil }
-                let response = self.executeSessionCommand(command, controllerID: controllerID, metadata: metadata)
-                return (self.status(viewer: controllerID), response.map(SessionResponseWire.init(from:)))
+        let token = generation
+        let identityLoader = identityLoader
+        let trustRecordsLoader = trustRecordsLoader
+        message = "Starting receiver"
+        Task { [weak self] in
+            do {
+                let loaded = try await Task.detached(priority: .userInitiated) {
+                    let identity = try identityLoader("org.openscreen.tv.identity.v2")
+                    let records = try trustRecordsLoader("org.openscreen.tv.trust.v2")
+                    return (identity, records)
+                }.value
+                guard let self, self.generation == token else { return }
+                let trust = try DeviceTrustStore(namespace: "org.openscreen.tv.trust.v2", preloadedRecords: loaded.1)
+                self.installApprovalServer(identity: loaded.0, trust: trust)
+            } catch {
+                guard let self, self.generation == token else { return }
+                self.message = "Could not prepare secure pairing. Try again."
             }
-            server.onControllerDisconnected = { [weak self] controllerID in
-                self?.controllerDisconnected(controllerID)
+        }
+    }
+
+    private func installApprovalServer(identity: DeviceIdentity, trust: DeviceTrustStore) {
+        approvalTrustStore = trust
+        let server = ReceiverApprovalServer(identity: identity, trustStore: trust, displayName: "OpenScreen TV")
+        // No `onCommand` fallback: every authorized command carries its TLS-derived controller
+        // identity through `onSessionCommand`, so nothing can act as the owner anonymously.
+        server.onSessionCommand = { [weak self] command, controllerID, metadata in
+            guard let self else { return nil }
+            let response = self.executeSessionCommand(command, controllerID: controllerID, metadata: metadata)
+            return (self.status(viewer: controllerID), response.map(SessionResponseWire.init(from:)))
+        }
+        server.onControllerDisconnected = { [weak self] controllerID in
+            self?.controllerDisconnected(controllerID)
+        }
+        server.statusProvider = { [weak self] in self?.status(viewer: nil) }
+        server.viewerStatusProvider = { [weak self] controllerID in self?.status(viewer: controllerID) }
+        approvalServer = server
+        #if DEBUG
+        // UI automation uses an explicit port to isolate approval and playback from
+        // discovery while preserving the same TLS identity and local approval gate.
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "--ui-test-port"),
+           arguments.indices.contains(index + 1),
+           let number = UInt16(arguments[index + 1]), number > 0,
+           let port = NWEndpoint.Port(rawValue: number) {
+            server.start(port: port)
+        } else { server.start() }
+        #else
+        server.start()
+        #endif
+        monitor = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                self.approvalServer?.broadcastStatus()
             }
-            server.statusProvider = { [weak self] in self?.status(viewer: nil) }
-            server.viewerStatusProvider = { [weak self] controllerID in self?.status(viewer: controllerID) }
-            approvalServer = server
-            #if DEBUG
-            // UI automation uses an explicit port to isolate approval and playback from
-            // discovery while preserving the same TLS identity and local approval gate.
-            let arguments = ProcessInfo.processInfo.arguments
-            if let index = arguments.firstIndex(of: "--ui-test-port"),
-               arguments.indices.contains(index + 1),
-               let number = UInt16(arguments[index + 1]), number > 0,
-               let port = NWEndpoint.Port(rawValue: number) {
-                server.start(port: port)
-            } else { server.start() }
-            #else
-            server.start()
-            #endif
-            monitor = Task { [weak self] in
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(1))
-                    guard !Task.isCancelled, let self else { return }
-                    self.approvalServer?.broadcastStatus()
-                }
-            }
-        } catch { message = "Could not prepare secure pairing. Try again." }
+        }
     }
     func retryDiscovery() {
         if let approvalServer { approvalServer.stop(); approvalServer.start() }
