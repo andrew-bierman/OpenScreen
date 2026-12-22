@@ -1,8 +1,8 @@
 # OpenScreen store listing drafts
 
-Listing and evidence review dated 2026-12-15 against source `997f53f`. The separate records, public identity, questionnaire answers and final captures await the decisions and evidence below.
+Listing and evidence review dated 2026-12-15 against source `997f53f`. The questionnaire answers and final captures await the evidence below. **Single universal listing:** App Store Connect already has one universal record (App ID `6849687990`, bundle ID `com.biermancollective.openscreen.app`, `IOS 1.0` + `TV_OS 1.0`); the older separate tvOS record (`6849688708`, `com.biermancollective.openscreen.tv`) is the one to stop using. The two-record framing below is superseded — see the [universal listing checklist](UNIVERSAL-LISTING.md#what-store-materials-draftmd-still-says-vs-what-is-superseded) for what is superseded, the tvOS display name `OpenScreen TV`, icon/screenshot inventory and the App Store Connect steps Andrew must do.
 
-## iPhone and iPad listing
+## iPhone and iPad platform (draft copy for the universal record)
 
 | Field | Proposed value |
 | --- | --- |
@@ -18,29 +18,29 @@ Listing and evidence review dated 2026-12-15 against source `997f53f`. The separ
 
 Browse the web on iPhone and iPad with tabs and bookmarks. Find supported video on a page and play it on your device.
 
-To watch on Apple TV, open the separate OpenScreenTV app on the same local network. Allow Local Network access on your iPhone or iPad, choose the receiver under Nearby TVs, and approve the connection on Apple TV.
+To watch on Apple TV, open the OpenScreen TV app on the same local network. Allow Local Network access on your iPhone or iPad, choose the receiver under Nearby TVs, and approve the connection on Apple TV.
 
 Playback depends on the website and media format. Use video you have permission to access. Media that requires browser credentials or DRM may be unavailable through the receiver.
 
-## Apple TV listing
+## Apple TV platform (draft copy for the universal record)
 
 | Field | Proposed value |
 | --- | --- |
-| Name | OpenScreenTV |
+| Name | OpenScreen TV |
 | Subtitle | Play video from OpenScreen |
 | Keywords | receiver,video,playback,companion |
-| App record | tvOS (`TV_OS 1.0`), Universal Bundle ID `com.biermancollective.openscreen.app` (ASC App ID `6849687990`), English (U.S.) |
+| App record | tvOS (`TV_OS 1.0`) on the universal record, Bundle ID `com.biermancollective.openscreen.app` (ASC App ID `6849687990`), English (U.S.) |
 | Configured version/build | 1.0.0 / 1, tvOS 18.0 minimum |
-| App display name | OpenScreen in the current build |
+| App display name | OpenScreen TV |
 | Support and privacy | Support: `https://github.com/andrew-bierman/OpenScreen/issues` · Privacy: `https://biermancollective.com/privacy-policy` ([Page dispositions](#openscreen-page-dispositions)) |
 
 **Description draft**
 
-OpenScreenTV receives compatible video selected in the OpenScreen app on iPhone or iPad. It requires that companion app on the same local network.
+OpenScreen TV receives compatible video selected in the OpenScreen app on iPhone or iPad. It requires that companion app on the same local network.
 
-Open OpenScreenTV, then allow Local Network access for OpenScreen on your iPhone or iPad. Select the Apple TV under Nearby TVs and choose Allow on the Apple TV prompt to approve the connection. Use the TV remote to control playback.
+Open OpenScreen TV, then allow Local Network access for OpenScreen on your iPhone or iPad. Select the Apple TV under Nearby TVs and choose Allow on the Apple TV prompt to approve the connection. Use the TV remote to control playback.
 
-The Local Network permission belongs to the sender. The Allow prompt in OpenScreenTV authorizes pairing. Use video you have permission to access.
+The Local Network permission belongs to the sender. The Allow prompt in OpenScreen TV authorizes pairing. Use video you have permission to access.
 
 ### Claims to check on the candidates
 
@@ -53,7 +53,7 @@ The [account review](RELEASING.md) covers both current and historical IDs. No vi
 | Pending field | Prerequisite and next action | Owner |
 | --- | --- | --- |
 | Team, bundle IDs and record strategy | Confirm Bierman Collective LLC. Use authorized read-only access to look up records tied to each exact bundle ID. Confirm reuse of any corresponding record or approve the specific missing record and App ID before creation. | Andrew and Apple account owner |
-| Listing names, language and SKUs | Check the two proposed names for clearance and availability and the SKUs for uniqueness. Confirm OpenScreen / OpenScreenTV, English (U.S.) and whether the receiver's built display name should match the listing. | Andrew |
+| Listing names, language and SKUs | Check the single universal listing name for clearance and availability. The record's name has been called "OpenScreen TV" and "OpenScreen Browser" in issue #15; final name is Andrew's call in App Store Connect, while the tvOS build display name is `OpenScreen TV`. Confirm English (U.S.). | Andrew |
 | Seller and copyright | Verify the seller shown by the selected Apple account. Confirm Bierman Collective LLC and proposed © 2026 Bierman Collective LLC as separate store inputs. Existing MIT notices apply to the repository and packaged code. | Andrew |
 | Territories | After reviewing regional age and export requirements and availability of both companion records, approve a territory list for each record with compatible availability for the sender and receiver. | Andrew |
 | Version and signing | After confirming the records, check that the proposed version/build pair is usable and approve only the required persistent setup and eligible signing route. Confirm access to the existing authorized cloud-managed signing route before preparing candidates. | Andrew and release owner |
