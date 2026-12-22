@@ -6,6 +6,8 @@ import CastCore
 @MainActor @Observable
 final class NativeReceiverModel {
     enum Mode { case approval, legacyTest }
+    typealias IdentityLoader = @Sendable (String) throws -> DeviceIdentity
+    typealias TrustRecordsLoader = @Sendable (String, Bool) throws -> [TrustedDevice]
     var destinations: [NWBrowser.Result] = []
     var message = "Searching for TVs on your local network…"
     // Retained only for isolated V1 transport regression tests, never exposed in product UI.
@@ -21,7 +23,10 @@ final class NativeReceiverModel {
     private let trustNamespace: String
     private let inMemoryTrust: Bool
     private let injectedIdentity: DeviceIdentity?
+    private let identityLoader: IdentityLoader
+    private let trustRecordsLoader: TrustRecordsLoader
     private var trust: DeviceTrustStore?
+    private var trustLoad: Task<[TrustedDevice], Error>?
     private var discoveryDeadline: Task<Void, Never>?
     private var approvalDeadline: Task<Void, Never>?
     private var sessionReplyDeadline: Task<Void, Never>?
@@ -32,6 +37,8 @@ final class NativeReceiverModel {
     private var channel: SecureReceiverChannel?
     private var requestID: UUID?
     private var accepted = false
+    private var accepting = false
+    private var pendingStatus: ReceiverPacket?
     private var selectedFingerprint: String?
     private(set) var reconciler = SenderSessionReconciler()
     private var sessionID: SessionID?
@@ -44,18 +51,63 @@ final class NativeReceiverModel {
          trustNamespace: String = "org.openscreen.phone.trust.v2",
          inMemoryTrust: Bool = false,
          trustStore: DeviceTrustStore? = nil,
-         identity: DeviceIdentity? = nil) {
+         identity: DeviceIdentity? = nil,
+         identityLoader: @escaping IdentityLoader = { try DeviceIdentity.load(namespace: $0) },
+         trustRecordsLoader: @escaping TrustRecordsLoader = { try DeviceTrustStore.loadRecords(namespace: $0, inMemory: $1) }) {
         self.mode = mode
         self.identityNamespace = identityNamespace
         self.trustNamespace = trustNamespace
         self.inMemoryTrust = inMemoryTrust
         self.injectedIdentity = identity
+        self.identityLoader = identityLoader
+        self.trustRecordsLoader = trustRecordsLoader
         if let trustStore {
             self.trust = trustStore
         } else if mode == .approval {
-            do { trust = try DeviceTrustStore(namespace: trustNamespace, inMemory: inMemoryTrust) }
-            catch { message = "Unable to read secure pairing information. Unlock your phone and try again." }
+            beginLoadingTrust()
         }
+    }
+
+    /// Launch must not block the main actor on Keychain reads, so trust is loaded off-main and
+    /// published when ready; `finishConnect` awaits the same task before deciding reconnect state.
+    private func beginLoadingTrust() {
+        let namespace = trustNamespace
+        let inMemory = inMemoryTrust
+        let loader = trustRecordsLoader
+        let task = Task { () throws -> [TrustedDevice] in
+            try await Task.detached(priority: .userInitiated) {
+                try loader(namespace, inMemory)
+            }.value
+        }
+        trustLoad = task
+        Task { [weak self] in
+            do {
+                let records = try await task.value
+                guard let self, self.trust == nil else { return }
+                self.trust = try DeviceTrustStore(namespace: namespace, preloadedRecords: records, inMemory: inMemory)
+            } catch {
+                guard let self, self.trust == nil else { return }
+                self.message = "Unable to read secure pairing information. Unlock your phone and try again."
+            }
+        }
+    }
+
+    private func resolvedTrust() async throws -> DeviceTrustStore {
+        if let trust { return trust }
+        let namespace = trustNamespace
+        let inMemory = inMemoryTrust
+        let records: [TrustedDevice]
+        if let trustLoad {
+            records = try await trustLoad.value
+        } else {
+            let loader = trustRecordsLoader
+            records = try await Task.detached(priority: .userInitiated) {
+                try loader(namespace, inMemory)
+            }.value
+        }
+        let store = try DeviceTrustStore(namespace: namespace, preloadedRecords: records, inMemory: inMemory)
+        if trust == nil { trust = store }
+        return store
     }
 
     func search() {
@@ -100,9 +152,37 @@ final class NativeReceiverModel {
             message = "This TV does not advertise a supported identity. Update OpenScreen on the TV and search again."
             return
         }
+        let request = UUID()
+        requestID = request
+        selectedFingerprint = fingerprint
+        awaitingApproval = true
+        message = "Connecting to TV. Approve this phone on its screen."
+        if let injectedIdentity {
+            Task { [weak self] in
+                await self?.finishConnect(with: injectedIdentity, fingerprint: fingerprint, destination: destination, request: request)
+            }
+            return
+        }
+        let namespace = identityNamespace
+        let loader = identityLoader
+        Task { [weak self] in
+            let identity = await Task.detached(priority: .userInitiated) {
+                try? loader(namespace)
+            }.value
+            guard let self, self.requestID == request, self.awaitingApproval else { return }
+            guard let identity else {
+                self.fail("Unable to securely save or read pairing information. Unlock your phone and try again.")
+                return
+            }
+            await self.finishConnect(with: identity, fingerprint: fingerprint, destination: destination, request: request)
+        }
+    }
+
+    private func finishConnect(with identity: DeviceIdentity, fingerprint: String, destination: NWBrowser.Result, request: UUID) async {
+        guard self.requestID == request, self.awaitingApproval else { return }
         do {
-            if trust == nil { trust = try DeviceTrustStore(namespace: trustNamespace, inMemory: inMemoryTrust) }
-            let identity = try injectedIdentity ?? DeviceIdentity.load(namespace: identityNamespace)
+            let trust = try await resolvedTrust()
+            guard self.requestID == request, self.awaitingApproval else { return }
             if reconciler.controllerID.rawValue != identity.fingerprint {
                 reconciler = SenderSessionReconciler(
                     controllerID: ControllerID(identity.fingerprint),
@@ -110,12 +190,10 @@ final class NativeReceiverModel {
                     authoritativeSnapshot: reconciler.authoritativeSnapshot
                 )
             }
-            let remembered = trust?.contains(fingerprint: fingerprint) == true
+            let remembered = trust.contains(fingerprint: fingerprint)
             let parameters = SecureReceiverChannel.approvalParameters(identity: identity, expectedPeerFingerprint: fingerprint)
             let channel = SecureReceiverChannel(connection: NWConnection(to: destination.endpoint, using: parameters))
-            let request = UUID()
             self.channel = channel
-            requestID = request
             selectedFingerprint = fingerprint
             awaitingApproval = true
             message = remembered ? "Reconnecting to TV…" : "Connecting to TV. Approve this phone on its screen."
@@ -148,7 +226,7 @@ final class NativeReceiverModel {
             fail("Unexpected pairing response. Select your TV to try again."); return
         }
         if let response = packet.approval {
-            guard packet.status == nil, !accepted, response.isValid,
+            guard packet.status == nil, !accepted, !accepting, response.isValid,
                   response.requestID == request, response.receiverFingerprint == fingerprint else {
                 fail("Unexpected pairing response. Select your TV to try again."); return
             }
@@ -156,26 +234,21 @@ final class NativeReceiverModel {
             case .waiting:
                 message = "Approve this phone on your TV."
             case .accepted:
-                do {
-                    guard let trust else { fail("Pairing information could not be saved. Try again."); return }
-                    try trust.remember(fingerprint: fingerprint, name: response.name)
-                    accepted = true
-                    message = "Approved. Waiting for TV status…"
-                    if let existingSessionID = sessionID {
-                        let envelope = reconciler.beginReconnect(sessionID: existingSessionID)
-                        channel.send(ReceiverPacket(
-                            command: .status,
-                            sessionCommand: SessionCommandMetadata(
-                                sessionID: existingSessionID,
-                                expectedRevision: nil,
-                                operationID: envelope.operationID
-                            )
-                        ))
-                    } else {
-                        channel.send(ReceiverPacket(command: .status))
+                guard let trust else { fail("Pairing information could not be saved. Try again."); return }
+                accepting = true
+                let name = response.name
+                Task { [weak self, weak channel] in
+                    do {
+                        try await trust.rememberAsync(fingerprint: fingerprint, name: name)
+                        guard let self, let channel, self.channel === channel, self.requestID == request,
+                              self.awaitingApproval, !self.accepted else { return }
+                        self.accept(channel: channel)
+                    } catch {
+                        guard let self, let channel, self.channel === channel, self.requestID == request else { return }
+                        self.accepting = false
+                        self.fail("Pairing information could not be saved. Try again.")
                     }
-                    startSessionReplyDeadline(for: channel)
-                } catch { fail("Pairing information could not be saved. Try again.") }
+                }
             case .declined:
                 fail("Connection declined on the TV. Select it to request approval again.")
             case .busy:
@@ -183,9 +256,21 @@ final class NativeReceiverModel {
             }
             return
         }
+        if accepting {
+            guard packet.status != nil else {
+                fail("TV sent data before approval. Select it to try again."); return
+            }
+            if pendingStatus?.sessionResponse != nil && packet.sessionResponse == nil { return }
+            pendingStatus = packet
+            return
+        }
         guard accepted, let status = packet.status else {
             fail("TV sent data before approval. Select it to try again."); return
         }
+        applyStatus(packet, status: status)
+    }
+
+    private func applyStatus(_ packet: ReceiverPacket, status: ReceiverStatus) {
         approvalDeadline?.cancel()
         awaitingApproval = false
         connected = true
@@ -197,6 +282,30 @@ final class NativeReceiverModel {
             reconcileSessionResponse(sessionWire, status: status)
         }
         flushHeldCommandsIfReady()
+    }
+
+    private func accept(channel: SecureReceiverChannel) {
+        accepting = false
+        accepted = true
+        message = "Approved. Waiting for TV status…"
+        if let existingSessionID = sessionID {
+            let envelope = reconciler.beginReconnect(sessionID: existingSessionID)
+            channel.send(ReceiverPacket(
+                command: .status,
+                sessionCommand: SessionCommandMetadata(
+                    sessionID: existingSessionID,
+                    expectedRevision: nil,
+                    operationID: envelope.operationID
+                )
+            ))
+        } else {
+            channel.send(ReceiverPacket(command: .status))
+        }
+        startSessionReplyDeadline(for: channel)
+        if let pending = pendingStatus {
+            pendingStatus = nil
+            if let status = pending.status { applyStatus(pending, status: status) }
+        }
     }
 
     private func reconcileSessionResponse(_ wire: SessionResponseWire, status: ReceiverStatus) {
@@ -401,6 +510,8 @@ final class NativeReceiverModel {
         pendingDropNotice = nil
         requestID = nil
         accepted = false
+        accepting = false
+        pendingStatus = nil
         approvalDeadline?.cancel()
         let oldChannel = channel
         channel = nil

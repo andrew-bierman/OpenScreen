@@ -9,6 +9,83 @@ private final class ReceiverPeerObservation {
     var commands: [ReceiverCommand] = []
 }
 
+private final class WorkGate: @unchecked Sendable {
+    private let semaphore = DispatchSemaphore(value: 0)
+
+    func wait(timeout: TimeInterval = 5) {
+        _ = semaphore.wait(timeout: .now() + timeout)
+    }
+
+    func open() { semaphore.signal() }
+}
+
+private final class TrustWriteRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    private var completed: [Data] = []
+
+    func beginWrite() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        count += 1
+        return count
+    }
+
+    func completeWrite(_ data: Data) {
+        lock.lock()
+        completed.append(data)
+        lock.unlock()
+    }
+
+    var writeCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+
+    var lastData: Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return completed.last
+    }
+}
+
+private final class MainActorWorkProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var started = false
+    private var running = false
+    private var ranOnMainThread = false
+    private var didPing = false
+    private var pingedWhileRunning = false
+
+    func beginWork() {
+        lock.lock()
+        started = true
+        running = true
+        ranOnMainThread = Thread.isMainThread
+        lock.unlock()
+    }
+
+    func endWork() {
+        lock.lock()
+        running = false
+        lock.unlock()
+    }
+
+    func ping() {
+        lock.lock()
+        didPing = true
+        if running { pingedWhileRunning = true }
+        lock.unlock()
+    }
+
+    var snapshot: (started: Bool, ranOnMainThread: Bool, didPing: Bool, pingedWhileRunning: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (started, ranOnMainThread, didPing, pingedWhileRunning)
+    }
+}
+
 @MainActor
 final class NativeReceiverModelTests: XCTestCase {
     func testConnectionSurvivesBrowsingAndControlsUseExistingAuthenticatedSession() async throws {
@@ -103,7 +180,7 @@ final class NativeReceiverModelTests: XCTestCase {
 
         let commandsBeforeReconnect = peer.commands.count
         model = NativeReceiverModel(identityNamespace: phoneIdentityNamespace, trustNamespace: phoneTrustNamespace)
-        XCTAssertEqual(model.rememberedTVs.map(\.fingerprint), [tvIdentity.fingerprint])
+        try await waitUntil { model.rememberedTVs.map(\.fingerprint) == [tvIdentity.fingerprint] }
         model.search()
         try await waitUntil { model.destinations.contains { NativeReceiverModel.name($0) == name } }
         model.connect(to: try XCTUnwrap(model.destinations.first { NativeReceiverModel.name($0) == name }))
@@ -114,6 +191,157 @@ final class NativeReceiverModelTests: XCTestCase {
         server.forget(fingerprint: approval.fingerprint)
         try await waitUntil { !model.connected && model.status == nil }
         XCTAssertFalse(tvTrust.contains(fingerprint: approval.fingerprint))
+    }
+
+    func testLaunchLoadsTrustOffMainActorWithoutBlockingUI() async throws {
+        let gate = WorkGate()
+        let probe = MainActorWorkProbe()
+        let namespace = "org.openscreen.tests.model.responsive.launch.trust"
+        let clock = ContinuousClock()
+        let started = clock.now
+        let model = NativeReceiverModel(
+            identityNamespace: "org.openscreen.tests.model.responsive.launch.identity",
+            trustNamespace: namespace,
+            trustRecordsLoader: { _, _ in
+                probe.beginWork()
+                gate.wait()
+                probe.endWork()
+                return []
+            }
+        )
+        let elapsed = started.duration(to: clock.now)
+        defer { gate.open() }
+        XCTAssertLessThan(elapsed, .seconds(1), "Launching the receiver model must not block while trust is read")
+        try await waitUntil { probe.snapshot.started }
+        Task { @MainActor in probe.ping() }
+        try await waitUntil { probe.snapshot.didPing }
+        let snapshot = probe.snapshot
+        XCTAssertFalse(snapshot.ranOnMainThread, "Trust loading at launch must run off the main actor")
+        XCTAssertTrue(snapshot.pingedWhileRunning, "The main actor must stay responsive while trust loads at launch")
+        gate.open()
+        try? await Task.sleep(for: .milliseconds(100))
+    }
+
+    func testConnectLoadsIdentityOffMainActorWithoutBlockingUI() async throws {
+        let fingerprint = String(repeating: "a", count: 64)
+        let name = "OpenScreen slow identity \(UUID().uuidString)"
+        let listener = try NWListener(using: .tcp, on: .any)
+        listener.service = NWListener.Service(
+            name: name,
+            type: ReceiverWire.approvalService,
+            txtRecord: NWTXTRecord(["id": fingerprint, "version": "2"])
+        )
+        listener.newConnectionHandler = { connection in connection.cancel() }
+        listener.start(queue: .main)
+        let gate = WorkGate()
+        let probe = MainActorWorkProbe()
+        let trust = try DeviceTrustStore(namespace: "org.openscreen.tests.model.responsive.trust", inMemory: true)
+        let model = NativeReceiverModel(
+            identityNamespace: "org.openscreen.tests.model.responsive.identity",
+            trustNamespace: "org.openscreen.tests.model.responsive.trust",
+            inMemoryTrust: true,
+            trustStore: trust,
+            identityLoader: { _ in
+                probe.beginWork()
+                gate.wait()
+                probe.endWork()
+                return try DeviceIdentity.ephemeral(commonName: "OpenScreen Test Phone")
+            }
+        )
+        defer {
+            gate.open()
+            model.cancelPairing()
+            model.stopDiscovery()
+            listener.cancel()
+        }
+        model.search()
+        try await waitUntil { model.destinations.contains { NativeReceiverModel.name($0) == name } }
+        let destination = try XCTUnwrap(model.destinations.first { NativeReceiverModel.name($0) == name })
+        let clock = ContinuousClock()
+        let started = clock.now
+        model.connect(to: destination)
+        let elapsed = started.duration(to: clock.now)
+        XCTAssertTrue(model.awaitingApproval, "Selection must show the waiting-for-approval UI immediately")
+        XCTAssertLessThan(elapsed, .seconds(1), "connect(to:) must not block while loading the secure identity")
+        try await waitUntil { probe.snapshot.started }
+        Task { @MainActor in probe.ping() }
+        try await waitUntil { probe.snapshot.didPing }
+        let snapshot = probe.snapshot
+        XCTAssertFalse(snapshot.ranOnMainThread, "Secure identity loading must run off the main actor")
+        XCTAssertTrue(snapshot.pingedWhileRunning, "The main actor must stay responsive while identity loading runs")
+        gate.open()
+        try? await Task.sleep(for: .milliseconds(100))
+    }
+
+    func testAcceptedApprovalPersistsTrustOffMainActorWithoutBlockingUI() async throws {
+        let tvIdentity = try DeviceIdentity.ephemeral(commonName: "OpenScreen Test TV")
+        let phoneIdentity = try DeviceIdentity.ephemeral(commonName: "OpenScreen Test Phone")
+        let tvTrust = try DeviceTrustStore(namespace: "org.openscreen.tests.model.responsive.tv-trust", inMemory: true)
+        let name = "OpenScreen slow trust \(UUID().uuidString)"
+        let server = ReceiverApprovalServer(identity: tvIdentity, trustStore: tvTrust, displayName: name)
+        // Push status immediately after accepting, as the real receiver does while trust is saved.
+        server.statusProvider = { ReceiverStatus(phase: "Playing") }
+        server.onCommand = { _ in ReceiverStatus(phase: "Playing") }
+        let gate = WorkGate()
+        let probe = MainActorWorkProbe()
+        let trustNamespace = "tests.responsive.\(UUID().uuidString.lowercased())"
+        let trust = try DeviceTrustStore(namespace: trustNamespace, keychainWriter: { _, _ in
+            probe.beginWork()
+            gate.wait()
+            probe.endWork()
+        })
+        let model = NativeReceiverModel(
+            identityNamespace: "org.openscreen.tests.model.responsive.identity",
+            trustNamespace: trustNamespace,
+            trustStore: trust,
+            identity: phoneIdentity
+        )
+        defer {
+            gate.open()
+            model.cancelPairing()
+            model.stopDiscovery()
+            server.stop()
+        }
+        server.start()
+        try await waitUntil { server.isListening }
+        model.search()
+        try await waitUntil { model.destinations.contains { NativeReceiverModel.name($0) == name } }
+        model.connect(to: try XCTUnwrap(model.destinations.first { NativeReceiverModel.name($0) == name }))
+        try await waitUntil { server.pending != nil && model.awaitingApproval }
+        let approval = try XCTUnwrap(server.pending)
+        server.approvePending(requestID: approval.id)
+        try await waitUntil { probe.snapshot.started }
+        Task { @MainActor in probe.ping() }
+        try await waitUntil { probe.snapshot.didPing }
+        let snapshot = probe.snapshot
+        XCTAssertFalse(snapshot.ranOnMainThread, "Trust persistence must run off the main actor")
+        XCTAssertTrue(snapshot.pingedWhileRunning, "The main actor must stay responsive while trust is persisted")
+        gate.open()
+        try await waitUntil { model.connected }
+        XCTAssertTrue(trust.contains(fingerprint: tvIdentity.fingerprint))
+    }
+
+    func testForgettingDeviceDuringApprovalPersistenceCannotResurrectTrust() async throws {
+        let namespace = "tests.trust-race.\(UUID().uuidString.lowercased())"
+        let gate = WorkGate()
+        let recorder = TrustWriteRecorder()
+        let store = try DeviceTrustStore(namespace: namespace, keychainWriter: { data, _ in
+            let call = recorder.beginWrite()
+            if call == 1 { gate.wait() }
+            recorder.completeWrite(data)
+        })
+        let forgotten = String(repeating: "e", count: 64)
+        let remember = Task { @MainActor in
+            try await store.rememberAsync(fingerprint: forgotten, name: "Phone")
+        }
+        try await waitUntil { recorder.writeCount == 1 }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { gate.open() }
+        try store.forget(fingerprint: forgotten)
+        try await remember.value
+        XCTAssertFalse(store.contains(fingerprint: forgotten), "Forgetting a device must not be undone by an in-flight approval write")
+        let lastData = try XCTUnwrap(recorder.lastData)
+        let decoded = try JSONDecoder().decode([TrustedDevice].self, from: lastData)
+        XCTAssertTrue(decoded.isEmpty, "The last Keychain write must be the revocation, not the stale approval")
     }
 
     private func waitUntil(_ condition: () -> Bool) async throws {
