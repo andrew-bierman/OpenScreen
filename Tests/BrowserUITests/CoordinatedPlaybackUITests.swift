@@ -55,7 +55,8 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         XCTAssertEqual(stillPaused.milliseconds, paused.milliseconds, accuracy: 150)
         attach(app, "Paused")
 
-        app.buttons["Play"].tap()
+        // The browser's WebView can keep exposing the fixture page's own Play button behind the receiver form.
+        app.collectionViews.buttons["Play"].firstMatch.tap()
         _ = try waitForStatus(status, "Resume") {
             $0.phase == "Playing" && $0.item == paused.item && $0.milliseconds >= paused.milliseconds + 250
         }
