@@ -29,12 +29,12 @@ final class CoordinatedPlaybackUITests: XCTestCase {
                       "Playback destination picker did not hand off to the TV controls")
         let destination = app.buttons["OpenScreen TV"]
         XCTAssertTrue(app.staticTexts["Nearby TVs"].waitForExistence(timeout: 10))
-        XCTAssertTrue(destination.waitForExistence(timeout: 45), "Bonjour did not discover the running TV simulator")
+        XCTAssertTrue(waitForExistence(destination, timeout: 45), "Bonjour did not discover the running TV simulator")
         attach(app, "Nearby TVs discovery")
         destination.tap()
 
         let queue = app.staticTexts["0 items in TV queue"]
-        XCTAssertTrue(queue.waitForExistence(timeout: 35), "TV approval did not produce an authenticated empty queue")
+        XCTAssertTrue(waitForExistence(queue, timeout: 35), "TV approval did not produce an authenticated empty queue")
         let status = app.staticTexts["receiverStatus"]
         let idle = try waitForStatus(status, "No autoplay") { $0.phase == "Idle" && $0.item == "-" && $0.milliseconds == 0 }
         XCTAssertEqual(idle.phase, "Idle")
@@ -55,7 +55,8 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         XCTAssertEqual(stillPaused.milliseconds, paused.milliseconds, accuracy: 150)
         attach(app, "Paused")
 
-        app.buttons["Play"].tap()
+        // The browser's WebView can keep exposing the fixture page's own Play button behind the receiver form.
+        app.collectionViews.buttons["Play"].firstMatch.tap()
         _ = try waitForStatus(status, "Resume") {
             $0.phase == "Playing" && $0.item == paused.item && $0.milliseconds >= paused.milliseconds + 250
         }
@@ -78,12 +79,35 @@ final class CoordinatedPlaybackUITests: XCTestCase {
 
     private func waitForStatus(_ element: XCUIElement, _ stage: String,
                                matching: (PlaybackStatus) -> Bool) throws -> PlaybackStatus {
-        let deadline = Date().addingTimeInterval(10)
+        // A single stalled accessibility query can block for tens of seconds on a loaded simulator.
+        // Give stalled read time back to the budget (beyond a 1 s allowance) so one slow read cannot
+        // expire the loop before a fresh read observes the matching status; cap total wait at 120 s.
+        var deadline = Date().addingTimeInterval(10)
+        let overallDeadline = Date().addingTimeInterval(120)
         repeat {
+            let readStarted = Date()
             if let status = readStatus(element), matching(status) { return status }
+            let readDuration = Date().timeIntervalSince(readStarted)
+            if readDuration > 1 { deadline = deadline.addingTimeInterval(readDuration - 1) }
             RunLoop.current.run(until: Date().addingTimeInterval(0.15))
-        } while Date() < deadline
+        } while Date() < deadline && Date() < overallDeadline
         throw PlaybackStatusTimeout(stage: stage, value: element.value as? String)
+    }
+
+    // Existence waits used around approval/discovery share the status poll's stall tolerance:
+    // a slow accessibility query extends the deadline (beyond a 1 s allowance) instead of
+    // consuming the whole wait, with a 120 s overall cap.
+    private func waitForExistence(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+        var deadline = Date().addingTimeInterval(timeout)
+        let overallDeadline = Date().addingTimeInterval(120)
+        repeat {
+            let readStarted = Date()
+            if element.exists { return true }
+            let readDuration = Date().timeIntervalSince(readStarted)
+            if readDuration > 1 { deadline = deadline.addingTimeInterval(readDuration - 1) }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        } while Date() < deadline && Date() < overallDeadline
+        return false
     }
 
     private struct PlaybackStatusTimeout: LocalizedError {

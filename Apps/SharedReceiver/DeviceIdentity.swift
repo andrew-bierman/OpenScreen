@@ -4,8 +4,11 @@ import Security
 import SwiftASN1
 import X509
 
-@MainActor
-struct DeviceIdentity {
+/// Immutable Keychain-backed identity. Key generation and certificate signing can take seconds on a
+/// cold simulator, so loading runs off the main actor. The `SecIdentity` is never mutated and is only
+/// read on the main actor after `load` returns (to build the TLS parameters), which makes the
+/// unchecked conformance sound.
+struct DeviceIdentity: @unchecked Sendable {
     let identity: SecIdentity
     let fingerprint: String
 

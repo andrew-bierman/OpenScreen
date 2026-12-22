@@ -63,33 +63,71 @@ enum DeviceKeychain {
         let added = SecItemAdd(item as CFDictionary, nil)
         guard added == errSecSuccess else { throw DeviceTrustError.keychain(added) }
     }
+
+    static func trustedPeersQuery(service: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: "trusted-peers-v2",
+         kSecAttrSynchronizable as String: false]
+    }
 }
+
+typealias DeviceTrustKeychainWriter = @Sendable (Data, String) throws -> Void
 
 @MainActor @Observable
 final class DeviceTrustStore {
     private(set) var records: [TrustedDevice]
+    private let service: String
     private let query: [String: Any]
     private let inMemory: Bool
+    private let keychainWriter: DeviceTrustKeychainWriter
     private var persistenceWriter: ((Data) throws -> Void)?
+    private let writeQueue = DispatchQueue(label: "app.openscreen.device-trust.keychain-writes")
+    private var revision = 0
 
-    init(namespace: String, inMemory: Bool = false) throws {
+    init(namespace: String, inMemory: Bool = false,
+         keychainWriter: @escaping DeviceTrustKeychainWriter = { data, service in
+             try DeviceKeychain.write(data, query: DeviceKeychain.trustedPeersQuery(service: service))
+         }) throws {
         let service = try DeviceKeychain.service(namespace: namespace)
-        query = [kSecClass as String: kSecClassGenericPassword,
-                 kSecAttrService as String: service,
-                 kSecAttrAccount as String: "trusted-peers-v2",
-                 kSecAttrSynchronizable as String: false]
+        self.service = service
+        query = DeviceKeychain.trustedPeersQuery(service: service)
         self.inMemory = inMemory
-        if !inMemory, let data = try DeviceKeychain.read(query) {
-            let decoded: [TrustedDevice]
-            do { decoded = try JSONDecoder().decode([TrustedDevice].self, from: data) }
-            catch { throw DeviceTrustError.invalidRecord }
-            guard decoded.count <= 8, Set(decoded.map(\.fingerprint)).count == decoded.count,
-                  decoded.allSatisfy({ TrustedDevice.isValidFingerprint($0.fingerprint) &&
-                      TrustedDevice.isValidName($0.name) && $0.approvedAt.timeIntervalSince1970.isFinite }) else {
-                throw DeviceTrustError.invalidRecord
-            }
-            records = decoded
-        } else { records = [] }
+        self.keychainWriter = keychainWriter
+        records = inMemory ? [] : try Self.decodeRecords(DeviceKeychain.read(query))
+    }
+
+    /// Builds a store from records already read and validated off the main actor via `loadRecords`.
+    init(namespace: String, preloadedRecords: [TrustedDevice], inMemory: Bool = false,
+         keychainWriter: @escaping DeviceTrustKeychainWriter = { data, service in
+             try DeviceKeychain.write(data, query: DeviceKeychain.trustedPeersQuery(service: service))
+         }) throws {
+        let service = try DeviceKeychain.service(namespace: namespace)
+        self.service = service
+        query = DeviceKeychain.trustedPeersQuery(service: service)
+        self.inMemory = inMemory
+        self.keychainWriter = keychainWriter
+        records = preloadedRecords
+    }
+
+    /// Reads and validates persisted trust off the main actor so app launch never blocks on Keychain I/O.
+    nonisolated static func loadRecords(namespace: String, inMemory: Bool) throws -> [TrustedDevice] {
+        if inMemory { return [] }
+        let service = try DeviceKeychain.service(namespace: namespace)
+        return try decodeRecords(DeviceKeychain.read(DeviceKeychain.trustedPeersQuery(service: service)))
+    }
+
+    nonisolated private static func decodeRecords(_ data: Data?) throws -> [TrustedDevice] {
+        guard let data else { return [] }
+        let decoded: [TrustedDevice]
+        do { decoded = try JSONDecoder().decode([TrustedDevice].self, from: data) }
+        catch { throw DeviceTrustError.invalidRecord }
+        guard decoded.count <= 8, Set(decoded.map(\.fingerprint)).count == decoded.count,
+              decoded.allSatisfy({ TrustedDevice.isValidFingerprint($0.fingerprint) &&
+                  TrustedDevice.isValidName($0.name) && $0.approvedAt.timeIntervalSince1970.isFinite }) else {
+            throw DeviceTrustError.invalidRecord
+        }
+        return decoded
     }
 
     // Synthetic persistence seam: initialization never reads the Keychain.
@@ -102,7 +140,7 @@ final class DeviceTrustStore {
         records.contains { $0.fingerprint == fingerprint }
     }
 
-    func remember(fingerprint: String, name: String) throws {
+    private func recordsAfterRemembering(fingerprint: String, name: String) throws -> [TrustedDevice] {
         guard TrustedDevice.isValidFingerprint(fingerprint), TrustedDevice.isValidName(name) else {
             throw DeviceTrustError.invalidRecord
         }
@@ -113,7 +151,45 @@ final class DeviceTrustStore {
             guard updated.count < 8 else { throw DeviceTrustError.capacityReached }
             updated.append(TrustedDevice(fingerprint: fingerprint, name: name, approvedAt: Date()))
         }
-        try persist(updated)
+        return updated
+    }
+
+    func remember(fingerprint: String, name: String) throws {
+        try persist(try recordsAfterRemembering(fingerprint: fingerprint, name: name))
+    }
+
+    /// Keeps Keychain writes off the main thread for the connection-approval path. Writes are
+    /// serialized in call order on `writeQueue`, so a later `forget` cannot be overwritten by an
+    /// in-flight approval write.
+    func rememberAsync(fingerprint: String, name: String) async throws {
+        let updated = try recordsAfterRemembering(fingerprint: fingerprint, name: name)
+        let data = try JSONEncoder().encode(updated)
+        revision += 1
+        let token = revision
+        if let persistenceWriter {
+            try persistenceWriter(data)
+            records = updated
+            return
+        }
+        if !inMemory {
+            let writer = keychainWriter
+            let service = service
+            let queue = writeQueue
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                queue.async {
+                    do {
+                        try writer(data, service)
+                        continuation.resume()
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+            // A newer mutation may have run while this write was in flight; never resurrect
+            // records that were forgotten or changed in the meantime.
+            guard revision == token else { return }
+        }
+        records = updated
     }
 
     func forget(fingerprint: String) throws {
@@ -124,10 +200,14 @@ final class DeviceTrustStore {
     func forgetAll() throws { try persist([]) }
 
     private func persist(_ updated: [TrustedDevice]) throws {
+        let data = try JSONEncoder().encode(updated)
+        revision += 1
         if let persistenceWriter {
-            try persistenceWriter(JSONEncoder().encode(updated))
+            try persistenceWriter(data)
         } else if !inMemory {
-            try DeviceKeychain.write(JSONEncoder().encode(updated), query: query)
+            let writer = keychainWriter
+            let service = service
+            try writeQueue.sync { try writer(data, service) }
         }
         records = updated
     }
