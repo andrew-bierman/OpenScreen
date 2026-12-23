@@ -306,13 +306,21 @@ final class BrowserIntegrationTests: XCTestCase {
         defer { tab.close() }
         try await requireProtection(tab)
         tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/dynamic")))
-        try await waitUntil { tab.candidates.contains { $0.url.query == "dynamic=1" } }
+        try await waitWithDiagnostics("load /dynamic", tab: tab) {
+            tab.candidates.contains { $0.url.query == "dynamic=1" } && !tab.webView.isLoading
+        }
         tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/hls")))
-        try await waitUntil { tab.candidates.contains { $0.url.path == "/media/master.m3u8" } }
+        try await waitWithDiagnostics("load /hls", tab: tab) {
+            tab.candidates.contains { $0.url.path == "/media/master.m3u8" } && !tab.webView.isLoading && tab.webView.canGoBack
+        }
         tab.webView.goBack()
-        try await waitUntil { tab.webView.url?.path == "/dynamic" && !tab.webView.isLoading && tab.candidates.contains { $0.url.query == "dynamic=1" } }
+        try await waitWithDiagnostics("goBack to /dynamic", tab: tab) {
+            tab.webView.url?.path == "/dynamic" && !tab.webView.isLoading && tab.candidates.contains { $0.url.query == "dynamic=1" }
+        }
         _ = try await tab.webView.evaluateJavaScript("(()=>{const media=document.createElement('video');media.src='http://127.0.0.1:8765/media/sample.mp4?afterback=1';document.body.append(media);return true})()")
-        try await waitUntil { tab.candidates.contains { $0.url.query == "afterback=1" } }
+        try await waitWithDiagnostics("afterback=1 discovery", tab: tab) {
+            tab.candidates.contains { $0.url.query == "afterback=1" }
+        }
         XCTAssertFalse(tab.candidates.contains { $0.url.path == "/media/master.m3u8" })
         XCTAssertTrue(tab.candidates.contains { $0.url.query == "dynamic=1" })
     }
@@ -438,6 +446,26 @@ final class BrowserIntegrationTests: XCTestCase {
         XCTAssertTrue(tab.protectionReady, "The actual bundled production filter must compile")
         XCTAssertNil(tab.protectionError)
         guard tab.protectionReady else { throw NSError(domain: "BundledProtectionFailure", code: 1) }
+    }
+
+    private func waitWithDiagnostics(
+        _ step: String,
+        tab: BrowserTab,
+        timeout: Duration = .seconds(25),
+        _ condition: () async throws -> Bool
+    ) async throws {
+        do {
+            try await waitUntil(timeout: timeout, condition)
+        } catch {
+            let jsState = try? await tab.webView.evaluateJavaScript(
+                "JSON.stringify({path:location.pathname,readyState:document.readyState,scope:window.__openScreenDiscovery?.scope,videos:document.querySelectorAll('video').length})"
+            )
+            let candidateList = tab.candidates.map { $0.url.query ?? $0.url.path }
+            XCTFail(
+                "[\(step)] timed out; url=\(tab.webView.url?.absoluteString ?? "nil"), isLoading=\(tab.webView.isLoading), canGoBack=\(tab.webView.canGoBack), candidates=\(candidateList), errorMessage=\(tab.errorMessage ?? "nil"), js=\(String(describing: jsState))"
+            )
+            throw error
+        }
     }
 
     private func waitUntil(timeout: Duration = .seconds(25), _ condition: () async throws -> Bool) async throws {

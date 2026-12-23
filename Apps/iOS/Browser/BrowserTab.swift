@@ -219,12 +219,21 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         errorMessage = "The page could not load. Check your connection and reload."
     }
 
-    private func reconcileDiscoveryDocument() {
+    private func reconcileDiscoveryDocument(attempt: Int = 0) {
         let expectedURL = webView.url
         let revision = documentRevision
-        webView.evaluateJavaScript("window.__openScreenDiscovery?.scope") { [weak self] value, _ in
-            guard let self, self.documentRevision == revision, self.webView.url == expectedURL,
-                  let documentScope = value as? String else { return }
+        webView.evaluateJavaScript("window.__openScreenDiscovery?.scope") { [weak self] value, error in
+            guard let self, self.documentRevision == revision, self.webView.url == expectedURL else { return }
+            guard error == nil, let documentScope = value as? String else {
+                // Back-forward cache restoration can briefly reject JS evaluation while thawing.
+                guard attempt < 5 else { return }
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard let self, self.documentRevision == revision, self.webView.url == expectedURL else { return }
+                    self.reconcileDiscoveryDocument(attempt: attempt + 1)
+                }
+                return
+            }
             self.scope = documentScope
             self.installScript()
             self.webView.evaluateJavaScript("window.__openScreenDiscovery?.rescan()", completionHandler: nil)
