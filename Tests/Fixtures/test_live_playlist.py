@@ -96,6 +96,43 @@ class LivePlaylistTests(unittest.TestCase):
             handler.respond(True)
         self.assertEqual(slept, [600])
 
+    def test_stall_vod_playlist_serves_early_segments_and_stalls_later_segment_once(self):
+        text = server.stall_vod_playlist().decode()
+        self.assertTrue(text.endswith('#EXT-X-ENDLIST\n'))
+        _, duration, segments = parse(text)
+        self.assertEqual(duration, 8)
+        for number, (uri, _) in segments.items():
+            self.assertEqual(uri, f'stall-vod-segment/{number}.ts')
+        with patch.object(server, 'STALL_VOD_SEEN', set()):
+            handler = object.__new__(server.Handler)
+            handler.path = '/media/stall-vod-segment/0.ts'
+            handler.headers = {}
+            result = []
+            handler.send_bytes = lambda status, data, mime, body: result.append((status, data, mime))
+            handler.respond(True)
+            self.assertEqual(result, [(200, (server.ROOT / 'media' / 'segment00.ts').read_bytes(), 'video/mp2t')])
+
+            handler = object.__new__(server.Handler)
+            handler.path = '/media/stall-vod-segment/2.ts?run=unit'
+            handler.headers = {}
+            result = []
+            handler.send_bytes = lambda status, data, mime, body: result.append((status, data, mime))
+            slept = []
+            with patch.object(server.time, 'sleep', side_effect=slept.append):
+                handler.respond(True)
+            self.assertEqual(slept, [600])
+            self.assertEqual(result, [])
+
+            handler = object.__new__(server.Handler)
+            handler.path = '/media/stall-vod-segment/2.ts?run=unit'
+            handler.headers = {}
+            result = []
+            handler.send_bytes = lambda status, data, mime, body: result.append((status, data, mime))
+            with patch.object(server.time, 'sleep', side_effect=slept.append):
+                handler.respond(True)
+            self.assertEqual(slept, [600])
+            self.assertEqual(result, [(200, (server.ROOT / 'media' / 'segment02.ts').read_bytes(), 'video/mp2t')])
+
     def test_long_vod_outlasts_coordinated_controls_and_marks_every_loop(self):
         text = server.long_playlist().decode()
         _, duration, segments = parse(text)

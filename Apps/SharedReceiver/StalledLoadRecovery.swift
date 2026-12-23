@@ -93,9 +93,7 @@ final class StalledLoadRecovery {
                         if now - lastProgress >= stallAfter {
                             guard consecutiveReloads < maxReloads else { return }
                             consecutiveReloads += 1
-                            let wasPaused = player.timeControlStatus == .paused
                             reload()
-                            if wasPaused { player.pause() }
                             guard let replacement = player.currentItem else { return }
                             item = replacement
                             lastTime = .nan

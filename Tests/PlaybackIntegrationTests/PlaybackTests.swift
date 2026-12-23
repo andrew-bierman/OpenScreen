@@ -127,6 +127,27 @@ import CastCore
         XCTAssertEqual(model.queue.items.count, 1)
         model.stop()
     }
+    func testMidPlayReloadResumesFromStallPosition() async throws {
+        let model = PlaybackController(stallAfter: .milliseconds(500))
+        defer { model.stop() }
+        let page = try XCTUnwrap(URL(string: "http://127.0.0.1:8765"))
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/stall-vod.m3u8?run=\(UUID().uuidString)"))
+        let source = try MediaCandidate(url: url, pageURL: page, title: "Stall VOD", kind: .hls)
+        model.play(source)
+        let firstItem = try XCTUnwrap(model.player.currentItem)
+        await wait { model.player.currentTime().seconds >= 3.5 }
+        XCTAssertGreaterThanOrEqual(model.player.currentTime().seconds, 3.5, "Fixture must play before it stalls")
+        await wait { model.player.currentItem !== firstItem }
+        XCTAssertFalse(model.player.currentItem === firstItem, "A VOD that stalls mid-playback must reload")
+        let replacement = try XCTUnwrap(model.player.currentItem)
+        await wait { replacement.status == .readyToPlay }
+        XCTAssertEqual(replacement.status, .readyToPlay)
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertGreaterThanOrEqual(
+            model.player.currentTime().seconds, 3.0,
+            "Reloading after a mid-play stall must resume near the stall position, not restart at 0"
+        )
+    }
     func testHLSVariantLoadingAndQualitySwitchingPreservesPositionAndState() async throws {
         let model = PlaybackController()
         defer { model.stop() }
