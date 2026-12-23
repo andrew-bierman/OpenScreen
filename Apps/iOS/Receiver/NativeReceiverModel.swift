@@ -16,6 +16,7 @@ final class NativeReceiverModel {
     private(set) var connected = false
     private(set) var awaitingApproval = false
     private(set) var hasPrivateSources = false
+    private(set) var hasControllerConflict = false
     var status: ReceiverStatus?
     var seekPosition = 0.0
     private let mode: Mode
@@ -317,6 +318,13 @@ final class NativeReceiverModel {
         switch result {
         case .accepted(let snapshot):
             sessionID = snapshot.sessionID
+            if snapshot.activeControllerID == nil || snapshot.activeControllerID == reconciler.controllerID {
+                if hasControllerConflict {
+                    hasControllerConflict = false
+                    pendingDropNotice = nil
+                    message = status.message ?? "Connected to \(selected.map(Self.name) ?? "TV")"
+                }
+            }
             if inFlightCommand?.envelope.operationID == response.acknowledgedOperationID {
                 inFlightCommand = nil
             }
@@ -325,7 +333,10 @@ final class NativeReceiverModel {
             if case .sessionMismatch = reason {
                 reconciler.adoptSession(snapshot)
                 sessionID = snapshot.sessionID
-                if inFlightCommand?.envelope.operationID == response.acknowledgedOperationID {
+                hasControllerConflict = false
+                if let inFlight = inFlightCommand,
+                   inFlight.envelope.operationID == response.acknowledgedOperationID
+                    || inFlight.envelope.sessionID != snapshot.sessionID {
                     inFlightCommand = nil
                     notifyDropped(reason)
                 }
@@ -352,8 +363,9 @@ final class NativeReceiverModel {
                 notifyDropped(reason)
                 dispatchNextCommand()
             }
-        case .conflict(_, _):
-            message = "Another phone is controlling this TV."
+        case .conflict(let active, _):
+            hasControllerConflict = true
+            notifyDropped(.controllerConflict(activeController: active, requestingController: reconciler.controllerID))
             if inFlightCommand?.envelope.operationID == response.acknowledgedOperationID {
                 inFlightCommand = nil
                 dispatchNextCommand()
@@ -410,6 +422,10 @@ final class NativeReceiverModel {
 
     func sendWithTakeover(_ command: ReceiverCommand, isPrivate: Bool = false) {
         send(command, isPrivate: isPrivate, takeover: true)
+    }
+
+    func takeoverControl() {
+        sendWithTakeover(.status)
     }
 
     private func send(_ command: ReceiverCommand, isPrivate: Bool, takeover: Bool) {
@@ -522,6 +538,7 @@ final class NativeReceiverModel {
         status = nil
         seekPosition = 0
         hasPrivateSources = false
+        hasControllerConflict = false
     }
     func stopDiscovery() {
         discoveryID = UUID()
