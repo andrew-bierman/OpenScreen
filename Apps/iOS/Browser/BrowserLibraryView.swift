@@ -8,6 +8,7 @@ struct BrowserLibraryView: View {
     let onClose: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 24
+    @State private var detent: PresentationDetent = .large
 
     var body: some View {
         NavigationStack {
@@ -70,7 +71,7 @@ struct BrowserLibraryView: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $detent)
     }
 
     private func recordRow(_ record: BrowserRecord, icon: String, tint: Color) -> some View {

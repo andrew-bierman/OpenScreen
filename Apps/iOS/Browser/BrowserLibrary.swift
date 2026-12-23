@@ -17,7 +17,9 @@ final class BrowserLibrary {
 
     func bookmark(_ tab: BrowserTab) {
         guard !tab.isPrivate, let url = tab.webView.url else { return }
-        bookmark(url: url, title: tab.title)
+        let fallbackTitle = tab.title == "New Tab" ? nil : tab.title
+        let resolvedTitle = tab.pageTitle ?? fallbackTitle ?? url.host ?? "Website"
+        bookmark(url: url, title: resolvedTitle)
     }
 
     func bookmark(url: URL, title: String) {

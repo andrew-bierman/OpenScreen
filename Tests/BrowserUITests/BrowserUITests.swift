@@ -212,30 +212,112 @@ import XCTest
         XCTAssertTrue(app.buttons["Protection on"].waitForExistence(timeout: 10))
     }
 
+    private func libraryDiagnostics(_ app: XCUIApplication, step: String) -> String {
+        let navTitles = app.navigationBars.allElementsBoundByIndex.map {
+            $0.identifier.isEmpty ? $0.label : $0.identifier
+        }
+        let buttons = app.buttons.allElementsBoundByIndex.prefix(30).map(\.label).filter { !$0.isEmpty }
+        let staticTexts = app.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label).filter { !$0.isEmpty }
+        let libraryNav = app.navigationBars["Library"]
+        let bookmarkButton = app.buttons["Bookmark Current Page"]
+        let clearHistoryButton = app.buttons["Clear History"]
+        return """
+        [\(step)]
+        navBars=\(navTitles)
+        librarySheetOpen=\(libraryNav.exists) bookmarkExists=\(bookmarkButton.exists) bookmarkEnabled=\(bookmarkButton.exists ? bookmarkButton.isEnabled : false) clearHistoryExists=\(clearHistoryButton.exists)
+        buttons=\(buttons)
+        staticTexts=\(staticTexts)
+        """
+    }
+
+    private func openLibrary(_ app: XCUIApplication, step: String) {
+        let library = app.buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 10), libraryDiagnostics(app, step: "\(step): wait for Library button"))
+        // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
+        library.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        if !app.navigationBars["Library"].waitForExistence(timeout: 10) {
+            library.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(
+                app.navigationBars["Library"].waitForExistence(timeout: 10),
+                libraryDiagnostics(app, step: "\(step): wait for Library navigation bar after retry")
+            )
+        }
+    }
+
     func testLibraryBookmarksHistoryOpenAndClear() {
         // The launch-argument defaults domain hides records saved by earlier runs.
         let app = launchWithVideo(["-browser.bookmarks", "", "-browser.history", ""])
-        tap(app.buttons["Library"])
-        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        openLibrary(app, step: "open Library initially")
+
         let historyEntry = app.buttons.matching(NSPredicate(format: "label CONTAINS 'OpenScreen test cinema'")).firstMatch
-        XCTAssertTrue(historyEntry.waitForExistence(timeout: 20))
+        XCTAssertTrue(
+            historyEntry.waitForExistence(timeout: 20),
+            libraryDiagnostics(app, step: "wait for initial history entry 'OpenScreen test cinema'")
+        )
 
-        XCTAssertTrue(app.staticTexts["No bookmarks yet"].exists)
-        tap(app.buttons["Bookmark Current Page"])
-        XCTAssertTrue(app.staticTexts["No bookmarks yet"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(
+            app.staticTexts["No bookmarks yet"].exists,
+            libraryDiagnostics(app, step: "verify 'No bookmarks yet' placeholder")
+        )
+        let bookmarkButton = app.buttons["Bookmark Current Page"]
+        XCTAssertTrue(
+            bookmarkButton.waitForExistence(timeout: 10),
+            libraryDiagnostics(app, step: "wait for 'Bookmark Current Page' button")
+        )
+        XCTAssertTrue(
+            bookmarkButton.isEnabled,
+            libraryDiagnostics(app, step: "verify 'Bookmark Current Page' button is enabled")
+        )
+        bookmarkButton.tap()
+
+        XCTAssertTrue(
+            app.staticTexts["No bookmarks yet"].waitForNonExistence(timeout: 5),
+            libraryDiagnostics(app, step: "wait for 'No bookmarks yet' to disappear after bookmarking")
+        )
         let matchingEntries = app.buttons.matching(NSPredicate(format: "label CONTAINS 'OpenScreen test cinema'"))
-        XCTAssertGreaterThanOrEqual(matchingEntries.count, 2)
+        let bothEntries = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count >= 2"), object: matchingEntries)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [bothEntries], timeout: 5),
+            .completed,
+            libraryDiagnostics(app, step: "wait for both bookmark and history rows matching 'OpenScreen test cinema'")
+        )
 
+        XCTAssertTrue(
+            matchingEntries.firstMatch.waitForExistence(timeout: 5),
+            libraryDiagnostics(app, step: "wait for first 'OpenScreen test cinema' row to tap")
+        )
         matchingEntries.firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Library"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(
+            app.navigationBars["Library"].waitForNonExistence(timeout: 5),
+            libraryDiagnostics(app, step: "wait for Library sheet to dismiss after opening entry")
+        )
 
-        tap(app.buttons["Library"])
-        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
-        tap(app.buttons["Clear History"])
-        XCTAssertTrue(app.staticTexts["No recent history"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["No bookmarks yet"].exists)
-        tap(app.buttons["Done"])
-        XCTAssertTrue(app.navigationBars["Library"].waitForNonExistence(timeout: 5))
+        openLibrary(app, step: "reopen Library to clear history")
+        let clearHistory = app.buttons["Clear History"]
+        XCTAssertTrue(
+            clearHistory.waitForExistence(timeout: 10),
+            libraryDiagnostics(app, step: "wait for 'Clear History' button")
+        )
+        clearHistory.tap()
+
+        XCTAssertTrue(
+            app.staticTexts["No recent history"].waitForExistence(timeout: 5),
+            libraryDiagnostics(app, step: "wait for 'No recent history' after clearing history")
+        )
+        XCTAssertFalse(
+            app.staticTexts["No bookmarks yet"].exists,
+            libraryDiagnostics(app, step: "verify bookmark remains after clearing history")
+        )
+        let doneButton = app.buttons["Done"]
+        XCTAssertTrue(
+            doneButton.waitForExistence(timeout: 10),
+            libraryDiagnostics(app, step: "wait for 'Done' button")
+        )
+        doneButton.tap()
+        XCTAssertTrue(
+            app.navigationBars["Library"].waitForNonExistence(timeout: 5),
+            libraryDiagnostics(app, step: "wait for Library sheet to dismiss after Done")
+        )
     }
 
 }
