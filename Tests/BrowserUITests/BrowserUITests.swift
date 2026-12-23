@@ -7,9 +7,9 @@ import XCTest
         app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"] + extraArguments
         app.launch()
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:'")).firstMatch
-        XCTAssertTrue(media.waitForExistence(timeout: 30))
-        let discovered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != 'Media: 0'"), object: media)
         // WebKit's first page load on a freshly booted CI simulator can take over a minute.
+        XCTAssertTrue(media.waitForExistence(timeout: 150))
+        let discovered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != 'Media: 0'"), object: media)
         XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 150), .completed)
         return app
     }
@@ -200,7 +200,8 @@ import XCTest
 
         XCTAssertTrue(app.staticTexts["Browse to find video"].waitForNonExistence(timeout: 10))
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
-        XCTAssertTrue(media.waitForExistence(timeout: 30))
+        // WebKit's first page load on a freshly booted CI simulator can take over a minute.
+        XCTAssertTrue(media.waitForExistence(timeout: 150))
 
         XCTAssertTrue(app.buttons["Protection on"].waitForExistence(timeout: 15))
         app.buttons["Protection on"].tap()

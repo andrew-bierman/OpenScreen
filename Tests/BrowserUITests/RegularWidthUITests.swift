@@ -10,7 +10,8 @@ import XCTest
         app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"]
         app.launch()
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
-        XCTAssertTrue(media.waitForExistence(timeout: 75))
+        // WebKit's first page load on a freshly booted CI simulator can take over a minute.
+        XCTAssertTrue(media.waitForExistence(timeout: 150))
         return app
     }
 
