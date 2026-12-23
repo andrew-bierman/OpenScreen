@@ -344,12 +344,179 @@ final class NativeReceiverModelTests: XCTestCase {
         XCTAssertTrue(decoded.isEmpty, "The last Keychain write must be the revocation, not the stale approval")
     }
 
-    private func waitUntil(_ condition: () -> Bool) async throws {
+    func testControllerConflictSetsStateAndTakeoverControlClearsIt() async throws {
+        var authority = ReceiverSessionAuthority(sessionID: SessionID("session-conflict-\(UUID().uuidString)"))
+        let otherController = ControllerID("other-controller")
+        _ = authority.takeover(by: otherController, sessionID: authority.sessionID)
+        var recorded: [(command: ReceiverCommand, takeover: Bool)] = []
+        let fixture = try await startConnectedConflictModel(tag: "conflict") { command, controllerID, metadata in
+            recorded.append((command, metadata?.takeover ?? false))
+            let response: SessionResponse
+            if let metadata, metadata.takeover {
+                response = authority.takeover(by: controllerID, sessionID: metadata.sessionID, operationID: metadata.operationID)
+            } else if let metadata {
+                response = authority.apply(SessionCommandEnvelope(
+                    sessionID: metadata.sessionID,
+                    expectedRevision: metadata.expectedRevision,
+                    operationID: metadata.operationID,
+                    controllerID: controllerID,
+                    command: command
+                ))
+            } else {
+                response = SessionResponse(snapshot: authority.snapshot(), acknowledgedOperationID: nil, outcome: .applied)
+            }
+            return (ReceiverStatus(phase: "Playing"), SessionResponseWire(from: response))
+        }
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+        XCTAssertFalse(model.hasControllerConflict)
+
+        model.send(.pause)
+        try await waitUntil { model.hasControllerConflict }
+        XCTAssertEqual(model.message, "Another phone is controlling this TV.")
+
+        // A passive status read while the other phone still owns the TV must not clear the conflict.
+        model.send(.status)
+        try await waitUntil { recorded.filter { $0.command == .status && !$0.takeover }.count >= 2 }
+        XCTAssertTrue(model.hasControllerConflict)
+
+        model.takeoverControl()
+        try await waitUntil { !model.hasControllerConflict }
+        XCTAssertTrue(recorded.contains { $0.command == .status && $0.takeover })
+        XCTAssertEqual(authority.activeControllerID, model.reconciler.controllerID)
+
+        model.send(.pause)
+        try await waitUntil { recorded.filter { $0.command == .pause }.count == 2 }
+        XCTAssertFalse(model.hasControllerConflict)
+    }
+
+    func testActiveControllerReleaseAndSessionMismatchClearConflictWithoutWedgingQueue() async throws {
+        var authority = ReceiverSessionAuthority(sessionID: SessionID("session-release-\(UUID().uuidString)"))
+        let otherController = ControllerID("other-controller")
+        _ = authority.takeover(by: otherController, sessionID: authority.sessionID)
+        var recorded: [(command: ReceiverCommand, takeover: Bool)] = []
+        let fixture = try await startConnectedConflictModel(tag: "release") { command, controllerID, metadata in
+            recorded.append((command, metadata?.takeover ?? false))
+            let response: SessionResponse
+            if let metadata, metadata.takeover {
+                // Mirror ReceiverHost's "takeover:<id>" operationID prefix when takeover rejects on a restarted TV.
+                response = authority.takeover(
+                    by: controllerID,
+                    sessionID: metadata.sessionID,
+                    operationID: OperationID("takeover:\(metadata.operationID.rawValue)")
+                )
+            } else if let metadata, metadata.sessionID != authority.sessionID {
+                response = SessionResponse(
+                    snapshot: authority.snapshot(),
+                    acknowledgedOperationID: metadata.operationID,
+                    outcome: .rejected(.sessionMismatch(expected: authority.sessionID, received: metadata.sessionID))
+                )
+            } else if let metadata {
+                response = authority.apply(SessionCommandEnvelope(
+                    sessionID: metadata.sessionID,
+                    expectedRevision: metadata.expectedRevision,
+                    operationID: metadata.operationID,
+                    controllerID: controllerID,
+                    command: command
+                ))
+            } else {
+                response = SessionResponse(snapshot: authority.snapshot(), acknowledgedOperationID: nil, outcome: .applied)
+            }
+            return (ReceiverStatus(phase: "Playing"), SessionResponseWire(from: response))
+        }
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+
+        model.send(.pause)
+        try await waitUntil { model.hasControllerConflict }
+
+        // When the active controller releases ownership, a status response with activeControllerID == nil clears conflict.
+        authority.releaseOwnership(ifHeldBy: otherController)
+        model.send(.status)
+        try await waitUntil { !model.hasControllerConflict }
+        XCTAssertNotEqual(model.message, "Another phone is controlling this TV.")
+
+        // Reconnect against a restarted TV authority (new sessionID): adopts new session without wedging commands.
+        model.cancelPairing()
+        authority = ReceiverSessionAuthority(sessionID: SessionID("session-restarted-\(UUID().uuidString)"))
+        model.search()
+        try await waitUntil { model.destinations.contains { NativeReceiverModel.name($0) == fixture.name } }
+        model.connect(to: try XCTUnwrap(model.destinations.first { NativeReceiverModel.name($0) == fixture.name }))
+        try await waitUntil { model.connected && model.reconciler.authoritativeSnapshot?.sessionID == authority.sessionID }
+
+        model.send(.play)
+        try await waitUntil { recorded.contains { $0.command == .play } }
+        XCTAssertFalse(model.hasControllerConflict)
+    }
+
+    func testDisconnectClearsControllerConflict() async throws {
+        var authority = ReceiverSessionAuthority(sessionID: SessionID("session-conflict-reset-\(UUID().uuidString)"))
+        _ = authority.takeover(by: ControllerID("other-controller"), sessionID: authority.sessionID)
+        let fixture = try await startConnectedConflictModel(tag: "conflict-reset") { command, controllerID, metadata in
+            let response: SessionResponse
+            if let metadata {
+                response = authority.apply(SessionCommandEnvelope(
+                    sessionID: metadata.sessionID,
+                    expectedRevision: metadata.expectedRevision,
+                    operationID: metadata.operationID,
+                    controllerID: controllerID,
+                    command: command
+                ))
+            } else {
+                response = SessionResponse(snapshot: authority.snapshot(), acknowledgedOperationID: nil, outcome: .applied)
+            }
+            return (ReceiverStatus(phase: "Playing"), SessionResponseWire(from: response))
+        }
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+
+        model.send(.pause)
+        try await waitUntil { model.hasControllerConflict }
+
+        model.cancelPairing()
+        XCTAssertFalse(model.connected)
+        XCTAssertFalse(model.hasControllerConflict)
+    }
+
+    private func startConnectedConflictModel(
+        tag: String,
+        onSessionCommand: @escaping (ReceiverCommand, ControllerID, SessionCommandMetadata?) -> (ReceiverStatus, SessionResponseWire?)?
+    ) async throws -> (model: NativeReceiverModel, server: ReceiverApprovalServer, name: String) {
+        let tvIdentity = try DeviceIdentity.ephemeral(commonName: "OpenScreen Test TV")
+        let phoneIdentity = try DeviceIdentity.ephemeral(commonName: "OpenScreen Test Phone")
+        let tvTrust = try DeviceTrustStore(namespace: "org.openscreen.tests.model.\(tag).tv-trust", inMemory: true)
+        let phoneTrust = try DeviceTrustStore(namespace: "org.openscreen.tests.model.\(tag).phone-trust", inMemory: true)
+        let name = "OpenScreen \(tag) \(UUID().uuidString)"
+        let server = ReceiverApprovalServer(identity: tvIdentity, trustStore: tvTrust, displayName: name)
+        server.onSessionCommand = onSessionCommand
+        let model = NativeReceiverModel(
+            identityNamespace: "org.openscreen.tests.model.\(tag).phone",
+            trustNamespace: "org.openscreen.tests.model.\(tag).phone-trust",
+            inMemoryTrust: true,
+            trustStore: phoneTrust,
+            identity: phoneIdentity
+        )
+        server.start()
+        try await waitUntil { server.isListening }
+        model.search()
+        try await waitUntil { model.destinations.contains { NativeReceiverModel.name($0) == name } }
+        model.connect(to: try XCTUnwrap(model.destinations.first { NativeReceiverModel.name($0) == name }))
+        try await waitUntil { server.pending != nil && model.awaitingApproval }
+        server.approvePending(requestID: try XCTUnwrap(server.pending).id)
+        try await waitUntil { model.connected }
+        return (model, server, name)
+    }
+
+    private func waitUntil(
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ condition: () -> Bool
+    ) async throws {
         for _ in 0..<150 {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(100))
         }
-        XCTFail("Actual Bonjour/TLS sender fixture did not reach expected state")
+        XCTFail("Actual Bonjour/TLS sender fixture did not reach expected state", file: file, line: line)
         throw NSError(domain: "ReceiverModelFixtureTimeout", code: 1)
     }
 }

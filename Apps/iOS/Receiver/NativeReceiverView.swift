@@ -76,6 +76,15 @@ struct NativeReceiverView: View {
                         }
                     }
                 } else {
+                    if model.hasControllerConflict {
+                        Section("Controller conflict") {
+                            Text("Another phone is controlling this TV.")
+                            Button("Take Over TV Control") {
+                                model.takeoverControl()
+                            }
+                            .accessibilityHint("Takes over playback control of this TV from the other phone")
+                        }
+                    }
                     Section("TV playback") {
                         if let status = model.status {
                             Text("\(status.queueCount) items in TV queue")
