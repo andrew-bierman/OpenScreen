@@ -164,7 +164,9 @@ final class MultiviewUITests: XCTestCase {
         add(approval)
         try select(allow, moving: .right)
         let video = app.descendants(matching: .any)["receiverVideoPlayer"].firstMatch
-        XCTAssertTrue(video.waitForExistence(timeout: 30), "TV video surface did not appear")
+        // The concurrent phone test performs approval status checks and screenshots before it sends
+        // the load command that makes the TV show the video surface; budget for a loaded runner.
+        XCTAssertTrue(video.waitForExistence(timeout: 180), "TV video surface did not appear")
         let playback = XCTAttachment(screenshot: app.screenshot())
         playback.name = "TV video surface"
         playback.lifetime = .keepAlways
