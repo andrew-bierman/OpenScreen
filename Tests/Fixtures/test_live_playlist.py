@@ -50,6 +50,12 @@ class LivePlaylistTests(unittest.TestCase):
             target, duration, _ = parse(playlist_at(sequence))
             self.assertGreaterEqual(duration, target * 3)
 
+    def test_window_retains_ten_segments_for_slow_runners(self):
+        for sequence in range(100):
+            _, duration, segments = parse(playlist_at(sequence))
+            self.assertGreaterEqual(duration, 20)
+            self.assertIn(sequence + 6, segments)
+
     def test_overlapping_segments_keep_discontinuity_identity(self):
         previous = {}
         for sequence in range(100):
