@@ -214,6 +214,68 @@ final class MultiviewTests: XCTestCase {
         host.execute(.stop)
         XCTAssertNil(host.player.currentItem)
     }
+    /// The livestream fixture plays its first segments and then requests a segment that never
+    /// arrives, leaving AVPlayer ready but waiting forever. The tile must reload it on its own.
+    func testTileStuckBufferingAfterPlaybackStartsIsReloaded() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let run = UUID().uuidString
+        let live = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/live.m3u8?run=\(run)&tile=0"))
+        let stall = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/stall-live.m3u8?run=\(run)"))
+        host.execute(.load(live, title: "Live"))
+        host.execute(.addView(stall, title: "Stall"))
+        let tile = try XCTUnwrap(host.multiview.tiles.last)
+        let item = try XCTUnwrap(tile.player.currentItem)
+        await wait(seconds: 30) { tile.player.currentTime().seconds > 0.5 }
+        XCTAssertGreaterThan(tile.player.currentTime().seconds, 0.5, "Fixture must play before it stalls")
+        await wait(seconds: 30) { ReceiverPlaybackStatus.observe(tile.player).phase == "Buffering" }
+        XCTAssertEqual(ReceiverPlaybackStatus.observe(tile.player).phase, "Buffering")
+        let stalledItem = try XCTUnwrap(tile.player.currentItem)
+        await wait(seconds: 45) { tile.player.currentItem !== stalledItem }
+        XCTAssertFalse(tile.player.currentItem === stalledItem, "A tile stuck buffering after playback started must be reloaded")
+        XCTAssertFalse(tile.player.currentItem === item)
+        XCTAssertNotNil(tile.player.currentItem)
+    }
+
+    func testBufferingReloadsAreBoundedWithoutProgress() async throws {
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/stall-live.m3u8?run=\(UUID().uuidString)"))
+        let player = AVPlayer(url: url)
+        let recovery = StalledLoadRecovery()
+        defer { recovery.cancel(); player.replaceCurrentItem(with: nil) }
+        player.play()
+        await wait(seconds: 30) { ReceiverPlaybackStatus.observe(player).phase == "Buffering" }
+        XCTAssertEqual(ReceiverPlaybackStatus.observe(player).phase, "Buffering")
+        let item = player.currentItem
+        var reloads = 0
+        // Leaving the stuck item in place proves consecutive attempts are bounded without progress.
+        recovery.watch(player, after: [.seconds(30)], stallAfter: .milliseconds(400), pollInterval: .milliseconds(100)) { reloads += 1 }
+        await wait(seconds: 5) { reloads == 2 }
+        XCTAssertEqual(reloads, 2, "Buffering recovery must stop after a few consecutive attempts")
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(reloads, 2, "Attempts without progress must stay bounded")
+        XCTAssertTrue(player.currentItem === item)
+    }
+
+    func testUserPausedTilesAreNotReloadedAndResume() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        try await liveGrid(host)
+        let tiles = host.multiview.tiles
+        let items = tiles.map(\.player.currentItem)
+        host.execute(.pause)
+        try await Task.sleep(for: .seconds(12))
+        for (tile, item) in zip(tiles, items) {
+            XCTAssertTrue(tile.player.currentItem === item, "\(tile.title) was reloaded while the user had paused it")
+            XCTAssertEqual(tile.player.timeControlStatus, .paused)
+        }
+        host.execute(.play)
+        await wait(seconds: 30) { host.multiview.statuses().allSatisfy { $0.phase == "Playing" } }
+        XCTAssertEqual(host.multiview.statuses().map(\.phase), Array(repeating: "Playing", count: 4))
+        for (tile, item) in zip(tiles, items) {
+            XCTAssertTrue(tile.player.currentItem === item, "\(tile.title) was reloaded while paused or on resume")
+        }
+    }
+
     private func wait(seconds: TimeInterval = 120, until condition: () -> Bool) async {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(100)) }
