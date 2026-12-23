@@ -22,13 +22,15 @@ final class PlaybackController {
     @ObservationIgnored private var failTask: Task<Void, Never>?
     @ObservationIgnored private var manifestTask: Task<Void, Never>?
     @ObservationIgnored private let recovery = StalledLoadRecovery()
+    @ObservationIgnored private let stallAfter: Duration
     @ObservationIgnored private var subtitleCues: [SubtitleCue] = []
     @ObservationIgnored private var subtitleTask: Task<Void, Never>?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var pendingResumeTime: CMTime?
     var destination: String { player.isExternalPlaybackActive ? "AirPlay" : "This iPhone or iPad" }
 
-    init() {
+    init(stallAfter: Duration = .seconds(10)) {
+        self.stallAfter = stallAfter
         player.allowsExternalPlayback = true
         routeObservation = player.observe(\.isExternalPlaybackActive) { [weak self] _, _ in
             Task { @MainActor in self?.message = nil }
@@ -57,9 +59,9 @@ final class PlaybackController {
         if source.kind == .hls {
             loadHLSVariants(for: source)
         }
-        recovery.watch(player) { [weak self] in
+        recovery.watch(player, stallAfter: stallAfter) { [weak self] in
             guard let self else { return }
-            self.start(self.activePlaybackURL(for: source))
+            self.reloadAfterStall(self.activePlaybackURL(for: source))
         }
     }
     private func start(_ url: URL, resumeAt: CMTime? = nil, shouldPlay: Bool = true) {
@@ -127,9 +129,9 @@ final class PlaybackController {
         let currentTime = pendingResumeTime ?? player.currentTime()
         let resumeAt: CMTime? = (!isLiveStream && currentTime.isValid && currentTime.isNumeric && currentTime.seconds > 0) ? currentTime : nil
         start(targetURL, resumeAt: resumeAt, shouldPlay: wasPlaying)
-        recovery.watch(player) { [weak self] in
+        recovery.watch(player, stallAfter: stallAfter) { [weak self] in
             guard let self else { return }
-            self.start(targetURL, resumeAt: resumeAt, shouldPlay: wasPlaying)
+            self.reloadAfterStall(targetURL)
         }
     }
     func jumpToLive() {
@@ -145,6 +147,11 @@ final class PlaybackController {
         if player.timeControlStatus == .paused {
             player.play()
         }
+    }
+    private func reloadAfterStall(_ url: URL) {
+        let currentTime = pendingResumeTime ?? player.currentTime()
+        let resumeAt: CMTime? = (!isLiveStream && currentTime.isValid && currentTime.isNumeric && currentTime.seconds > 0) ? currentTime : nil
+        start(url, resumeAt: resumeAt, shouldPlay: player.timeControlStatus != .paused)
     }
     private func activePlaybackURL(for source: MediaCandidate) -> URL {
         switch qualityPreference {

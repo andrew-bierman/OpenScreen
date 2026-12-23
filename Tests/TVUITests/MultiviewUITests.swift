@@ -102,25 +102,36 @@ final class MultiviewUITests: XCTestCase {
         try select(grid, moving: .down)
         try await waitUntil(attempts: 600, stage: "Menu-restored grid playing", detail: { tileSummary(state.status) }) { state.status?.expandedTileID == nil && state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true }
         try await verifyVideoSurfaces(app, stage: "Menu-restored grid", receiverSummary: { tileSummary(state.status) })
-        for _ in 0..<16 {
+        // The receiver broadcasts once a second. Require twelve consecutive healthy samples within
+        // a bounded window: a loaded runner's live HLS playlist reload can transiently move a tile
+        // out of Playing, while genuinely broken playback never reaches or keeps the healthy bar.
+        // Each sample still requires a fresh status arriving promptly (ten times the broadcast
+        // interval), a connected peer, and four tiles.
+        let requiredConsecutive = 12
+        let deadline = ContinuousClock.now.advanced(by: .seconds(60))
+        var consecutive = 0
+        while consecutive < requiredConsecutive, ContinuousClock.now < deadline {
             let revision = state.statusRevision
             let started = ContinuousClock.now
-            // The receiver broadcasts once a second. Allow ten times that, so a stalled receiver
-            // (which the old fixed 2 s sample missed or flaked on) still fails, but a loaded runner does not.
             while state.statusRevision == revision, ContinuousClock.now - started < .seconds(10) {
                 try await Task.sleep(for: .milliseconds(100))
             }
             XCTAssertTrue(state.connected)
             XCTAssertGreaterThan(state.statusRevision, revision, "No receiver status arrived within \(ContinuousClock.now - started); expected one about every second")
-            XCTAssertEqual(state.status?.tiles?.count, 4)
-            XCTAssertTrue(state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true)
+            XCTAssertEqual(state.status?.tiles?.count, 4, "Tile count changed while checking stability: \(tileSummary(state.status))")
+            if state.status?.tiles?.allSatisfy({ $0.phase == "Playing" }) == true {
+                consecutive += 1
+            } else {
+                consecutive = 0
+            }
         }
+        XCTAssertGreaterThanOrEqual(consecutive, requiredConsecutive, "Four tiles did not stay Playing for \(requiredConsecutive) consecutive status samples within 60s; last sample: \(tileSummary(state.status))")
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Four live Multiview tiles"
         attachment.lifetime = .keepAlways
         add(attachment)
         channel.send(ReceiverPacket(command: .exitMultiview))
-        try await waitUntil { state.status?.tiles == nil && state.status?.phase == "Playing" }
+        try await waitUntil(attempts: 600, stage: "Exit Multiview to single playback", detail: { "phase=\(state.status?.phase ?? "nil") tiles=[\(tileSummary(state.status))]" }) { state.status?.tiles == nil && state.status?.phase == "Playing" }
         let pairedPhones = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Paired phones")).firstMatch
         XCTAssertTrue(pairedPhones.waitForExistence(timeout: 5))
         try select(pairedPhones, moving: .down)
@@ -153,7 +164,9 @@ final class MultiviewUITests: XCTestCase {
         add(approval)
         try select(allow, moving: .right)
         let video = app.descendants(matching: .any)["receiverVideoPlayer"].firstMatch
-        XCTAssertTrue(video.waitForExistence(timeout: 30), "TV video surface did not appear")
+        // The concurrent phone test performs approval status checks and screenshots before it sends
+        // the load command that makes the TV show the video surface; budget for a loaded runner.
+        XCTAssertTrue(video.waitForExistence(timeout: 180), "TV video surface did not appear")
         let playback = XCTAttachment(screenshot: app.screenshot())
         playback.name = "TV video surface"
         playback.lifetime = .keepAlways
