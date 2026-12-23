@@ -10,14 +10,22 @@ final class PlaybackController {
     private(set) var availableSubtitles: [SubtitleTrack] = []
     private(set) var selectedSubtitleID: String?
     private(set) var activeSubtitleText: String?
+    private(set) var orderedVariants: [HLSVariant] = []
+    private(set) var qualityPreference: HLSQualityPreference = .auto
+    private(set) var liveSeekWindow: LiveSeekWindow?
+    private(set) var isLiveStream: Bool = false
+    private(set) var isAtLiveEdge: Bool = true
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
+    @ObservationIgnored private var seekableRangesObservation: NSKeyValueObservation?
     @ObservationIgnored private var routeObservation: NSKeyValueObservation?
     @ObservationIgnored private var endTask: Task<Void, Never>?
     @ObservationIgnored private var failTask: Task<Void, Never>?
+    @ObservationIgnored private var manifestTask: Task<Void, Never>?
     @ObservationIgnored private let recovery = StalledLoadRecovery()
     @ObservationIgnored private var subtitleCues: [SubtitleCue] = []
     @ObservationIgnored private var subtitleTask: Task<Void, Never>?
     @ObservationIgnored private var timeObserver: Any?
+    @ObservationIgnored private var pendingResumeTime: CMTime?
     var destination: String { player.isExternalPlaybackActive ? "AirPlay" : "This iPhone or iPad" }
 
     init() {
@@ -37,6 +45,7 @@ final class PlaybackController {
     func loadCurrent() {
         guard let source = queue.current else { stop(); return }
         message = nil
+        resetQualityAndLiveState()
         queue.setPhase(.loading)
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
@@ -45,16 +54,44 @@ final class PlaybackController {
         start(source.url)
         availableSubtitles = source.subtitles
         selectSubtitle(source.subtitles.first?.id)
-        recovery.watch(player) { [weak self] in self?.start(source.url) }
+        if source.kind == .hls {
+            loadHLSVariants(for: source)
+        }
+        recovery.watch(player) { [weak self] in
+            guard let self else { return }
+            self.start(self.activePlaybackURL(for: source))
+        }
     }
-    private func start(_ url: URL) {
+    private func start(_ url: URL, resumeAt: CMTime? = nil, shouldPlay: Bool = true) {
         let item = AVPlayerItem(url: url)
+        pendingResumeTime = resumeAt
         statusObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] item, _ in
             let state = item.status
             Task { @MainActor in
                 guard let self, self.player.currentItem === item else { return }
                 if state == .failed { self.failed() }
-                if state == .readyToPlay { self.queue.setPhase(.playing) }
+                if state == .readyToPlay {
+                    if let target = self.pendingResumeTime {
+                        self.pendingResumeTime = nil
+                        if target.isValid, target.isNumeric, target.seconds > 0 {
+                            let duration = item.duration
+                            let clamped = (duration.isNumeric && duration.seconds > 0) ? min(target, duration) : target
+                            await item.seek(to: clamped, toleranceBefore: .zero, toleranceAfter: .zero)
+                            guard self.player.currentItem === item else { return }
+                        }
+                    }
+                    self.queue.setPhase(.playing)
+                    self.updateLiveState()
+                    if shouldPlay && self.player.timeControlStatus == .paused {
+                        self.player.play()
+                    }
+                }
+            }
+        }
+        seekableRangesObservation = item.observe(\.seekableTimeRanges, options: [.new, .initial]) { [weak self] item, _ in
+            Task { @MainActor in
+                guard let self, self.player.currentItem === item else { return }
+                self.updateLiveState()
             }
         }
         endTask?.cancel(); failTask?.cancel()
@@ -69,20 +106,137 @@ final class PlaybackController {
                 guard !Task.isCancelled else { return }; self?.failed()
             }
         }
-        player.replaceCurrentItem(with: item); player.play()
+        ensureTimeObserver()
+        player.replaceCurrentItem(with: item)
+        if !shouldPlay || resumeAt != nil {
+            player.pause()
+        } else {
+            player.play()
+        }
     }
-    func selectSubtitle(_ id: String?) {
-        selectedSubtitleID = id
-        clearSubtitles()
-        guard let id, let track = availableSubtitles.first(where: { $0.id == id }) else { return }
+    func selectQuality(_ preference: HLSQualityPreference) {
+        guard let source = queue.current, source.kind == .hls else { return }
+        qualityPreference = preference
+        let targetURL = activePlaybackURL(for: source)
+        if let currentAsset = player.currentItem?.asset as? AVURLAsset, currentAsset.url == targetURL {
+            return
+        }
+        message = nil
+        queue.setPhase(.loading)
+        let wasPlaying = player.timeControlStatus != .paused
+        let currentTime = pendingResumeTime ?? player.currentTime()
+        let resumeAt: CMTime? = (!isLiveStream && currentTime.isValid && currentTime.isNumeric && currentTime.seconds > 0) ? currentTime : nil
+        start(targetURL, resumeAt: resumeAt, shouldPlay: wasPlaying)
+        recovery.watch(player) { [weak self] in
+            guard let self else { return }
+            self.start(targetURL, resumeAt: resumeAt, shouldPlay: wasPlaying)
+        }
+    }
+    func jumpToLive() {
+        updateLiveState()
+        guard isLiveStream, let window = liveSeekWindow else { return }
+        let target = CMTime(seconds: window.liveEdgeTarget, preferredTimescale: 600)
+        isAtLiveEdge = true
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                self?.updateLiveState()
+            }
+        }
+        if player.timeControlStatus == .paused {
+            player.play()
+        }
+    }
+    private func activePlaybackURL(for source: MediaCandidate) -> URL {
+        switch qualityPreference {
+        case .auto:
+            return source.url
+        default:
+            return PlaybackQualityPolicy.selectVariant(from: orderedVariants, preference: qualityPreference)?.variant.url ?? source.url
+        }
+    }
+    private func loadHLSVariants(for source: MediaCandidate) {
+        manifestTask?.cancel()
+        guard SafeURL.isNetworkMedia(source.url) else { return }
+        let sourceID = source.id
+        let sourceURL = source.url
+        manifestTask = Task { [weak self] in
+            var request = URLRequest(url: sourceURL)
+            request.timeoutInterval = 15
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  !Task.isCancelled,
+                  data.count <= 2_000_000 else { return }
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return }
+            let baseURL = response.url ?? sourceURL
+            guard SafeURL.isNetworkMedia(baseURL),
+                  let text = String(data: data, encoding: .utf8) else { return }
+            let variants = HLSManifest.variants(in: text, relativeTo: baseURL)
+            let ordered = PlaybackQualityPolicy.orderedVariants(variants)
+            guard !Task.isCancelled, let self, self.queue.current?.id == sourceID else { return }
+            self.orderedVariants = ordered
+        }
+    }
+    private func resetQualityAndLiveState() {
+        manifestTask?.cancel()
+        manifestTask = nil
+        orderedVariants = []
+        qualityPreference = .auto
+        liveSeekWindow = nil
+        isLiveStream = false
+        isAtLiveEdge = true
+        pendingResumeTime = nil
+    }
+    private func updateLiveState() {
+        guard let item = player.currentItem else {
+            isLiveStream = false
+            liveSeekWindow = nil
+            isAtLiveEdge = true
+            return
+        }
+        guard item.status == .readyToPlay else { return }
+        guard item.duration.isIndefinite else {
+            isLiveStream = false
+            liveSeekWindow = nil
+            isAtLiveEdge = true
+            return
+        }
+        isLiveStream = true
+        if let range = item.seekableTimeRanges.last?.timeRangeValue {
+            let start = range.start.seconds
+            let duration = range.duration.seconds
+            if start.isFinite, duration.isFinite {
+                let tolerance = duration > 0 ? min(15, max(2, duration * 0.25)) : 0
+                if let window = LiveSeekWindow(start: max(0, start), end: max(0, start) + max(0, duration), liveEdgeTolerance: tolerance) {
+                liveSeekWindow = window
+                let currentSeconds = player.currentTime().seconds
+                isAtLiveEdge = currentSeconds.isFinite ? window.isAtLiveEdge(currentSeconds) : true
+                return
+                }
+            }
+        }
+        liveSeekWindow = nil
+        isAtLiveEdge = true
+    }
+    private func ensureTimeObserver() {
+        guard timeObserver == nil else { return }
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             Task { @MainActor in
                 guard let self else { return }
                 let seconds = time.seconds
-                self.activeSubtitleText = self.subtitleCues.first { seconds >= $0.startSeconds && seconds <= $0.endSeconds }?.text
+                if !self.subtitleCues.isEmpty {
+                    self.activeSubtitleText = self.subtitleCues.first { seconds >= $0.startSeconds && seconds <= $0.endSeconds }?.text
+                }
+                if self.player.currentItem?.duration.isIndefinite == true {
+                    self.updateLiveState()
+                }
             }
         }
+    }
+    func selectSubtitle(_ id: String?) {
+        selectedSubtitleID = id
+        clearSubtitles()
+        guard let id, let track = availableSubtitles.first(where: { $0.id == id }) else { return }
+        ensureTimeObserver()
         subtitleTask = Task { [weak self] in
             guard let text = try? await SubtitleFetcher.fetchText(from: track.url),
                   let cues = try? SubtitleConverter.cues(from: text, format: track.format),
@@ -96,6 +250,8 @@ final class PlaybackController {
         subtitleTask = nil
         subtitleCues = []
         activeSubtitleText = nil
+    }
+    private func removeTimeObserver() {
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
             self.timeObserver = nil
@@ -116,10 +272,12 @@ final class PlaybackController {
     func stop() {
         recovery.cancel()
         clearSubtitles()
+        removeTimeObserver()
+        resetQualityAndLiveState()
         availableSubtitles = []
         selectedSubtitleID = nil
         player.pause(); player.replaceCurrentItem(with: nil)
-        statusObservation = nil; endTask?.cancel(); failTask?.cancel()
+        statusObservation = nil; seekableRangesObservation = nil; endTask?.cancel(); failTask?.cancel()
         queue.clear()
     }
     func closePrivatePlayback() { if queue.current?.isPrivate == true { stop() }; queue.removePrivateItems() }
