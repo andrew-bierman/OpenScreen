@@ -75,6 +75,27 @@ class LivePlaylistTests(unittest.TestCase):
             handler.respond(True)
             self.assertEqual(result, [(200, (server.ROOT / 'media' / f'segment{number % 4:02}.ts').read_bytes(), 'video/mp2t')])
 
+    def test_stall_playlist_serves_early_segments_and_hangs_later_ones(self):
+        text = server.stall_playlist().decode()
+        self.assertNotIn('#EXT-X-ENDLIST', text)
+        _, duration, segments = parse(text)
+        self.assertEqual(duration, 8)
+        for number in range(3):
+            handler = object.__new__(server.Handler)
+            handler.path = f'/media/stall-segment/{number}.ts'
+            handler.headers = {}
+            result = []
+            handler.send_bytes = lambda status, data, mime, body: result.append((status, data, mime))
+            handler.respond(True)
+            self.assertEqual(result, [(200, (server.ROOT / 'media' / f'segment{number:02}.ts').read_bytes(), 'video/mp2t')])
+        handler = object.__new__(server.Handler)
+        handler.path = '/media/stall-segment/3.ts'
+        handler.headers = {}
+        slept = []
+        with patch.object(server.time, 'sleep', side_effect=slept.append):
+            handler.respond(True)
+        self.assertEqual(slept, [600])
+
     def test_long_vod_outlasts_coordinated_controls_and_marks_every_loop(self):
         text = server.long_playlist().decode()
         _, duration, segments = parse(text)

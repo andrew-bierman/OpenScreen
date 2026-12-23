@@ -20,6 +20,12 @@ def live_playlist(sequence):
             lines.append('#EXT-X-DISCONTINUITY')
         lines += ['#EXTINF:2.0,', f'live-segment/{number}.ts']
     return ('\n'.join(lines) + '\n').encode()
+def stall_playlist():
+    """Live playlist whose first segments play and whose next segment never arrives."""
+    lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:2', '#EXT-X-MEDIA-SEQUENCE:0']
+    for number in range(4):
+        lines += ['#EXTINF:2.0,', f'stall-segment/{number}.ts']
+    return ('\n'.join(lines) + '\n').encode()
 def long_playlist(loops=15):
     """Two-minute VOD from the same owned segments, so slow simulators can pause before it ends."""
     lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:2', '#EXT-X-PLAYLIST-TYPE:VOD']
@@ -87,6 +93,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_bytes(200,long_playlist(),'application/vnd.apple.mpegurl',body);return
         elif path == '/media/never.m3u8':
             time.sleep(600);return # Keeps a player loading for longer than any test.
+        elif path == '/media/stall-live.m3u8':
+            self.send_bytes(200,stall_playlist(),'application/vnd.apple.mpegurl',body);return
         elif path == '/media/slow-live.m3u8':
             # Delay only the first reply for each query past the two-second target duration.
             with SLOW_LOCK:
@@ -102,6 +110,11 @@ class Handler(BaseHTTPRequestHandler):
             live_segment = re.fullmatch(r'/media/live-segment/([0-9]{1,16})\.ts', path)
             if live_segment:
                 path = f'/media/segment{int(live_segment[1]) % 4:02}.ts'
+            stall_segment = re.fullmatch(r'/media/stall-segment/([0-9]{1,16})\.ts', path)
+            if stall_segment:
+                number = int(stall_segment[1])
+                if number >= 3: time.sleep(600);return # Started playing, then buffers forever.
+                path = f'/media/segment{number % 4:02}.ts'
             file=(ROOT / path.lstrip('/')).resolve()
             if not file.is_relative_to(ROOT.resolve()) or not file.is_file(): self.send_bytes(404,b'Missing media','text/plain',body);return
             mime='application/vnd.apple.mpegurl' if file.suffix=='.m3u8' else 'video/mp2t' if file.suffix=='.ts' else 'video/mp4'
