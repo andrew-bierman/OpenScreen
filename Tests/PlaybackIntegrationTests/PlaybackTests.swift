@@ -127,4 +127,83 @@ import CastCore
         XCTAssertEqual(model.queue.items.count, 1)
         model.stop()
     }
+    func testHLSVariantLoadingAndQualitySwitchingPreservesPositionAndState() async throws {
+        let model = PlaybackController()
+        defer { model.stop() }
+        let page = try XCTUnwrap(URL(string: "http://127.0.0.1:8765"))
+        let masterURL = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/master.m3u8"))
+        let source = try MediaCandidate(url: masterURL, pageURL: page, title: "Master HLS", kind: .hls)
+        model.play(source)
+
+        await wait { !model.orderedVariants.isEmpty && model.player.currentItem?.status == .readyToPlay }
+        XCTAssertEqual(model.orderedVariants.count, 1)
+        let variant = try XCTUnwrap(model.orderedVariants.first)
+        XCTAssertEqual(variant.height, 180)
+        XCTAssertEqual(model.qualityPreference, .auto)
+
+        let sought = await model.player.seek(to: CMTime(seconds: 3, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        XCTAssertTrue(sought)
+        model.player.pause()
+
+        model.selectQuality(.exact(variantID: variant.id))
+        XCTAssertEqual(model.qualityPreference, .exact(variantID: variant.id))
+        await wait {
+            (model.player.currentItem?.asset as? AVURLAsset)?.url == variant.url
+                && model.player.currentItem?.status == .readyToPlay
+                && model.player.currentTime().seconds >= 2.0
+        }
+        XCTAssertEqual((model.player.currentItem?.asset as? AVURLAsset)?.url, variant.url)
+        XCTAssertEqual(model.player.timeControlStatus, .paused, "Paused state should be preserved across quality switch")
+        XCTAssertGreaterThanOrEqual(model.player.currentTime().seconds, 2.0)
+
+        model.player.play()
+        await wait { model.player.timeControlStatus == .playing }
+        model.selectQuality(.auto)
+        XCTAssertEqual(model.qualityPreference, .auto)
+        await wait {
+            (model.player.currentItem?.asset as? AVURLAsset)?.url == masterURL
+                && model.player.currentItem?.status == .readyToPlay
+                && model.player.currentTime().seconds >= 2.0
+                && model.player.timeControlStatus != .paused
+        }
+        XCTAssertEqual((model.player.currentItem?.asset as? AVURLAsset)?.url, masterURL)
+        XCTAssertNotEqual(model.player.timeControlStatus, .paused, "Playing state should be preserved across quality switch")
+        XCTAssertGreaterThanOrEqual(model.player.currentTime().seconds, 2.0)
+
+        model.stop()
+        XCTAssertTrue(model.orderedVariants.isEmpty)
+        XCTAssertEqual(model.qualityPreference, .auto)
+    }
+    func testLiveStreamWindowAndJumpToLive() async throws {
+        let model = PlaybackController()
+        defer { model.stop() }
+        let page = try XCTUnwrap(URL(string: "http://127.0.0.1:8765"))
+        let liveURL = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/live.m3u8?run=\(UUID().uuidString)"))
+        let source = try MediaCandidate(url: liveURL, pageURL: page, title: "Live", kind: .hls)
+        model.play(source)
+
+        await wait {
+            model.isLiveStream
+                && model.liveSeekWindow?.supportsDVR == true
+                && model.player.timeControlStatus == .playing
+        }
+        XCTAssertTrue(model.isLiveStream)
+        let window = try XCTUnwrap(model.liveSeekWindow)
+        XCTAssertTrue(window.supportsDVR)
+
+        let behindTarget = CMTime(seconds: window.start, preferredTimescale: 600)
+        let soughtBehind = await model.player.seek(to: behindTarget, toleranceBefore: .zero, toleranceAfter: .zero)
+        XCTAssertTrue(soughtBehind)
+        await wait { !model.isAtLiveEdge }
+        XCTAssertFalse(model.isAtLiveEdge)
+
+        model.jumpToLive()
+        await wait { model.isAtLiveEdge }
+        XCTAssertTrue(model.isAtLiveEdge)
+
+        model.stop()
+        XCTAssertFalse(model.isLiveStream)
+        XCTAssertNil(model.liveSeekWindow)
+        XCTAssertTrue(model.isAtLiveEdge)
+    }
 }
