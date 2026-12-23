@@ -235,3 +235,13 @@ test('subtitle and caption tracks are reported with the signed URL intact', () =
     label: 'English'
   }]);
 });
+
+test('persisted pageshow restores discovery via rescan without duplicating non-persisted loads', () => {
+  const b = browser([media('cached.mp4')]);
+  assert.equal(b.messages.length, 1);
+  b.windowEvents.pageshow({persisted: false});
+  assert.equal(b.messages.length, 1);
+  b.windowEvents.pageshow({persisted: true});
+  assert.equal(b.messages.length, 2);
+  assert.equal(b.messages[1].url, 'https://fixture.test/path/cached.mp4');
+});
