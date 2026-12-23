@@ -39,6 +39,25 @@ struct PlaybackView: View {
         }
     }
 
+    private var liveStatusLabel: some View {
+        Label(
+            playback.isAtLiveEdge ? "Live" : "Behind Live",
+            systemImage: "dot.radiowaves.left.and.right"
+        )
+        .foregroundStyle(playback.isAtLiveEdge ? .red : .secondary)
+    }
+
+    private var jumpToLiveButton: some View {
+        Button("Jump to Live") {
+            playback.jumpToLive()
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(playback.isAtLiveEdge)
+        .accessibilityIdentifier("jumpToLiveButton")
+        .accessibilityLabel("Jump to Live")
+        .accessibilityHint("Seeks to the live edge of the stream")
+    }
+
     private var isRegular: Bool { horizontalSizeClass == .regular }
     private var layout: AnyLayout {
         isRegular ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
@@ -90,6 +109,38 @@ struct PlaybackView: View {
                 }
             } footer: {
                 Text("AirPlay uses the system player. Keep this phone available; native OpenScreen receivers fetch the stream themselves.")
+            }
+            if playback.isLiveStream, let window = playback.liveSeekWindow, window.supportsDVR {
+                Section("Live Stream") {
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            liveStatusLabel
+                            Spacer()
+                            jumpToLiveButton
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            liveStatusLabel
+                            jumpToLiveButton
+                        }
+                    }
+                }
+            }
+            if !playback.orderedVariants.isEmpty {
+                Section("Video Quality") {
+                    Picker("Quality", selection: Binding(
+                        get: { playback.qualityPreference },
+                        set: { playback.selectQuality($0) }
+                    )) {
+                        Text("Auto").tag(HLSQualityPreference.auto)
+                        ForEach(playback.orderedVariants) { variant in
+                            Text(HLSQualitySelection(variant: variant, preference: .exact(variantID: variant.id), isFallback: false).label)
+                                .tag(HLSQualityPreference.exact(variantID: variant.id))
+                        }
+                    }
+                    .accessibilityIdentifier("hlsQualityPicker")
+                    .accessibilityLabel("Video quality")
+                    .accessibilityHint("Selects the HLS stream resolution or adaptive quality")
+                }
             }
             if !playback.availableSubtitles.isEmpty {
                 Section("Subtitles") {
