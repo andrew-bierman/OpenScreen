@@ -66,7 +66,9 @@ def run_tests(root, scratch, platform):
                         "-testLanguage", "en", "-testRegion", "US",
                         # Preserve XCTest results without collecting a shared host sysdiagnose.
                         "-collect-test-diagnostics", "never", "-test-timeouts-enabled", "YES",
-                        "-default-test-execution-time-allowance", "300",
+                        # The BrowserUITests library journey spends most of its time in WebKit
+                        # first-load waits and hit the 300 s cap on a loaded CI runner.
+                        "-default-test-execution-time-allowance", "600",
                         *[f"-only-testing:{suite}" for suite in suites]], cwd=root)
         if not result.exists():
             tests.check_returncode()
