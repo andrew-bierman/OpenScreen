@@ -11,12 +11,12 @@ SLOW_LOCK = threading.Lock()
 STALL_VOD_SEEN = set()
 STALL_VOD_LOCK = threading.Lock()
 def live_playlist(sequence):
-    """Loop owned VOD bytes, preserving HLS identity as the live window slides."""
+    """Loop owned VOD bytes, preserving HLS identity as the ten-segment live window slides."""
     # RFC 8216 §6.2.2: retain >=3 target durations and count removed discontinuities.
     lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:2',
              f'#EXT-X-MEDIA-SEQUENCE:{sequence}',
              f'#EXT-X-DISCONTINUITY-SEQUENCE:{max(0, (sequence - 1) // 4)}']
-    for number in range(sequence, sequence + 6):
+    for number in range(sequence, sequence + 10):
         # The copied four-segment VOD has continuous timestamps until its next loop.
         if number > 0 and number % 4 == 0:
             lines.append('#EXT-X-DISCONTINUITY')
