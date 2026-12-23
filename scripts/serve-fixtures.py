@@ -28,11 +28,12 @@ def stall_playlist():
     for number in range(4):
         lines += ['#EXTINF:2.0,', f'stall-segment/{number}.ts']
     return ('\n'.join(lines) + '\n').encode()
-def stall_vod_playlist():
+def stall_vod_playlist(query=''):
     """VOD playlist whose early segments play and whose next segment stalls once per run."""
+    suffix = f'?{query}' if query else ''
     lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:2', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-MEDIA-SEQUENCE:0']
     for number in range(4):
-        lines += ['#EXTINF:2.0,', f'stall-vod-segment/{number}.ts']
+        lines += ['#EXTINF:2.0,', f'stall-vod-segment/{number}.ts{suffix}']
     return ('\n'.join(lines) + '\n#EXT-X-ENDLIST\n').encode()
 def long_playlist(loops=15):
     """Two-minute VOD from the same owned segments, so slow simulators can pause before it ends."""
@@ -104,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/media/stall-live.m3u8':
             self.send_bytes(200,stall_playlist(),'application/vnd.apple.mpegurl',body);return
         elif path == '/media/stall-vod.m3u8':
-            self.send_bytes(200,stall_vod_playlist(),'application/vnd.apple.mpegurl',body);return
+            self.send_bytes(200,stall_vod_playlist(parts.query),'application/vnd.apple.mpegurl',body);return
         elif path == '/media/slow-live.m3u8':
             # Delay only the first reply for each query past the two-second target duration.
             with SLOW_LOCK:
