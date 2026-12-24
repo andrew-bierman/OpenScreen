@@ -64,7 +64,9 @@ struct AppView: View {
             pageRequest: pageRequest,
             isCompanionPanelOpen: activePanel != nil,
             onPanelOpened: { activePanel = nil }
-        )
+        ) {
+            bottomOverlayControls
+        }
         .sheet(item: $pendingSource, onDismiss: presentSelectedDestination) { source in
             NavigationStack {
                 List {
@@ -112,9 +114,6 @@ struct AppView: View {
                 pageRequest = BrowserPageRequest(url: source.pageURL, isPrivate: source.isPrivate)
             }
             .presentationSizing(.page)
-        }
-        .safeAreaInset(edge: .bottom) {
-            bottomOverlayControls
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {

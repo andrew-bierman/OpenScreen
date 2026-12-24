@@ -8,7 +8,7 @@ struct BrowserPageRequest: Equatable {
     let isPrivate: Bool
 }
 
-struct BrowserView: View {
+struct BrowserView<Accessory: View>: View {
     let onPlay: (MediaCandidate) -> Void
     let onEnqueue: (MediaCandidate) -> Void
     let onPrivateSessionEnded: () -> Void
@@ -16,14 +16,17 @@ struct BrowserView: View {
     /// Cast or TV controls share the trailing edge, so only one group of panels is open at a time.
     let isCompanionPanelOpen: Bool
     let onPanelOpened: () -> Void
+    /// Playback controls shown between the page and the bottom toolbar.
+    let accessory: Accessory
 
-    init(onPlay: @escaping (MediaCandidate) -> Void, onEnqueue: @escaping (MediaCandidate) -> Void, onPrivateSessionEnded: @escaping () -> Void = {}, pageRequest: BrowserPageRequest? = nil, isCompanionPanelOpen: Bool = false, onPanelOpened: @escaping () -> Void = {}) {
+    init(onPlay: @escaping (MediaCandidate) -> Void, onEnqueue: @escaping (MediaCandidate) -> Void, onPrivateSessionEnded: @escaping () -> Void = {}, pageRequest: BrowserPageRequest? = nil, isCompanionPanelOpen: Bool = false, onPanelOpened: @escaping () -> Void = {}, @ViewBuilder accessory: () -> Accessory) {
         self.onPlay = onPlay
         self.onEnqueue = onEnqueue
         self.onPrivateSessionEnded = onPrivateSessionEnded
         self.pageRequest = pageRequest
         self.isCompanionPanelOpen = isCompanionPanelOpen
         self.onPanelOpened = onPanelOpened
+        self.accessory = accessory()
     }
     private enum BrowserPanel: String, Identifiable {
         case tabs, library, media
@@ -40,6 +43,8 @@ struct BrowserView: View {
     var body: some View {
         NavigationStack {
             BrowserPageView(tab: selected)
+                // Inside the stack: an inset outside it is drawn over the bottom toolbar and takes its taps.
+                .safeAreaInset(edge: .bottom, spacing: 0) { accessory }
                 .navigationTitle(selected.isPrivate ? "Private Browser" : "OpenScreen")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

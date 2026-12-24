@@ -86,7 +86,9 @@ import XCTest
         tap(enqueue.element(boundBy: 0))
         tap(enqueue.element(boundBy: 1))
         tap(app.buttons["Done"])
-        XCTAssertTrue(app.buttons["Now Playing · 2 queued"].waitForExistence(timeout: 10))
+        let nowPlaying = app.buttons["Now Playing · 2 queued"]
+        XCTAssertTrue(nowPlaying.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(nowPlaying.frame.maxY, app.buttons["Media: 2"].frame.minY, "Now Playing must not cover the toolbar")
         return app
     }
 
