@@ -111,7 +111,7 @@ struct AppView: View {
             PlaybackView(playback: playback) { source in
                 pageRequest = BrowserPageRequest(url: source.pageURL, isPrivate: source.isPrivate)
             }
-                .presentationSizing(.page)
+            .presentationSizing(.page)
         }
         .safeAreaInset(edge: .bottom) {
             bottomOverlayControls
