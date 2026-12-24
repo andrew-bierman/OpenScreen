@@ -4,6 +4,7 @@ import CastCore
 
 struct PlaybackView: View {
     let playback: PlaybackController
+    let onRediscover: (MediaCandidate) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -160,6 +161,14 @@ struct PlaybackView: View {
                     Label(message, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                         .accessibilityLabel("Playback warning: \(message)")
+                    if playback.queue.current != nil {
+                        Button("Find on page again", systemImage: "globe") {
+                            guard let source = playback.beginRediscovery() else { return }
+                            dismiss()
+                            onRediscover(source)
+                        }
+                        .accessibilityHint("Reopens the video's page and keeps the rest of the queue")
+                    }
                     Button("Retry source", systemImage: "arrow.clockwise", action: playback.retry)
                         .accessibilityHint("Retries loading the current video")
                     Button("Skip source", systemImage: "forward.end", action: playback.skip)

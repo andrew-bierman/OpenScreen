@@ -1,18 +1,27 @@
 import SwiftUI
 import CastCore
 
+/// Asks the browser to show a page again. The ID makes repeated requests for one page distinct.
+struct BrowserPageRequest: Equatable {
+    let id = UUID()
+    let url: URL
+    let isPrivate: Bool
+}
+
 struct BrowserView: View {
     let onPlay: (MediaCandidate) -> Void
     let onEnqueue: (MediaCandidate) -> Void
     let onPrivateSessionEnded: () -> Void
+    let pageRequest: BrowserPageRequest?
     /// Cast or TV controls share the trailing edge, so only one group of panels is open at a time.
     let isCompanionPanelOpen: Bool
     let onPanelOpened: () -> Void
 
-    init(onPlay: @escaping (MediaCandidate) -> Void, onEnqueue: @escaping (MediaCandidate) -> Void, onPrivateSessionEnded: @escaping () -> Void = {}, isCompanionPanelOpen: Bool = false, onPanelOpened: @escaping () -> Void = {}) {
+    init(onPlay: @escaping (MediaCandidate) -> Void, onEnqueue: @escaping (MediaCandidate) -> Void, onPrivateSessionEnded: @escaping () -> Void = {}, pageRequest: BrowserPageRequest? = nil, isCompanionPanelOpen: Bool = false, onPanelOpened: @escaping () -> Void = {}) {
         self.onPlay = onPlay
         self.onEnqueue = onEnqueue
         self.onPrivateSessionEnded = onPrivateSessionEnded
+        self.pageRequest = pageRequest
         self.isCompanionPanelOpen = isCompanionPanelOpen
         self.onPanelOpened = onPanelOpened
     }
@@ -82,6 +91,7 @@ struct BrowserView: View {
         }
         .onAppear(perform: connectHistory)
         .onChange(of: activePanel != nil) { _, isOpen in if isOpen { onPanelOpened() } }
+        .onChange(of: pageRequest) { _, request in if let request { reopen(request) } }
         .onChange(of: isCompanionPanelOpen) { _, isOpen in if isOpen { activePanel = nil } }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active && tabs.contains(where: \.isPrivate) {
@@ -208,6 +218,17 @@ struct BrowserView: View {
         tabs.append(tab)
         selectedID = tab.id
         activePanel = nil
+    }
+    /// Reloads the page where it is still open; otherwise uses a blank tab or a new one, never another page's tab.
+    private func reopen(_ request: BrowserPageRequest) {
+        activePanel = nil
+        if let tab = tabs.first(where: { $0.isPrivate == request.isPrivate && $0.webView.url == request.url }) {
+            selectedID = tab.id
+            tab.reloadForDiscovery()
+            return
+        }
+        if selected.isPrivate != request.isPrivate || selected.webView.url != nil { addTab(isPrivate: request.isPrivate) }
+        selected.load(request.url)
     }
     private func close(_ tab: BrowserTab) {
         tab.close()

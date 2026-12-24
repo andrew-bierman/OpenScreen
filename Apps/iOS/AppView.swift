@@ -9,6 +9,7 @@ struct AppView: View {
     @State private var activePanel: SecondaryPanel?
     @State private var pendingSource: MediaCandidate?
     @State private var selectedDestination: PlaybackDestination?
+    @State private var pageRequest: BrowserPageRequest?
 
     private enum SecondaryPanel: Identifiable {
         case cast(MediaCandidate?)
@@ -60,6 +61,7 @@ struct AppView: View {
                 receiver.closePrivateSession()
                 discardPrivateSelections()
             },
+            pageRequest: pageRequest,
             isCompanionPanelOpen: activePanel != nil,
             onPanelOpened: { activePanel = nil }
         )
@@ -106,7 +108,9 @@ struct AppView: View {
             }
         }
         .sheet(isPresented: $showPlayer) {
-            PlaybackView(playback: playback)
+            PlaybackView(playback: playback) { source in
+                pageRequest = BrowserPageRequest(url: source.pageURL, isPrivate: source.isPrivate)
+            }
                 .presentationSizing(.page)
         }
         .safeAreaInset(edge: .bottom) {
@@ -135,6 +139,7 @@ struct AppView: View {
         }
         if selectedDestination?.source.isPrivate == true { selectedDestination = nil }
         if pendingSource?.isPrivate == true { pendingSource = nil }
+        if pageRequest?.isPrivate == true { pageRequest = nil }
     }
 
     @ViewBuilder

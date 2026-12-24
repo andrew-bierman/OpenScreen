@@ -27,6 +27,8 @@ final class PlaybackController {
     @ObservationIgnored private var subtitleTask: Task<Void, Never>?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var pendingResumeTime: CMTime?
+    /// The failed item the person went back to its page to find again.
+    @ObservationIgnored private var rediscovering: MediaCandidate?
     var destination: String { player.isExternalPlaybackActive ? "AirPlay" : "This iPhone or iPad" }
 
     init(stallAfter: Duration = .seconds(10)) {
@@ -42,11 +44,23 @@ final class PlaybackController {
         guard ReceiverCapabilities.appleTV.supports(source.kind) || source.kind == .unknown else {
             message = "This format is not supported by the Apple player. Keep using the website player."; return
         }
-        queue.clear(); queue.enqueue(source); loadCurrent()
+        if let failed = rediscovering, failed == queue.current, failed.pageURL == source.pageURL, failed.isPrivate == source.isPrivate {
+            queue.replaceCurrent(with: source)
+        } else {
+            queue.clear(); queue.enqueue(source)
+        }
+        loadCurrent()
+    }
+    /// Returns the current source so its page can be reopened. The next source played from that page
+    /// takes its place in the queue.
+    func beginRediscovery() -> MediaCandidate? {
+        rediscovering = queue.current
+        return rediscovering
     }
     func loadCurrent() {
         guard let source = queue.current else { stop(); return }
         message = nil
+        rediscovering = nil
         resetQualityAndLiveState()
         queue.setPhase(.loading)
         do {
@@ -266,7 +280,13 @@ final class PlaybackController {
     }
     private func failed() {
         player.pause()
-        let text = "The source could not play. It may have expired, need the website session, or use an unsupported codec. Rediscover it on the page or try another source."
+        // Judged only after a failure, so a wrong device clock cannot block a link that still works.
+        let expired = queue.current.map { source in
+            SourceFreshnessPolicy()?.evaluate(candidate: source, discoveredAt: Date(), expiresAt: SourceExpiry.declared(in: source.url)).state.isUsable == false
+        } ?? false
+        let text = expired
+            ? "This video's link has expired. Find it on its page again to get a new link."
+            : "The source could not play. It may have expired, need the website session, or use an unsupported codec. Find it on its page again or try another source."
         queue.fail(text); message = text
     }
     func retry() { loadCurrent() }
@@ -277,6 +297,7 @@ final class PlaybackController {
         if removingCurrent { loadCurrent() }
     }
     func stop() {
+        rediscovering = nil
         recovery.cancel()
         clearSubtitles()
         removeTimeObserver()

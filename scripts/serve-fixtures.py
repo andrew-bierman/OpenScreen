@@ -10,6 +10,8 @@ SLOW_SEEN = set()
 SLOW_LOCK = threading.Lock()
 STALL_VOD_SEEN = set()
 STALL_VOD_LOCK = threading.Lock()
+SIGNED_SEEN = set()
+SIGNED_LOCK = threading.Lock()
 def live_playlist(sequence):
     """Loop owned VOD bytes, preserving HLS identity as the ten-segment live window slides."""
     # RFC 8216 §6.2.2: retain >=3 target durations and count removed discontinuities.
@@ -73,6 +75,12 @@ class Handler(BaseHTTPRequestHandler):
             if exp < int(time.time()):
                 self.send_bytes(403,b'Source expired or missing expiry','text/plain',body); return
             path='/media/sample.mp4'
+        if path == '/media/expiring-long.m3u8':
+            try: exp = int(query.get('exp', [''])[0])
+            except ValueError: exp = -1
+            if exp < int(time.time()):
+                self.send_bytes(403,b'Source expired or missing expiry','text/plain',body); return
+            path='/media/long.m3u8'
         if path == '/expired.mp4' or (path == '/session.mp4' and 'fixture=authorized' not in self.headers.get('Cookie','')):
             self.send_bytes(403,b'Source expired or session required','text/plain',body); return
         if path == '/session.mp4': path='/media/sample.mp4'
@@ -95,6 +103,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/live': data=PAGE.replace(b'/media/sample.mp4',b'/media/live.m3u8')
         elif path == '/dynamic': data=PAGE.replace(b'<video controls playsinline preload="metadata" src="/media/sample.mp4"></video>', b'<div id="mount"></div><script>setTimeout(()=>{let v=document.createElement("video");v.controls=true;v.src="/media/sample.mp4?dynamic=1";document.querySelector("#mount").append(v)},500)</script>')
         elif path == '/long': data=PAGE.replace(b'/media/sample.mp4',b'/media/long.m3u8')
+        elif path == '/signed':
+            # The first load for each query links to an expired source; later loads sign a new link.
+            with SIGNED_LOCK:
+                renewed = parts.query in SIGNED_SEEN
+                if body: SIGNED_SEEN.add(parts.query)
+            exp = int(time.time()) + (3600 if renewed else -60)
+            data=f'<!doctype html><meta name="viewport" content="width=device-width"><title>Signed source fixture</title><h1>{"Renewed link" if renewed else "Expired link"}</h1><video controls playsinline preload="none" style="width:100%" src="/media/expiring-long.m3u8?exp={exp}"></video><video controls playsinline preload="none" style="width:100%" src="/media/sample.mp4?next=1"></video>'.encode()
         elif path == '/embedded': data=b'<title>Embedded player</title><iframe src="http://localhost:8765/hls" title="Cross-origin video" style="width:100%;height:600px"></iframe>'
         elif path == '/extensionless': data=b'<!doctype html><title>Extensionless media fixture</title><video controls playsinline><source src="/stream/extensionless?format=hls&token=a%2Fb" type="application/vnd.apple.mpegurl"><source src="/stream/extensionless?token=a%2Fb" type="video/mp4"></video><script>fetch("/stream/extensionless?fetch=1")</script>'
         elif path == '/embeds': data=b'<!doctype html><title>Multiple embedding patterns</title><video src=""></video><video controls playsinline><source src="/media/sample.mp4?embed=source" type="video/mp4"></video><iframe srcdoc="<video src=\'/media/master.m3u8?embed=srcdoc\'></video>"></iframe><video src="blob:https://fixture.test/mse-demo"></video>'

@@ -108,6 +108,25 @@ struct PlaybackQueueTests {
         #expect(privateOnly.phase == .idle)
     }
 
+    @Test func replaceCurrentKeepsTheRestWithoutDuplicates() throws {
+        let expired = try makeCandidate("a.mp4?exp=1")
+        let renewed = try makeCandidate("a.mp4?exp=2")
+        let next = try makeCandidate("b.mp4")
+        var queue = PlaybackQueue()
+        queue.enqueue(expired)
+        queue.enqueue(next)
+        queue.enqueue(renewed)
+        queue.fail("Expired")
+
+        queue.replaceCurrent(with: renewed)
+        #expect(queue.items == [renewed, next])
+        #expect(queue.phase == .loading)
+
+        var empty = PlaybackQueue()
+        empty.replaceCurrent(with: renewed)
+        #expect(empty.items == [renewed])
+    }
+
     @Test func clearAndReEnqueueTransitionsCleanly() throws {
         let a = try makeCandidate("a.mp4")
         let b = try makeCandidate("b.mp4")

@@ -1,10 +1,10 @@
 import XCTest
 
 @MainActor final class BrowserUITests: XCTestCase {
-    private func launchWithVideo(_ extraArguments: [String] = []) -> XCUIApplication {
+    private func launchWithVideo(_ extraArguments: [String] = [], page: String = "dynamic") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"] + extraArguments
+        app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/\(page)"] + extraArguments
         app.launch()
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:'")).firstMatch
         // WebKit's first page load on a freshly booted CI simulator can take over a minute, and on a loaded
@@ -69,6 +69,57 @@ import XCTest
         XCTAssertTrue(app.navigationBars["Now Playing"].waitForNonExistence(timeout: 10))
         XCTAssertFalse(queue.exists)
         openMedia(app)
+    }
+
+    /// Queues an expired signed link followed by a working video. Each launch needs its own run ID,
+    /// because the fixture page renews the link from its second load on.
+    private func launchWithExpiredQueue() -> XCUIApplication {
+        let app = launchWithVideo(page: "signed?run=\(UUID().uuidString)")
+        XCTAssertTrue(app.buttons["Media: 2"].waitForExistence(timeout: 30))
+        openMedia(app)
+        let enqueue = app.buttons.matching(identifier: "Add to Queue")
+        tap(enqueue.element(boundBy: 0))
+        tap(enqueue.element(boundBy: 1))
+        tap(app.buttons["Done"])
+        XCTAssertTrue(app.buttons["Now Playing · 2 queued"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    private func findExpiredSourceOnPageAgain(_ app: XCUIApplication) {
+        tap(app.buttons["Now Playing · 2 queued"])
+        tap(app.buttons["Play queue"])
+        let warning = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Playback warning:' AND label CONTAINS 'link has expired'")).firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 60))
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Expired link recovery"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        tap(app.buttons["Find on page again"])
+        XCTAssertTrue(app.navigationBars["Now Playing"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.webViews.staticTexts["Renewed link"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["Media: 2"].waitForExistence(timeout: 30))
+    }
+
+    func testExpiredSourceIsFoundAgainAndKeepsTheQueue() {
+        let app = launchWithExpiredQueue()
+        findExpiredSourceOnPageAgain(app)
+        chooseRoute("This device or AirPlay", in: app)
+        XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 10))
+        // The renewed two-minute video takes the expired item's place, so the next video is still queued.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Queue (2)'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Find on page again"].waitForExistence(timeout: 5))
+    }
+
+    func testFindingASourceAgainReusesABlankTabAfterItsPageWasClosed() {
+        let app = launchWithExpiredQueue()
+        tap(app.buttons["Tabs"])
+        // Closing the last tab opens a blank one and closes the panel.
+        tap(app.buttons["Close"])
+        XCTAssertTrue(app.staticTexts["Browse to find video"].waitForExistence(timeout: 10))
+        findExpiredSourceOnPageAgain(app)
+        tap(app.buttons["Tabs"])
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Open Tabs (1)'")).firstMatch.waitForExistence(timeout: 10))
     }
 
     func testPrivateTabIsLabeledAndCanClose() {

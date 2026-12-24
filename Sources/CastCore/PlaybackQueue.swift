@@ -17,6 +17,11 @@ public struct PlaybackQueue: Sendable, CustomStringConvertible, CustomDebugStrin
         guard !items.isEmpty else { return }
         items.removeFirst(); phase = items.isEmpty ? .idle : .loading
     }
+    /// Swaps in a renewed source for the current item and keeps the rest of the queue in order.
+    public mutating func replaceCurrent(with candidate: MediaCandidate) {
+        items = [candidate] + items.dropFirst().filter { $0.id != candidate.id }
+        phase = .loading
+    }
     public mutating func remove(id: String) { items.removeAll { $0.id == id }; if items.isEmpty { phase = .idle } }
     public mutating func removePrivateItems() { items.removeAll(where: \.isPrivate); if items.isEmpty { phase = .idle } }
     public mutating func clear() { items.removeAll(); phase = .idle }

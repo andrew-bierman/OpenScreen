@@ -56,6 +56,35 @@ import CastCore
             model.stop()
         }
     }
+    func testRediscoveredSourceReplacesExpiredItemAndKeepsQueue() async throws {
+        let model = PlaybackController()
+        defer { model.stop() }
+        let page = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/signed"))
+        func signed(_ lifetime: TimeInterval, page: URL) throws -> MediaCandidate {
+            let exp = Int(Date().addingTimeInterval(lifetime).timeIntervalSince1970)
+            return try MediaCandidate(url: XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/expiring-long.m3u8?exp=\(exp)")), pageURL: page, title: "Signed")
+        }
+        let expired = try signed(-60, page: page)
+        let renewed = try signed(3600, page: page)
+        let next = try MediaCandidate(url: XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/sample.mp4")), pageURL: page, title: "Next")
+        model.play(expired); model.enqueue(next)
+        await wait { model.message != nil }
+        XCTAssertEqual(model.message?.contains("link has expired"), true)
+        XCTAssertEqual(model.queue.items, [expired, next])
+
+        XCTAssertEqual(model.beginRediscovery(), expired)
+        model.play(renewed)
+        XCTAssertEqual(model.queue.items, [renewed, next])
+        XCTAssertNil(model.message)
+        await wait { model.queue.phase == .playing }
+        XCTAssertEqual(model.queue.phase, .playing)
+
+        // Only a source from the same page takes over the item's place.
+        XCTAssertEqual(model.beginRediscovery(), renewed)
+        let other = try signed(3600, page: XCTUnwrap(URL(string: "http://127.0.0.1:8765/other")))
+        model.play(other)
+        XCTAssertEqual(model.queue.items, [other])
+    }
     func testSlowFirstLivePlaylistStillPlays() async throws {
         let model = PlaybackController()
         defer { model.stop() }
