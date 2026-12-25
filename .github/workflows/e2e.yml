@@ -14,8 +14,16 @@ concurrency:
   group: openscreen-e2e-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  changes:
+    if: ${{ github.event_name == 'pull_request' && toJSON(github.event.repository.private) == 'false' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/apple-changes.yml
   e2e:
+    needs: changes
     if: >-
+      !cancelled() && needs.changes.outputs.apple != 'false' &&
       (toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.id == github.event.repository.id)
     runs-on: macos-latest
