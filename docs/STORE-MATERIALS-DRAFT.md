@@ -14,7 +14,7 @@ Listing and evidence review dated 2026-12-15 against source `997f53f`. The quest
 | App display name | OpenScreen |
 | Support and privacy | Support: `https://github.com/andrew-bierman/OpenScreen/issues` · Privacy: `https://biermancollective.com/privacy-policy` ([Page dispositions](#openscreen-page-dispositions)) |
 
-**Description draft**
+### Description draft
 
 Browse the web on iPhone and iPad with tabs and bookmarks. Find supported video on a page and play it on your device.
 
@@ -34,7 +34,7 @@ Playback depends on the website and media format. Use video you have permission 
 | App display name | OpenScreen TV |
 | Support and privacy | Support: `https://github.com/andrew-bierman/OpenScreen/issues` · Privacy: `https://biermancollective.com/privacy-policy` ([Page dispositions](#openscreen-page-dispositions)) |
 
-**Description draft**
+### Description draft
 
 OpenScreen TV receives compatible video selected in the OpenScreen app on iPhone or iPad. It requires that companion app on the same local network.
 
