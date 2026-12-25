@@ -46,8 +46,8 @@ import CastCore
             let sought = await player.seek(to: CMTime(seconds: 3, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
             XCTAssertTrue(sought)
             player.play()
-            try await Task.sleep(for: .seconds(1))
-            XCTAssertGreaterThan(player.currentTime().seconds, 3)
+            await wait { player.currentTime().seconds > 3 }
+            XCTAssertGreaterThan(player.currentTime().seconds, 3, "Playback should advance after seeking: \(path)")
             player.pause()
         }
     }
