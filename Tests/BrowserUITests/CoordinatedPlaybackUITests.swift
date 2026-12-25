@@ -12,7 +12,7 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         app.launch()
 
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
-        XCTAssertTrue(media.waitForExistence(timeout: 120), "Fixture video was not discovered in browser")
+        XCTAssertTrue(waitForExistence(media, timeout: 120), "Fixture video was not discovered in browser")
         // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
         media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         if !app.navigationBars["Detected Media"].waitForExistence(timeout: 10) {
@@ -117,9 +117,13 @@ final class CoordinatedPlaybackUITests: XCTestCase {
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = name
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+        let options = XCTExpectedFailure.Options()
+        options.isStrict = false
+        XCTExpectFailure("Diagnostic screenshot may time out on a loaded simulator", options: options) {
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = name
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
     }
 }
