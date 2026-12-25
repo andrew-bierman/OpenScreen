@@ -1,6 +1,7 @@
 """Real loopback HTTP fixture contracts; these do not qualify AVPlayer recovery."""
 import http.client
 from http.server import ThreadingHTTPServer
+import re
 import threading
 import unittest
 from test_live_playlist import server
@@ -44,6 +45,15 @@ class HTTPRecoveryTests(unittest.TestCase):
         status, headers, data = self.request('/media/sample.mp4')
         self.assertEqual((status, headers['Content-Type']), (200, 'video/mp4'))
         self.assertEqual(data, (server.ROOT / 'media/sample.mp4').read_bytes())
+
+    def test_signed_page_renews_its_expired_link_on_reload(self):
+        statuses = []
+        self.request('/signed?run=a', method='HEAD')
+        for _ in range(2):
+            page = self.request('/signed?run=a')[2].decode()
+            statuses.append(self.request(re.search(r'src="(/media/expiring-long[^"]+)"', page)[1])[0])
+        self.assertEqual(statuses, [403, 200])
+        self.assertIn(b'Expired link', self.request('/signed?run=b')[2])
 
     def test_redirect_points_to_owned_playable_fixture(self):
         status, headers, _ = self.request('/redirect')

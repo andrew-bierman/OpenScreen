@@ -87,6 +87,14 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         webView.load(URLRequest(url: url))
     }
 
+    /// Drops the current sources at once, so an expired link cannot be picked while the page reloads.
+    /// A failed reload rescans the page that is still showing.
+    func reloadForDiscovery() {
+        candidates = []
+        subtitles = []
+        webView.reload()
+    }
+
     func toggleProtection() {
         guard let host = webView.url?.host else { return }
         if disabledHosts.contains(host) { disabledHosts.remove(host) } else { disabledHosts.insert(host) }

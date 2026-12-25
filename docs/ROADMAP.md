@@ -33,7 +33,7 @@ The browser and receiver ship from the same source tree. The [release checklist]
 
 - [ ] Broaden authorized fixture corpus: multiple embedding vendors, worker/MSE boundaries, MIME hints, unusual redirects and source expiry.
 - [ ] Repeatable player compatibility/blocking measurements across corpus and filters.
-- [ ] HLS quality switching with source context, live-window controls and source freshness handling.
+- [ ] HLS quality switching with source context, live-window controls and source freshness handling. The phone player has all three: after a failure it reports a signed link's declared expiry, reopens the source's page and puts the renewed link in the same queue position. Open: freshness handling for Cast and the native TV receiver, and hardware qualification.
 - [ ] Persistent private authenticated session option distinct from anonymous disposable sessions, if privacy review supports it.
 - [ ] Test privacy beyond app storage: screenshots, restoration, queues, crash reports and multiwindow lifecycle.
 - [ ] Download/export and other benchmark features discovered during behavior audit, each assessed separately.
