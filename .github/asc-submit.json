@@ -1,0 +1,42 @@
+{
+  "bundle_id": "com.biermancollective.openscreen.app",
+  "version": "project.yml",
+  "metadata_doc": "docs/STORE-MATERIALS-DRAFT.md",
+  "metadata": {
+    "privacy_url": "https://biermancollective.com/privacy-policy",
+    "support_url": "https://github.com/andrew-bierman/OpenScreen/issues"
+  },
+  "platforms": {
+    "ios": {
+      "metadata": {
+        "keywords": {
+          "field": "Keywords",
+          "within": "iPhone and iPad platform (draft copy for the universal record)"
+        },
+        "description": {
+          "section": "Description draft",
+          "within": "iPhone and iPad platform (draft copy for the universal record)"
+        }
+      },
+      "screenshots": {
+        "iphone-6-9": "APP_IPHONE_67",
+        "ipad-13": "APP_IPAD_PRO_3GEN_129"
+      }
+    },
+    "tvos": {
+      "metadata": {
+        "keywords": {
+          "field": "Keywords",
+          "within": "Apple TV platform (draft copy for the universal record)"
+        },
+        "description": {
+          "section": "Description draft",
+          "within": "Apple TV platform (draft copy for the universal record)"
+        }
+      },
+      "screenshots": {
+        "tvos": "APP_APPLE_TV"
+      }
+    }
+  }
+}
