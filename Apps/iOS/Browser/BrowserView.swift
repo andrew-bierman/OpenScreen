@@ -48,9 +48,6 @@ struct BrowserView<Accessory: View>: View {
                 .navigationTitle(selected.isPrivate ? "Private Browser" : "OpenScreen")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        GoogleCastButton().frame(width: 44, height: 44)
-                    }
                     ToolbarItemGroup(placement: .bottomBar) {
                         Button("Back", systemImage: "chevron.backward") { selected.webView.goBack() }
                             .disabled(!selected.canGoBack)
@@ -75,18 +72,19 @@ struct BrowserView<Accessory: View>: View {
                         .accessibilityLabel("Media: \(selected.candidates.count)")
                     }
                 }
-                .overlay {
-                    if selected.isPrivate && scenePhase != .active {
-                        Color(.systemBackground).ignoresSafeArea().overlay {
-                            VStack(spacing: 12) {
-                                Image(systemName: "hand.raised.fill")
-                                    .font(.largeTitle)
-                                    .foregroundStyle(.purple)
-                                Text("Private Browsing").font(.title2.bold())
-                            }
-                        }
+        }
+        // Outside the stack, so it also hides the address in the navigation bar from the app switcher.
+        .overlay {
+            if selected.isPrivate && scenePhase != .active {
+                Color(.systemBackground).ignoresSafeArea().overlay {
+                    VStack(spacing: 12) {
+                        Image(systemName: "hand.raised.fill")
+                            .font(.largeTitle)
+                            .foregroundStyle(.purple)
+                        Text("Private Browsing").font(.title2.bold())
                     }
                 }
+            }
         }
         // Outside the stack, so the panel keeps its own title and Done button instead of merging into the browser's bar.
         .adaptivePanel(isPresented: activePanel != nil, onDismiss: { activePanel = nil }) {

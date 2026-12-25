@@ -15,7 +15,8 @@ struct PlaybackView: View {
             layout {
                 videoPlayer
                     .frame(maxWidth: .infinity, maxHeight: isRegular ? .infinity : nil)
-                    .background(Color.black)
+                    // Black must not reach under the navigation bar, where it hides the title in light mode.
+                    .background(Color.black, ignoresSafeAreaEdges: [.horizontal, .bottom])
                 if isRegular { Divider() }
                 controlsAndQueueList
                     .frame(minWidth: isRegular ? 320 : nil, idealWidth: isRegular ? 380 : nil, maxWidth: isRegular ? 420 : .infinity)
@@ -23,12 +24,14 @@ struct PlaybackView: View {
             .navigationTitle("Now Playing")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .bold()
                         .accessibilityHint("Closes Now Playing")
                 }
-                ToolbarItem(placement: .destructiveAction) {
-                    Button("Stop", systemImage: "stop.fill") {
+                // Opposite Done, so the two are not mistaken for each other.
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Stop", systemImage: "stop.fill", role: .destructive) {
                         playback.stop()
                         dismiss()
                     }
@@ -68,7 +71,7 @@ struct PlaybackView: View {
         ZStack(alignment: .bottom) {
             VideoPlayer(player: playback.player)
                 .aspectRatio(16 / 9, contentMode: .fit)
-                .background(Color.black)
+                .background(Color.black, ignoresSafeAreaEdges: [])
             if let subtitle = playback.activeSubtitleText {
                 Text(subtitle)
                     .font(.callout.weight(.semibold))

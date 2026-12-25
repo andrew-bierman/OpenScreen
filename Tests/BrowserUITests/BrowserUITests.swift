@@ -1,6 +1,21 @@
 import XCTest
 
 @MainActor final class BrowserUITests: XCTestCase {
+    /// The first page load after a simulator boots can stall: `Media: 0` outlasted a 300 s wait in run 51717706646,
+    /// and every later launch in that run found the video. Absorb that load here, without asserting,
+    /// so each test still requires discovery from its own launch.
+    override class func setUp() {
+        super.setUp()
+        MainActor.assumeIsolated {
+            let app = XCUIApplication()
+            app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"]
+            app.launch()
+            _ = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'"))
+                .firstMatch.waitForExistence(timeout: 240)
+            app.terminate()
+        }
+    }
+
     private func launchWithVideo(_ extraArguments: [String] = [], page: String = "dynamic") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -11,8 +26,15 @@ import XCTest
         // runner it exceeded the previous 150 s wait (run 51303865754 on 88c724a).
         XCTAssertTrue(media.waitForExistence(timeout: 150))
         let discovered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != 'Media: 0'"), object: media)
-        XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 300), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 300), .completed, discoveryDiagnostics(app))
         return app
+    }
+
+    /// Shows which step stalled: protection still compiling, the page still loading, or a loaded page without media.
+    private func discoveryDiagnostics(_ app: XCUIApplication) -> String {
+        "No media found. protectionReady=\(app.buttons["Protection on"].exists) "
+            + "loading=\(app.navigationBars.buttons["Stop"].exists) startPage=\(app.staticTexts["Browse to find video"].exists) "
+            + "pageShown=\(app.webViews.staticTexts["Test cinema"].exists)"
     }
 
     private func openMedia(_ app: XCUIApplication) {
@@ -63,10 +85,19 @@ import XCTest
         tap(enqueue)
         tap(app.buttons["Done"])
         let queue = app.buttons["Now Playing · 1 queued"]
+        let player = app.navigationBars["Now Playing"]
         tap(queue)
+        XCTAssertTrue(player.waitForExistence(timeout: 10))
+        // Done only closes the player. The queue stays and opens it again.
+        // Checked before playing, because the short fixture leaves the queue when it ends.
+        tap(player.buttons["Done"])
+        XCTAssertTrue(player.waitForNonExistence(timeout: 10))
+        tap(queue)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Queue (1)'")).firstMatch.waitForExistence(timeout: 10))
         tap(app.buttons["Play queue"])
-        tap(app.buttons["Stop"])
-        XCTAssertTrue(app.navigationBars["Now Playing"].waitForNonExistence(timeout: 10))
+        // Scoped to the player, because the browser's own bar has a Stop button while a page loads.
+        tap(player.buttons["Stop"])
+        XCTAssertTrue(player.waitForNonExistence(timeout: 10))
         XCTAssertFalse(queue.exists)
         openMedia(app)
     }
@@ -224,6 +255,36 @@ import XCTest
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
     }
 
+    private func assertAddressBarIsInNavigationBar(_ app: XCUIApplication, _ orientation: String) {
+        let bar = app.navigationBars["OpenScreen"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), orientation)
+        for (name, control) in [
+            ("address field", bar.textFields["Website address"]),
+            ("site menu", bar.buttons["Protection on"].firstMatch),
+            ("Reload", bar.buttons["Reload"].firstMatch)
+        ] {
+            XCTAssertTrue(control.waitForExistence(timeout: 30), "\(name) is not in the navigation bar in \(orientation)")
+            XCTAssertGreaterThan(control.frame.width, 0, "\(name) has no width in \(orientation)")
+            XCTAssertTrue(app.frame.contains(control.frame), "\(name) is off screen in \(orientation): \(control.frame)")
+        }
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), orientation)
+        XCTAssertGreaterThanOrEqual(page.frame.minY, bar.frame.maxY - 1, "The page starts under the navigation bar in \(orientation)")
+    }
+
+    func testAddressBarStaysInNavigationBarAbovePageAfterRotation() {
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        let app = launchWithVideo()
+        assertAddressBarIsInNavigationBar(app, "portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let deadline = Date().addingTimeInterval(20)
+        while app.frame.width <= app.frame.height, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertGreaterThan(app.frame.width, app.frame.height, "The app did not rotate")
+        assertAddressBarIsInNavigationBar(app, "landscape")
+    }
+
     func testURLBarValidationNavigationAndProtectionToggle() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -231,40 +292,36 @@ import XCTest
         XCTAssertTrue(app.staticTexts["Browse to find video"].waitForExistence(timeout: 15))
 
         let addressField = app.textFields["Website address"]
-        let goButton = app.buttons["arrow.right.circle.fill"]
         XCTAssertTrue(addressField.waitForExistence(timeout: 10))
         addressField.tap()
-        addressField.typeText("javascript:alert(1)")
-        tap(goButton)
+        addressField.typeText("javascript:alert(1)\n")
         XCTAssertTrue(app.staticTexts["Enter a valid HTTP or HTTPS address."].waitForExistence(timeout: 5))
 
         // Parses as a URL, so this one reaches the scheme check rather than failing to parse.
         addressField.tap()
         tap(app.buttons["Clear address"])
         addressField.tap()
-        addressField.typeText("ftp://example.org/video.mp4")
-        tap(goButton)
+        addressField.typeText("ftp://example.org/video.mp4\n")
         XCTAssertTrue(app.staticTexts["Enter a valid HTTP or HTTPS address."].waitForExistence(timeout: 5))
 
         addressField.tap()
         tap(app.buttons["Clear address"])
         addressField.tap()
-        addressField.typeText("http://127.0.0.1:8765/hls")
-        tap(goButton)
+        addressField.typeText("http://127.0.0.1:8765/hls\n")
 
         XCTAssertTrue(app.staticTexts["Browse to find video"].waitForNonExistence(timeout: 10))
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
         // WebKit's first page load on a freshly booted CI simulator can take over a minute.
         XCTAssertTrue(media.waitForExistence(timeout: 150))
 
-        XCTAssertTrue(app.buttons["Protection on"].waitForExistence(timeout: 15))
-        app.buttons["Protection on"].tap()
+        XCTAssertTrue(app.buttons["Protection on"].firstMatch.waitForExistence(timeout: 15))
+        app.buttons["Protection on"].firstMatch.tap()
         tap(app.buttons["Reload with protection off for this site"])
-        XCTAssertTrue(app.buttons["Protection off"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Protection off"].firstMatch.waitForExistence(timeout: 10))
 
-        app.buttons["Protection off"].tap()
+        app.buttons["Protection off"].firstMatch.tap()
         tap(app.buttons["Restore protection for this site"])
-        XCTAssertTrue(app.buttons["Protection on"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Protection on"].firstMatch.waitForExistence(timeout: 10))
     }
 
     private func libraryDiagnostics(_ app: XCUIApplication, step: String) -> String {

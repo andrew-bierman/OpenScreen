@@ -102,6 +102,13 @@ final class MultiviewUITests: XCTestCase {
         try select(grid, moving: .down)
         try await waitUntil(attempts: 600, stage: "Menu-restored grid playing", detail: { tileSummary(state.status) }) { state.status?.expandedTileID == nil && state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true }
         try await verifyVideoSurfaces(app, stage: "Menu-restored grid", receiverSummary: { tileSummary(state.status) })
+        // Back on the remote returns to the grid instead of leaving the app.
+        channel.send(ReceiverPacket(command: .expandView(first.id)))
+        try await waitUntil { state.status?.expandedTileID == first.id }
+        XCTAssertTrue(grid.waitForExistence(timeout: 5))
+        XCUIRemote.shared.press(.menu)
+        try await waitUntil(attempts: 600, stage: "Back-restored grid playing", detail: { tileSummary(state.status) }) { state.status?.expandedTileID == nil && state.status?.tiles?.allSatisfy { $0.phase == "Playing" } == true }
+        XCTAssertEqual(app.state, .runningForeground)
         // The receiver broadcasts once a second. Require twelve consecutive healthy samples within
         // a bounded window: a loaded runner's live HLS playlist reload can transiently move a tile
         // out of Playing, while genuinely broken playback never reaches or keeps the healthy bar.

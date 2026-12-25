@@ -13,9 +13,6 @@ struct NativeReceiverView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(
-                        "The TV fetches this public source directly. Cookies and browser credentials stay on your phone. Sources requiring a browser session may fail."
-                    )
                     Text(model.message).accessibilityIdentifier("receiverStatus")
                     #if DEBUG
                         .accessibilityValue(Text(verbatim: model.status.map { status in
@@ -28,6 +25,10 @@ struct NativeReceiverView: View {
                             if let url = URL(string: "app-settings:") { openURL(url) }
                         }
                     }
+                } footer: {
+                    Text(
+                        "The TV fetches this public source directly. Cookies and browser credentials stay on your phone. Sources requiring a browser session may fail."
+                    )
                 }
                 if !model.connected {
                     if model.awaitingApproval {
@@ -64,6 +65,7 @@ struct NativeReceiverView: View {
                                             tvToForget = tv
                                             confirmForget = true
                                         }
+                                        .buttonStyle(.borderless)
                                         .accessibilityLabel("Forget \(tv.name)")
                                     }
                                 }
@@ -125,25 +127,24 @@ struct NativeReceiverView: View {
                                 "One stream supplies audio. Queue progression waits until you exit Multiview; streams are not time-synchronized."
                             )
                             ForEach(tiles) { tile in
+                                // Separate rows: buttons sharing one form row all fire on a single tap.
                                 VStack(alignment: .leading) {
-                                    VStack(alignment: .leading) {
-                                        Text(tile.title).font(.headline)
-                                        Text(tile.message ?? tile.phase)
-                                    }
-                                    .accessibilityElement(children: .combine)
-                                    Button(tile.hasAudio ? "Audio selected" : "Listen") {
-                                        model.send(.focusAudio(tile.id))
-                                    }
-                                    .accessibilityLabel("\(tile.hasAudio ? "Audio selected for" : "Listen to") \(tile.title)")
-                                    Button("Fullscreen") { model.send(.expandView(tile.id)) }
-                                        .accessibilityLabel("Fullscreen \(tile.title)")
-                                    Button("Retry stream") { model.send(.retryView(tile.id)) }
-                                        .accessibilityLabel("Retry \(tile.title)")
-                                    Button("Remove stream", role: .destructive) {
-                                        model.send(.removeView(tile.id))
-                                    }
-                                    .accessibilityLabel("Remove \(tile.title)")
+                                    Text(tile.title).font(.headline)
+                                    Text(tile.message ?? tile.phase)
                                 }
+                                .accessibilityElement(children: .combine)
+                                Button(tile.hasAudio ? "Audio selected" : "Listen") {
+                                    model.send(.focusAudio(tile.id))
+                                }
+                                .accessibilityLabel("\(tile.hasAudio ? "Audio selected for" : "Listen to") \(tile.title)")
+                                Button("Fullscreen") { model.send(.expandView(tile.id)) }
+                                    .accessibilityLabel("Fullscreen \(tile.title)")
+                                Button("Retry stream") { model.send(.retryView(tile.id)) }
+                                    .accessibilityLabel("Retry \(tile.title)")
+                                Button("Remove stream", role: .destructive) {
+                                    model.send(.removeView(tile.id))
+                                }
+                                .accessibilityLabel("Remove \(tile.title)")
                             }
                             Button("Return to grid") { model.send(.restoreGrid) }
                             Button("Exit Multiview") { model.send(.exitMultiview) }
@@ -172,6 +173,7 @@ struct NativeReceiverView: View {
                 }
             }
             .navigationTitle("Native Apple TV")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { onClose() }.bold()

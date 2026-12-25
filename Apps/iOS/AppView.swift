@@ -65,7 +65,7 @@ struct AppView: View {
             isCompanionPanelOpen: activePanel != nil,
             onPanelOpened: { activePanel = nil }
         ) {
-            bottomOverlayControls
+            bottomAccessory
         }
         .sheet(item: $pendingSource, onDismiss: presentSelectedDestination) { source in
             NavigationStack {
@@ -101,7 +101,7 @@ struct AppView: View {
                     }
                 }
             }
-            .presentationDetents([.medium])
+            .presentationDetents([.medium, .large])
         }
         .task { cast.start() }
         .adaptivePanel(isPresented: activePanel != nil, onDismiss: { activePanel = nil }) {
@@ -151,70 +151,56 @@ struct AppView: View {
         }
     }
 
-    private var bottomOverlayControls: some View {
-        VStack(spacing: isCompactHeight ? 4 : 8) {
-            if cast.connected || receiver.connected {
+    private var showsCastMiniControls: Bool {
+        cast.connected && (cast.phase == .playing || cast.phase == .paused || cast.phase == .loading)
+    }
+
+    private var showsNowPlaying: Bool { playback.queue.current != nil && !showPlayer }
+
+    @ViewBuilder
+    private var bottomAccessory: some View {
+        if cast.connected || receiver.connected || showsNowPlaying {
+            VStack(spacing: 8) {
+                if showsCastMiniControls {
+                    GoogleCastMiniControls()
+                        .frame(height: isCompactHeight ? 52 : 72)
+                }
                 if isCompactHeight {
-                    HStack(spacing: 6) {
-                        if cast.connected { castControlsButton }
-                        if receiver.connected { tvControlsButton }
+                    // One row saves height in landscape. Large text falls back to a stack.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { accessoryButtons }
+                        VStack(spacing: 8) { accessoryButtons }
                     }
                 } else {
-                    if cast.connected { castControlsButton }
-                    if receiver.connected { tvControlsButton }
+                    VStack(spacing: 8) { accessoryButtons }
                 }
             }
-            if cast.connected && (cast.phase == .playing || cast.phase == .paused || cast.phase == .loading) {
-                GoogleCastMiniControls()
-                    .frame(height: isCompactHeight ? 52 : 72)
-            }
-            if playback.queue.current != nil && !showPlayer {
-                Button {
-                    showPlayer = true
-                } label: {
-                    HStack(spacing: isCompactHeight ? 8 : 10) {
-                        Image(systemName: "play.fill")
-                            .foregroundStyle(.tint)
-                        Text("Now Playing · \(playback.queue.items.count) queued")
-                            .font(isCompactHeight ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.up")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, isCompactHeight ? 12 : 16)
-                    .padding(.vertical, isCompactHeight ? 7 : 11)
-                    .background(.regularMaterial, in: Capsule())
-                    .overlay { Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 14)
-                .padding(.bottom, isCompactHeight ? 2 : 4)
-            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .padding(.horizontal)
+            .padding(.vertical, isCompactHeight ? 4 : 8)
+            .frame(maxWidth: .infinity)
+            // Not extended into the bottom safe area, which belongs to the toolbar.
+            .background(.bar, ignoresSafeAreaEdges: .horizontal)
         }
     }
 
-    private var castControlsButton: some View {
-        Button {
-            activePanel = .cast(nil)
-        } label: {
-            Label("Cast controls", systemImage: "tv.and.mediabox")
-                .font(isCompactHeight ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
-                .padding(.horizontal, isCompactHeight ? 12 : 16)
-                .padding(.vertical, isCompactHeight ? 6 : 10)
-                .background(.regularMaterial, in: Capsule())
+    @ViewBuilder
+    private var accessoryButtons: some View {
+        if cast.connected {
+            Button("Cast controls", systemImage: "tv.and.mediabox") { activePanel = .cast(nil) }
         }
-    }
-
-    private var tvControlsButton: some View {
-        Button {
-            activePanel = .receiver(nil)
-        } label: {
-            Label("TV controls", systemImage: "tv")
-                .font(isCompactHeight ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
-                .padding(.horizontal, isCompactHeight ? 12 : 16)
-                .padding(.vertical, isCompactHeight ? 6 : 10)
-                .background(.regularMaterial, in: Capsule())
+        if receiver.connected {
+            Button("TV controls", systemImage: "tv") { activePanel = .receiver(nil) }
+        }
+        if showsNowPlaying {
+            Button {
+                showPlayer = true
+            } label: {
+                Label("Now Playing · \(playback.queue.items.count) queued", systemImage: "play.fill")
+                    .frame(maxWidth: .infinity)
+            }
         }
     }
 
@@ -232,10 +218,6 @@ struct AppView: View {
                     Text(subtitle).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
             }
             .padding(.vertical, 4)
         }

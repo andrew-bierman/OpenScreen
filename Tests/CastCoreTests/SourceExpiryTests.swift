@@ -28,4 +28,21 @@ struct SourceExpiryTests {
     @Test func earliestExpiryWins() throws {
         #expect(try expiry("?expires=1800000500&exp=1800000000") == Date(timeIntervalSince1970: 1_800_000_000))
     }
+
+    @Test(arguments: [
+        ("999999999", nil), ("1000000000", 1_000_000_000), ("4102444799", 4_102_444_799), ("4102444800", nil),
+        // Twelve digits are still seconds, thirteen are milliseconds.
+        ("999999999999", nil), ("1000000000000", 1_000_000_000), ("4102444799000", 4_102_444_799), ("4102444800000", nil)
+    ] as [(String, TimeInterval?)])
+    func timestampRangeBoundaries(value: String, seconds: TimeInterval?) throws {
+        #expect(try expiry("?exp=\(value)") == seconds.map { Date(timeIntervalSince1970: $0) })
+    }
+
+    @Test func presignedAndExplicitExpiriesUseTheEarliestValidOne() throws {
+        let presigned = "X-Amz-Date=20270115T080000Z&X-Amz-Expires=900"
+        #expect(try expiry("?\(presigned)&exp=1800000100") == Date(timeIntervalSince1970: 1_800_000_100))
+        #expect(try expiry("?exp=1800009999&\(presigned)") == Date(timeIntervalSince1970: 1_800_000_900))
+        // A signature with an unreadable lifetime does not hide an expiry that can be read.
+        #expect(try expiry("?X-Amz-Date=20270115T080000Z&X-Amz-Expires=soon&exp=1800000100") == Date(timeIntervalSince1970: 1_800_000_100))
+    }
 }

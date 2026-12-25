@@ -235,3 +235,42 @@ import Testing
     let vttCues = try SubtitleConverter.cues(from: vtt, format: .vtt)
     #expect(vttCues == [SubtitleCue(startSeconds: 5.25, endSeconds: 8.0, text: "Line & one")])
 }
+
+@Test func malformedWebVTTCuesDoNotDropTheirNeighbours() throws {
+    let vtt = """
+    WEBVTT
+
+    first
+    59:59.999 --> 01:00:00.000
+    Hour boundary
+
+    00:60.000 --> 00:61.000
+    Seconds out of range
+
+    00:09.000 --> 00:08.000
+    Reversed
+
+    00:10.00 --> 00:11.000
+    Two-digit fraction
+
+    00:12.000 --> 00:12.000
+    Instant
+
+    00:13.000 --> 00:14.000
+
+    100:00:00.000 --> 100:00:01.500
+    Long
+    """
+    let cues = try SubtitleConverter.cues(from: vtt, format: .vtt)
+    #expect(cues == [
+        SubtitleCue(startSeconds: 3599.999, endSeconds: 3600, text: "Hour boundary"),
+        SubtitleCue(startSeconds: 12, endSeconds: 12, text: "Instant"),
+        SubtitleCue(startSeconds: 360_000, endSeconds: 360_001.5, text: "Long")
+    ])
+}
+
+@Test(arguments: ["Type &lt;b&gt; for bold", "&amp;", "a < b & c > d"])
+func literalCueTextSurvivesConversionAndParsing(text: String) throws {
+    let cues = try SubtitleConverter.cues(from: "00:00:01,000 --> 00:00:02,000\n\(text)", format: .srt)
+    #expect(cues.map(\.text) == [text])
+}

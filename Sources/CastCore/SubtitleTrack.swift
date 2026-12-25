@@ -228,10 +228,11 @@ public enum SubtitleConverter {
             index = line.index(after: index)
         }
         return result
-            .replacingOccurrences(of: "&amp;", with: "&")
             .replacingOccurrences(of: "&lt;", with: "<")
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "&nbsp;", with: " ")
+            // Last, so an escaped "&amp;lt;" becomes the literal text "&lt;" and is not decoded twice.
+            .replacingOccurrences(of: "&amp;", with: "&")
     }
 
     public static func srtToWebVTT(_ srt: String, maxBytes: Int = maxInputBytes) throws -> String {

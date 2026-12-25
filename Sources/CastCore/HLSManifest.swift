@@ -7,7 +7,12 @@ public enum HLSManifest {
         var seen: Set<URL> = []
         for raw in text.split(whereSeparator: \.isNewline) {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("#EXT-X-STREAM-INF:") { attributes = line; continue }
+            if line.hasPrefix("#EXT-X-STREAM-INF:") {
+                // None of the attributes read here are quoted, and a quoted string may contain text that looks like one.
+                attributes = line.split(separator: "\"", omittingEmptySubsequences: false).enumerated()
+                    .filter { $0.offset.isMultiple(of: 2) }.map(\.element).joined()
+                continue
+            }
             guard !line.hasPrefix("#"), !line.isEmpty, let info = attributes else { continue }
             attributes = nil
             guard let url = URL(string: line, relativeTo: base)?.absoluteURL, SafeURL.isNetworkMedia(url) else { continue }

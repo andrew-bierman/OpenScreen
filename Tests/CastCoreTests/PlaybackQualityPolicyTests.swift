@@ -177,3 +177,31 @@ import Testing
     #expect(laterReport.expiresAt == Date(timeIntervalSince1970: 1_300))
     #expect(laterReport.state == .expiringSoon(remaining: 50))
 }
+
+@Test func variantsWithUnusableHeightsSortLastInAStableOrder() throws {
+    func variant(_ name: String, height: Int?, bandwidth: Int?) throws -> HLSVariant {
+        HLSVariant(url: try #require(URL(string: "https://cdn.example.org/\(name).m3u8")), height: height, bandwidth: bandwidth)
+    }
+    let zeroHeight = try variant("zero", height: 0, bandwidth: 9_000_000)
+    let mirrorA = try variant("a", height: 360, bandwidth: 800_000)
+    let mirrorB = try variant("b", height: 360, bandwidth: 800_000)
+
+    // Mirrors with equal quality keep one order, so the picker does not reshuffle after a reload.
+    for input in [[zeroHeight, mirrorB, mirrorA], [mirrorA, mirrorB, zeroHeight]] {
+        #expect(PlaybackQualityPolicy.orderedVariants(input) == [mirrorA, mirrorB, zeroHeight])
+    }
+    let capped = PlaybackQualityPolicy.selectVariant(from: [zeroHeight, mirrorA], preference: .maxHeight(240))
+    #expect(capped?.variant == mirrorA)
+    #expect(capped?.isFallback == true)
+    #expect(PlaybackQualityPolicy.selectVariant(from: [zeroHeight], preference: .auto)?.label == "9000 kbps")
+}
+
+@Test func liveWindowWithoutToleranceIsLiveOnlyAtItsEnd() throws {
+    let window = try #require(LiveSeekWindow(start: 0, end: 60, liveEdgeTolerance: 0))
+    #expect(window.isAtLiveEdge(60))
+    #expect(!window.isAtLiveEdge(59.9))
+    // The end moved on since the position was read.
+    #expect(window.isAtLiveEdge(61))
+    #expect(window.clamp(-5) == 0)
+    #expect(!window.isAtLiveEdge(-5))
+}

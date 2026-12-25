@@ -522,3 +522,92 @@ import Testing
         "Another phone is controlling this TV."
     ])
 }
+
+private func makeCursorAuthority(_ items: [(name: String, isPrivate: Bool)], playing index: Int) throws -> ReceiverSessionAuthority {
+    var queue = PlaybackQueue()
+    for item in items {
+        let url = try #require(URL(string: "https://example.org/\(item.name).mp4"))
+        queue.enqueue(try MediaCandidate(url: url, pageURL: url, title: item.name, isPrivate: item.isPrivate))
+    }
+    var authority = ReceiverSessionAuthority(sessionID: SessionID("session-cursor"), queue: queue)
+    authority.selectPlaybackIndex(index)
+    _ = authority.apply(SessionCommandEnvelope(sessionID: authority.sessionID, controllerID: ControllerID("phone"), command: .seek(30)))
+    return authority
+}
+
+@Test func removingThePlayingPrivateItemContinuesWithTheNextPublicOne() throws {
+    var skipping = try makeCursorAuthority([("p1", true), ("p2", true), ("a", false), ("b", false)], playing: 1)
+    skipping.removePrivateItems()
+    #expect(skipping.queue.items[skipping.playbackIndex].title == "a")
+    #expect(skipping.positionSeconds == 0)
+
+    var middle = try makeCursorAuthority([("a", false), ("p", true), ("b", false)], playing: 1)
+    middle.removePrivateItems()
+    #expect(middle.queue.items[middle.playbackIndex].title == "b")
+
+    // Nothing follows the private item, so the cursor stays on the last one left.
+    var last = try makeCursorAuthority([("a", false), ("b", false), ("p", true)], playing: 2)
+    last.removePrivateItems()
+    #expect(last.queue.items[last.playbackIndex].title == "b")
+}
+
+@Test func removingPrivateItemsBehindThePlayingOneKeepsItsPosition() throws {
+    var authority = try makeCursorAuthority([("p", true), ("a", false), ("b", false)], playing: 1)
+    let revision = authority.revision
+    authority.removePrivateItems()
+    #expect(authority.queue.items[authority.playbackIndex].title == "a")
+    #expect(authority.positionSeconds == 30)
+    #expect(authority.revision > revision)
+
+    // With nothing private left, senders must not see a change.
+    let settled = authority.revision
+    authority.removePrivateItems()
+    #expect(authority.revision == settled)
+}
+
+@Test func selectingAnInvalidOrCurrentIndexChangesNothing() throws {
+    var authority = try makeCursorAuthority([("a", false), ("b", false)], playing: 1)
+    let revision = authority.revision
+    for index in [-1, 1, 2] { authority.selectPlaybackIndex(index) }
+    #expect(authority.playbackIndex == 1)
+    #expect(authority.positionSeconds == 30)
+    #expect(authority.revision == revision)
+
+    authority.selectPlaybackIndex(0)
+    #expect(authority.playbackIndex == 0)
+    #expect(authority.positionSeconds == 0)
+    #expect(authority.revision == revision.next())
+}
+
+@Test func retriedNextAdvancesOnce() throws {
+    var authority = try makeCursorAuthority([("a", false), ("b", false), ("c", false)], playing: 0)
+    let next = SessionCommandEnvelope(sessionID: authority.sessionID, controllerID: ControllerID("phone"), command: .next)
+    #expect(authority.apply(next).outcome == .applied)
+    #expect(authority.apply(next).outcome == .duplicate)
+    #expect(authority.playbackIndex == 1)
+}
+
+@Test func rejectedOperationCanBeRetriedWithTheCurrentRevision() throws {
+    var authority = try makeCursorAuthority([("a", false), ("b", false)], playing: 0)
+    let operation = OperationID("retry-me")
+    func next(expecting revision: SessionRevision) -> SessionCommandEnvelope {
+        SessionCommandEnvelope(sessionID: authority.sessionID, expectedRevision: revision, operationID: operation, controllerID: ControllerID("phone"), command: .next)
+    }
+    let current = authority.revision
+    #expect(authority.apply(next(expecting: .initial)).outcome == .rejected(.staleRevision(current: current, expected: .initial)))
+    // A rejection must not enter the dedup window, or the retry would be reported as already done.
+    #expect(authority.apply(next(expecting: current)).outcome == .applied)
+    #expect(authority.playbackIndex == 1)
+}
+
+@Test func replyFromAnotherSessionDoesNotSettlePendingCommands() throws {
+    let sessionID = SessionID("session-current")
+    let operation = OperationID("shared-op")
+    var sender = SenderSessionReconciler(authoritativeSnapshot: ReceiverSessionAuthority(sessionID: sessionID).snapshot())
+    _ = sender.prepareCommand(.pause, sessionID: sessionID, operationID: operation)
+
+    let other = ReceiverSessionAuthority(sessionID: SessionID("session-other")).snapshot()
+    _ = sender.reconcile(SessionResponse(snapshot: other, acknowledgedOperationID: operation, outcome: .applied))
+    #expect(sender.pendingOperations.map(\.operationID) == [operation])
+    #expect(sender.authoritativeSnapshot?.sessionID == sessionID)
+}
