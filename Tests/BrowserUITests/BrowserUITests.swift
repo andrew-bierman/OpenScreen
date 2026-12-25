@@ -18,13 +18,8 @@ import XCTest
     private func openMedia(_ app: XCUIApplication) {
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
         XCTAssertTrue(media.waitForExistence(timeout: 10))
-        // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible,
-        // while coordinate taps can miss when bottom overlay controls inset the toolbar.
-        if media.isHittable {
-            media.tap()
-        } else {
-            media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
+        // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
+        media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         if !app.navigationBars["Detected Media"].waitForExistence(timeout: 10) {
             media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertTrue(app.navigationBars["Detected Media"].waitForExistence(timeout: 10))
