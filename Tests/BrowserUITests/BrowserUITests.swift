@@ -87,12 +87,14 @@ import XCTest
         let queue = app.buttons["Now Playing · 1 queued"]
         let player = app.navigationBars["Now Playing"]
         tap(queue)
-        tap(app.buttons["Play queue"])
+        XCTAssertTrue(player.waitForExistence(timeout: 10))
         // Done only closes the player. The queue stays and opens it again.
+        // Checked before playing, because the short fixture leaves the queue when it ends.
         tap(player.buttons["Done"])
         XCTAssertTrue(player.waitForNonExistence(timeout: 10))
         tap(queue)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Queue (1)'")).firstMatch.waitForExistence(timeout: 10))
+        tap(app.buttons["Play queue"])
         // Scoped to the player, because the browser's own bar has a Stop button while a page loads.
         tap(player.buttons["Stop"])
         XCTAssertTrue(player.waitForNonExistence(timeout: 10))

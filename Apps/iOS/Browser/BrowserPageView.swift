@@ -1,7 +1,9 @@
 import SwiftUI
+import UIKit
 
 struct BrowserPageView: View {
     @Bindable var tab: BrowserTab
+    @State private var isEditingAddress = false
 
     private var isProtected: Bool { tab.protectionEnabled && tab.protectionReady }
     private var showsProgress: Bool { tab.isLoading && tab.estimatedProgress > 0 && tab.estimatedProgress < 1 }
@@ -26,7 +28,7 @@ struct BrowserPageView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { siteMenu }
             ToolbarItem(placement: .principal) {
-                BrowserAddressField(tab: tab).id(tab.id)
+                BrowserAddressField(tab: tab, isEditing: isEditingAddress).id(tab.id)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button(tab.isLoading ? "Stop" : "Reload", systemImage: tab.isLoading ? "xmark" : "arrow.clockwise") {
@@ -38,6 +40,15 @@ struct BrowserPageView: View {
                 GoogleCastButton().frame(width: 44, height: 44)
             }
         }
+        // FocusState did not report focus for a field in the navigation bar on iOS 26.5, so follow the
+        // system's editing notifications. The address is the only native text field in the app.
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in
+            isEditingAddress = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in
+            isEditingAddress = false
+        }
+        .onChange(of: tab.id) { isEditingAddress = false }
     }
 
     private var siteMenu: some View {
@@ -59,8 +70,8 @@ struct BrowserPageView: View {
                 systemImage: isProtected ? "shield.checkered" : "shield.slash"
             )
             .labelStyle(.iconOnly)
-            .foregroundStyle(isProtected ? Color.accentColor : Color.orange)
         }
+        .tint(isProtected ? Color.accentColor : Color.orange)
     }
 
     /// Below the page rather than over it, so a message never hides page content.
@@ -156,11 +167,10 @@ struct BrowserPageView: View {
     }
 }
 
-/// The toolbar's address field. It owns its focus state, because focus declared outside toolbar content
-/// is not reliably connected to a field inside it.
+/// The toolbar's address field.
 private struct BrowserAddressField: View {
     @Bindable var tab: BrowserTab
-    @FocusState private var isFocused: Bool
+    let isEditing: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -176,13 +186,9 @@ private struct BrowserAddressField: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.go)
-                .focused($isFocused)
-                .onSubmit {
-                    isFocused = false
-                    tab.loadAddress()
-                }
+                .onSubmit { tab.loadAddress() }
                 .accessibilityLabel("Website address")
-            if isFocused && !tab.address.isEmpty {
+            if isEditing && !tab.address.isEmpty {
                 Button("Clear address", systemImage: "xmark.circle.fill") { tab.address = "" }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.plain)
