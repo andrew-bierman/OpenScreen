@@ -1,0 +1,44 @@
+name: Apple changes
+# Reports whether a pull request touches anything the macOS jobs build, bundle, or run.
+# Callers skip those jobs only when `apple` is exactly 'false', so a failed or skipped check runs them.
+on:
+  workflow_call:
+    outputs:
+      apple:
+        description: "'true' or 'false', or empty when detection did not finish"
+        value: ${{ jobs.detect.outputs.apple }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      apple: ${{ steps.filter.outputs.apple }}
+    steps:
+      # Pull request files come from the API, so no checkout is needed.
+      - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        id: filter
+        with:
+          filters: |
+            apple:
+              - '**/*.{swift,plist,entitlements,xcconfig,xcprivacy}'
+              - '**/*.{xcodeproj,xcworkspace,xcassets}/**'
+              - '**/Package.resolved'
+              - 'project.yml'
+              - 'Apps/**'
+              - 'Assets/**'
+              - 'Dependencies/**'
+              - 'Fixtures/**'
+              - 'LICENSE'
+              - 'Licenses/**'
+              - 'Sources/**'
+              - 'Tests/CastCoreTests/**'
+              - 'Tests/*IntegrationTests/**'
+              - 'Tests/*UITests/**'
+              - 'scripts/**'
+              - '.gitattributes'
+              - '.github/**'
