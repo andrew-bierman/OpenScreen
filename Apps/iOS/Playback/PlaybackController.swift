@@ -297,6 +297,7 @@ final class PlaybackController {
         if removingCurrent { loadCurrent() }
     }
     func stop() {
+        message = nil
         rediscovering = nil
         recovery.cancel()
         clearSubtitles()

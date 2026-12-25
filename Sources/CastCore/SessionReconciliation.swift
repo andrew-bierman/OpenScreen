@@ -420,11 +420,13 @@ public struct ReceiverSessionAuthority: Sendable {
         let previousCount = queue.items.count
         let playingID = queue.items.indices.contains(playbackIndex) ? queue.items[playbackIndex].id : nil
         let playingWasPrivate = queue.items.indices.contains(playbackIndex) && queue.items[playbackIndex].isPrivate
+        let publicItemsBefore = queue.items.prefix(playbackIndex).count { !$0.isPrivate }
         queue.removePrivateItems()
         if let playingID, let newIndex = queue.items.firstIndex(where: { $0.id == playingID }) {
             playbackIndex = newIndex
         } else {
-            playbackIndex = queue.items.isEmpty ? 0 : min(playbackIndex, queue.items.count - 1)
+            // Continue with the item that followed the removed one, or the last one left.
+            playbackIndex = max(0, min(publicItemsBefore, queue.items.count - 1))
         }
         if queue.items.count != previousCount {
             if playingWasPrivate { positionSeconds = 0 }

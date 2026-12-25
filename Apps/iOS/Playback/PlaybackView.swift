@@ -23,12 +23,14 @@ struct PlaybackView: View {
             .navigationTitle("Now Playing")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .bold()
                         .accessibilityHint("Closes Now Playing")
                 }
-                ToolbarItem(placement: .destructiveAction) {
-                    Button("Stop", systemImage: "stop.fill") {
+                // Opposite Done, so the two are not mistaken for each other.
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Stop", systemImage: "stop.fill", role: .destructive) {
                         playback.stop()
                         dismiss()
                     }

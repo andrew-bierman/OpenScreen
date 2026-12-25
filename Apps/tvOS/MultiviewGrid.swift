@@ -8,18 +8,22 @@ struct MultiviewGrid: View {
     var body: some View {
         VStack(spacing: 20) {
             if let expanded = playback.tiles.first(where: { $0.id == playback.expandedTileID }) {
-                tile(expanded, expanded: true)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                HStack(spacing: 20) {
-                    Button("Return to grid", systemImage: "rectangle.grid.2x2") { playback.restoreGrid() }
-                        .accessibilityHint("Shows all multiview streams")
-                    transportControls
+                Group {
+                    tile(expanded, expanded: true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    HStack(spacing: 20) {
+                        Button("Return to grid", systemImage: "rectangle.grid.2x2") { playback.restoreGrid() }
+                            .accessibilityHint("Shows all multiview streams")
+                        transportControls
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 12)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .frame(maxWidth: .infinity)
+                    .focusSection()
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
-                .background(.ultraThinMaterial, in: Capsule())
-                .frame(maxWidth: .infinity)
-                .focusSection()
+                // Back returns to the grid. In the grid it keeps the system behaviour.
+                .onExitCommand { playback.restoreGrid() }
             } else {
                 GeometryReader { geometry in
                     let rows = playback.tiles.count > 2 ? 2 : 1

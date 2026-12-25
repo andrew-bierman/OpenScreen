@@ -49,6 +49,8 @@ struct OpenScreenTVApp: App {
                     readyStage
                 }
             }
+            // The backdrop is always dark, so primary text must not turn black under the light appearance.
+            .preferredColorScheme(.dark)
             .task { host.start() }
             .background {
                 TVApprovalPresenter(

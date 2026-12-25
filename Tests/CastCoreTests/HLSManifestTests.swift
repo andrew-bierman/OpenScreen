@@ -140,4 +140,31 @@ struct HLSManifestTests {
         #expect(!HLSManifest.isLive(missingHeader))
         #expect(!HLSManifest.isLive(""))
     }
+
+    @Test func attributeNamesInsideQuotedStringsAreNotAttributes() {
+        let text = """
+        #EXTM3U
+        #EXT-X-STREAM-INF:NAME="Low, BANDWIDTH=1,RESOLUTION=1x1",BANDWIDTH=2500000,RESOLUTION=1280x720
+        720.m3u8
+        #EXT-X-STREAM-INF:CODECS="avc1.4d401f,mp4a.40.2",BANDWIDTH=800000,RESOLUTION=640x360
+        360.m3u8
+        """
+        let variants = HLSManifest.variants(in: text, relativeTo: baseURL)
+        #expect(variants.map(\.bandwidth) == [2_500_000, 800_000])
+        #expect(variants.map(\.height) == [720, 360])
+    }
+
+    @Test func rejectedVariantDoesNotLendItsAttributesToTheNextURI() {
+        let text = """
+        #EXTM3U
+        #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080
+        file:///private/1080.m3u8
+        stray.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360
+        360.m3u8
+        """
+        let variants = HLSManifest.variants(in: text, relativeTo: baseURL)
+        #expect(variants.map(\.url.lastPathComponent) == ["360.m3u8"])
+        #expect(variants.first?.height == 360)
+    }
 }

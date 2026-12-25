@@ -4,7 +4,7 @@ import CastCore
 @testable import OpenScreen
 
 @MainActor final class PlaybackTests: XCTestCase {
-    func testQueueRetainsSourceUntilExplicitSkip() throws {
+    func testQueueDeduplicatesAndStopClearsIt() throws {
         let model = PlaybackController()
         let a = try MediaCandidate(url: XCTUnwrap(URL(string: "https://example.org/a.mp4")), pageURL: XCTUnwrap(URL(string: "https://example.org")), title: "A")
         model.enqueue(a); model.enqueue(a)
@@ -17,6 +17,16 @@ import CastCore
         let source = try MediaCandidate(url: XCTUnwrap(URL(string: "https://example.org/a.mp4?secret=x")), pageURL: XCTUnwrap(URL(string: "https://example.org")), title: "Private", isPrivate: true)
         model.enqueue(source); model.closePrivatePlayback()
         XCTAssertTrue(model.queue.items.isEmpty)
+    }
+    func testUnsupportedFormatIsRejectedWithoutReplacingTheQueue() throws {
+        let model = PlaybackController()
+        let page = try XCTUnwrap(URL(string: "https://example.org"))
+        let queued = try MediaCandidate(url: XCTUnwrap(URL(string: "https://example.org/a.mp4")), pageURL: page, title: "Queued")
+        model.enqueue(queued)
+        model.play(try MediaCandidate(url: XCTUnwrap(URL(string: "https://example.org/a.mpd")), pageURL: page, title: "DASH"))
+        XCTAssertEqual(model.message?.contains("not supported"), true)
+        XCTAssertEqual(model.queue.items, [queued])
+        XCTAssertNil(model.player.currentItem)
     }
 }
 
@@ -55,6 +65,59 @@ import CastCore
             XCTAssertEqual(model.queue.items.count, 1)
             model.stop()
         }
+    }
+    private func fixture(_ path: String, isPrivate: Bool = false) throws -> MediaCandidate {
+        try MediaCandidate(url: XCTUnwrap(URL(string: "http://127.0.0.1:8765/\(path)")), pageURL: XCTUnwrap(URL(string: "http://127.0.0.1:8765")), title: path, isPrivate: isPrivate)
+    }
+    func testSkipAfterFailurePlaysNextAndSkippingTheLastStops() async throws {
+        let model = PlaybackController()
+        defer { model.stop() }
+        let broken = try fixture("broken.mp4")
+        let next = try fixture("media/long.m3u8")
+        model.play(broken); model.enqueue(next)
+        await wait { model.message != nil }
+        XCTAssertNotNil(model.message)
+        XCTAssertEqual(model.queue.items, [broken, next])
+
+        model.skip()
+        XCTAssertEqual(model.queue.items, [next])
+        XCTAssertNil(model.message, "The skipped source's failure must not be shown for the next one")
+        await wait { model.queue.phase == .playing }
+        XCTAssertEqual(model.queue.phase, .playing)
+        XCTAssertNil(model.message)
+
+        model.skip()
+        XCTAssertTrue(model.queue.items.isEmpty)
+        XCTAssertEqual(model.queue.phase, .idle)
+        XCTAssertNil(model.player.currentItem)
+    }
+    func testStopAfterFailureClearsTheWarning() async throws {
+        let model = PlaybackController()
+        model.play(try fixture("broken.mp4"))
+        await wait { model.message != nil }
+        XCTAssertNotNil(model.message)
+        model.stop()
+        XCTAssertNil(model.message, "A later queue must not show the stopped video's warning")
+    }
+    func testRemovingQueuedItemsOnlyReloadsWhenTheCurrentOneIsRemoved() throws {
+        let model = PlaybackController()
+        defer { model.stop() }
+        let current = try fixture("media/long.m3u8")
+        let publicNext = try fixture("media/sample.mp4")
+        let removed = try fixture("media/sample.mp4?removed=1")
+        let privateNext = try fixture("media/sample.mp4?private=1", isPrivate: true)
+        model.play(current)
+        for source in [removed, privateNext, publicNext] { model.enqueue(source) }
+        let playing = try XCTUnwrap(model.player.currentItem)
+
+        model.remove(id: removed.id)
+        model.closePrivatePlayback()
+        XCTAssertEqual(model.queue.items, [current, publicNext])
+        XCTAssertTrue(model.player.currentItem === playing, "Removing later items must not restart the current video")
+
+        model.remove(id: current.id)
+        XCTAssertEqual(model.queue.items, [publicNext])
+        XCTAssertEqual((model.player.currentItem?.asset as? AVURLAsset)?.url, publicNext.url)
     }
     func testRediscoveredSourceReplacesExpiredItemAndKeepsQueue() async throws {
         let model = PlaybackController()

@@ -169,4 +169,40 @@ struct PlaybackQueueTests {
         #expect(queue.current == a)
         #expect(queue.phase == .loading)
     }
+
+    @Test func renewedSourceFinishesIntoTheNextItemAndFreesTheOldLink() throws {
+        let expired = try makeCandidate("a.mp4?exp=1")
+        let renewed = try makeCandidate("a.mp4?exp=2")
+        let next = try makeCandidate("b.mp4")
+        var queue = PlaybackQueue()
+        queue.enqueue(expired)
+        queue.enqueue(next)
+
+        queue.replaceCurrent(with: renewed)
+        // The expired link is no longer queued, so it does not block a later add.
+        let expiredInserted = queue.enqueue(expired)
+        let renewedInserted = queue.enqueue(renewed)
+        #expect(expiredInserted)
+        #expect(!renewedInserted)
+
+        queue.finishCurrent()
+        #expect(queue.items == [next, expired])
+        #expect(queue.phase == .loading)
+        // A finished video can be queued again.
+        let replayed = queue.enqueue(renewed)
+        #expect(replayed)
+    }
+
+    @Test func removingAWaitingItemKeepsTheCurrentFailure() throws {
+        let failed = try makeCandidate("a.mp4")
+        let waiting = try makeCandidate("b.mp4")
+        var queue = PlaybackQueue()
+        queue.enqueue(failed)
+        queue.enqueue(waiting)
+        queue.fail("Source expired")
+
+        queue.remove(id: waiting.id)
+        #expect(queue.current == failed)
+        #expect(queue.phase == .failed("Source expired"))
+    }
 }

@@ -16,6 +16,7 @@ struct GoogleCastView: View {
                         GoogleCastButton().frame(width: 44, height: 44)
                     }
                     Text(controller.message ?? "Use the Cast button to connect. The receiver fetches the selected video directly.")
+                } footer: {
                     Text("Browser cookies and page information are not forwarded. A source may fail if the TV cannot access or decode it.")
                 }
                 if let candidate {
@@ -46,6 +47,7 @@ struct GoogleCastView: View {
                 }
             }
             .navigationTitle("Google Cast")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { onClose() }.bold()
