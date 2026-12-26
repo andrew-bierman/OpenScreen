@@ -185,14 +185,19 @@ if ! kill -0 "$tv_test_pid" 2>/dev/null; then
     exit 1
 fi
 
-# XCTest retries a query only when the app's main thread stops answering for 30 seconds, and its log does not
-# say why. Record what the app and the phone's home screen process are doing while that is still happening.
+# XCTest retries a query when the app stops answering, and its log does not say why. Record what the app and the
+# phone's home screen process are doing at each of the first retries, because an early one can be harmless.
 sample_frozen_phone() {
-    local name pid
-    until grep -q '(retry 1)' "$evidence/phone-test.log" 2>/dev/null; do sleep 2; done
-    for name in OpenScreen SpringBoard; do
-        for pid in $(pgrep -x "$name"); do
-            sample "$pid" 3 -file "$evidence/frozen-$name-$pid.txt" >/dev/null 2>&1 || true
+    local name pid seen=0 count
+    while (( seen < 6 )); do
+        sleep 2
+        count=$(grep -c '(retry ' "$evidence/phone-test.log" 2>/dev/null || true)
+        (( ${count:-0} > seen )) || continue
+        seen=$count
+        for name in OpenScreen SpringBoard; do
+            for pid in $(pgrep -x "$name"); do
+                sample "$pid" 3 -file "$evidence/frozen-$seen-$name-$pid.txt" >/dev/null 2>&1 || true
+            done
         done
     done
 }
