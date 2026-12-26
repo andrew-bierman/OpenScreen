@@ -55,9 +55,10 @@ struct OpenScreenTVApp: App {
             .preferredColorScheme(.dark)
             .task { host.start() }
             // Outside the Menu, which closes and would take the question with it.
-            .confirmationDialog(
+            // An alert rather than a confirmation dialog, because only an alert gives its default action the focus.
+            .alert(
                 phonesToForget.count == 1 ? "Forget this phone?" : "Forget all phones?",
-                isPresented: $confirmForget, titleVisibility: .visible
+                isPresented: $confirmForget
             ) {
                 Button(phonesToForget.count == 1 ? "Forget Phone" : "Forget All", role: .destructive) {
                     if phonesToForget.count == 1 { host.forgetPhone(phonesToForget[0].fingerprint) }
