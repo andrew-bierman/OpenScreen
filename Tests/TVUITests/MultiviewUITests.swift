@@ -167,6 +167,7 @@ final class MultiviewUITests: XCTestCase {
             otherChannel.send(ReceiverPacket(hello: PairingHello(requestID: otherRequestID, displayName: "Second phone", requiresApproval: true)))
         }
         otherChannel.onPacket = { packet in if let approval = packet.approval { other.approval = approval } }
+        let asked = ContinuousClock.now
         otherChannel.start()
         defer { otherChannel.cancel() }
         try await waitUntil(stage: "Second phone waiting") { other.approval?.decision == .waiting }
@@ -178,6 +179,7 @@ final class MultiviewUITests: XCTestCase {
         try await verifySafeApprovalFocus(app)
         XCUIRemote.shared.press(.select)
         try await waitUntil(stage: "Second phone declined") { other.approval?.decision == .declined }
+        XCTAssertLessThan(ContinuousClock.now - asked, .seconds(30), "The request may have expired, which also reports declined")
         XCTAssertTrue(allow.waitForNonExistence(timeout: 10))
         let keptRevision = state.statusRevision
         try await waitUntil(stage: "Phone still connected after Cancel") { state.statusRevision > keptRevision + 1 }
@@ -224,9 +226,18 @@ final class MultiviewUITests: XCTestCase {
     }
 
     private func verifySafeApprovalFocus(_ app: XCUIApplication) async throws {
-        try await waitUntil(stage: "Initial approval focus") { self.appFocusedButton(app) != nil }
-        let focused = try XCTUnwrap(appFocusedButton(app))
         let decline = app.buttons.matching(identifier: "Decline").firstMatch
+        // The control behind the alert can keep focus for a moment while the alert appears.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while ContinuousClock.now < deadline {
+            if let focused = appFocusedButton(app) {
+                if focused.label == "Decline" { break }
+                let frame = focused.frame
+                if decline.exists, decline.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) { break }
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let focused = try XCTUnwrap(appFocusedButton(app), "Nothing had focus")
         let declineExists = decline.exists
         let declineFrame = declineExists ? decline.frame : .null
         let focusedFrame = focused.frame
