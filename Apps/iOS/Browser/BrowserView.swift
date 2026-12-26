@@ -11,6 +11,7 @@ struct BrowserPageRequest: Equatable {
 struct BrowserView<Accessory: View>: View {
     let onPlay: (MediaCandidate) -> Void
     let onEnqueue: (MediaCandidate) -> Void
+    let isQueued: (MediaCandidate) -> Bool
     let onPrivateSessionEnded: () -> Void
     let pageRequest: BrowserPageRequest?
     /// Cast or TV controls share the trailing edge, so only one group of panels is open at a time.
@@ -19,9 +20,10 @@ struct BrowserView<Accessory: View>: View {
     /// Playback controls shown between the page and the bottom toolbar.
     let accessory: Accessory
 
-    init(onPlay: @escaping (MediaCandidate) -> Void, onEnqueue: @escaping (MediaCandidate) -> Void, onPrivateSessionEnded: @escaping () -> Void = {}, pageRequest: BrowserPageRequest? = nil, isCompanionPanelOpen: Bool = false, onPanelOpened: @escaping () -> Void = {}, @ViewBuilder accessory: () -> Accessory) {
+    init(onPlay: @escaping (MediaCandidate) -> Void, onEnqueue: @escaping (MediaCandidate) -> Void, isQueued: @escaping (MediaCandidate) -> Bool, onPrivateSessionEnded: @escaping () -> Void = {}, pageRequest: BrowserPageRequest? = nil, isCompanionPanelOpen: Bool = false, onPanelOpened: @escaping () -> Void = {}, @ViewBuilder accessory: () -> Accessory) {
         self.onPlay = onPlay
         self.onEnqueue = onEnqueue
+        self.isQueued = isQueued
         self.onPrivateSessionEnded = onPrivateSessionEnded
         self.pageRequest = pageRequest
         self.isCompanionPanelOpen = isCompanionPanelOpen
@@ -126,6 +128,7 @@ struct BrowserView<Accessory: View>: View {
                     onPlay(candidate)
                 },
                 onEnqueue: onEnqueue,
+                isQueued: isQueued,
                 onClose: { activePanel = nil }
             )
         }

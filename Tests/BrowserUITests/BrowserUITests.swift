@@ -54,6 +54,13 @@ import XCTest
         }
     }
 
+    private func attachScreenshot(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private func chooseRoute(_ route: String, in app: XCUIApplication) {
         openMedia(app)
         tap(app.buttons["Play"].firstMatch)
@@ -119,6 +126,9 @@ import XCTest
         chooseRoute("This device or AirPlay", in: app)
         XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 10))
         assertPlaybackAdvances(app)
+        let current = app.descendants(matching: .any)["queueRow"].firstMatch
+        XCTAssertTrue(current.isSelected)
+        XCTAssertTrue(current.label.hasPrefix("Now playing"), current.label)
         let playback = XCTAttachment(screenshot: app.screenshot()); playback.name = "Native playback"; playback.lifetime = .keepAlways; add(playback)
     }
 
@@ -170,9 +180,13 @@ import XCTest
     func testQueueDeduplicatesAndStopClearsPlayer() {
         let app = launchWithVideo()
         openMedia(app)
-        let enqueue = app.buttons["Add to Queue"].firstMatch
-        tap(enqueue)
-        tap(enqueue)
+        tap(app.buttons["Add to Queue"].firstMatch)
+        let queued = app.buttons["In Queue"].firstMatch
+        XCTAssertTrue(queued.waitForExistence(timeout: 10))
+        // The same video cannot be added twice.
+        XCTAssertFalse(queued.isEnabled)
+        XCTAssertFalse(app.buttons["Add to Queue"].exists)
+        attachScreenshot(app, "Queued video in Detected Media")
         tap(app.buttons["Done"])
         let queue = app.buttons["Now Playing · 1 queued"]
         let player = app.navigationBars["Now Playing"]
@@ -190,6 +204,42 @@ import XCTest
         XCTAssertTrue(player.waitForNonExistence(timeout: 10))
         XCTAssertFalse(queue.exists)
         openMedia(app)
+        XCTAssertTrue(app.buttons["Add to Queue"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["In Queue"].exists)
+    }
+
+    func testFinishedVideoCanBeQueuedAgain() {
+        let app = launchWithVideo()
+        openMedia(app)
+        tap(app.buttons["Add to Queue"].firstMatch)
+        tap(app.buttons["Done"])
+        tap(app.buttons["Now Playing · 1 queued"])
+        tap(app.buttons["Play queue"])
+        // The fixture is eight seconds long and leaves the queue when it ends.
+        XCTAssertTrue(app.staticTexts["No videos queued"].waitForExistence(timeout: 90))
+        tap(app.navigationBars["Now Playing"].buttons["Done"])
+        openMedia(app)
+        XCTAssertTrue(app.buttons["Add to Queue"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func testQueueMarksTheCurrentVideoAndRemovingOneBringsAddBack() {
+        let app = launchWithExpiredQueue()
+        tap(app.buttons["Now Playing · 2 queued"])
+        let rows = app.descendants(matching: .any).matching(identifier: "queueRow")
+        XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 10))
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertTrue(rows.element(boundBy: 0).isSelected)
+        XCTAssertTrue(rows.element(boundBy: 0).label.hasPrefix("Up next"))
+        XCTAssertFalse(rows.element(boundBy: 1).isSelected)
+        attachScreenshot(app, "Queue with its first video marked")
+        rows.element(boundBy: 1).swipeLeft()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove'")).firstMatch)
+        XCTAssertTrue(rows.element(boundBy: 1).waitForNonExistence(timeout: 10))
+        tap(app.navigationBars["Now Playing"].buttons["Done"])
+        openMedia(app)
+        XCTAssertTrue(app.buttons["Add to Queue"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons.matching(identifier: "Add to Queue").count, 1)
+        XCTAssertEqual(app.buttons.matching(identifier: "In Queue").count, 1)
     }
 
     /// Queues an expired signed link followed by a working video. Each launch needs its own run ID,
@@ -198,9 +248,12 @@ import XCTest
         let app = launchWithVideo(page: "signed?run=\(UUID().uuidString)")
         XCTAssertTrue(app.buttons["Media: 2"].waitForExistence(timeout: 30))
         openMedia(app)
-        let enqueue = app.buttons.matching(identifier: "Add to Queue")
-        tap(enqueue.element(boundBy: 0))
-        tap(enqueue.element(boundBy: 1))
+        // Each tap renames its button, so the next one to add is always the first.
+        let queued = app.buttons.matching(identifier: "In Queue")
+        for index in 0..<2 {
+            tap(app.buttons.matching(identifier: "Add to Queue").firstMatch)
+            XCTAssertTrue(queued.element(boundBy: index).waitForExistence(timeout: 10))
+        }
         tap(app.buttons["Done"])
         let nowPlaying = app.buttons["Now Playing · 2 queued"]
         XCTAssertTrue(nowPlaying.waitForExistence(timeout: 10))

@@ -57,6 +57,9 @@ struct AppView: View {
             onEnqueue: { source in
                 playback.enqueue(source)
             },
+            isQueued: { source in
+                playback.queue.items.contains { $0.id == source.id }
+            },
             onPrivateSessionEnded: {
                 playback.closePrivatePlayback()
                 receiver.closePrivateSession()

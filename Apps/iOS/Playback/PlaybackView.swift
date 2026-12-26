@@ -207,7 +207,15 @@ struct PlaybackView: View {
 
     private func queueRow(_ item: MediaCandidate) -> some View {
         let title = item.title.isEmpty ? "Video" : item.title
+        let isCurrent = item.id == playback.queue.current?.id
+        // A queue that has not started has a first video but nothing playing.
+        let status: String? = !isCurrent ? nil : playback.queue.phase == .idle ? "Up next" : "Now playing"
         return VStack(alignment: .leading, spacing: 4) {
+            if let status {
+                Label(status, systemImage: "play.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tint)
+            }
             Text(title)
                 .font(.headline)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
@@ -231,8 +239,10 @@ struct PlaybackView: View {
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(item.qualityLabel), \(item.safeDescription)")
-        .accessibilityHint("Swipe left to remove from queue")
+        .accessibilityLabel([status, title, item.qualityLabel, item.safeDescription].compactMap(\.self).joined(separator: ", "))
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        .accessibilityIdentifier("queueRow")
+        .accessibilityAction(named: "Remove from queue") { playback.remove(id: item.id) }
         .swipeActions {
             Button("Remove", role: .destructive) { playback.remove(id: item.id) }
                 .accessibilityLabel("Remove \(title) from queue")
