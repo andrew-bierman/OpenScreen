@@ -22,8 +22,8 @@ struct ReceiverCommandTests {
             .removeCurrent,
             .playItem(id),
             .removeItem(id),
-            .selectSubtitle(3),
-            .selectSubtitle(nil),
+            .selectSubtitle(3, itemID: id),
+            .selectSubtitle(nil, itemID: id),
             .play,
             .pause,
             .seek(120.5),
@@ -98,10 +98,10 @@ struct ReceiverCommandTests {
     }
 
     @Test func subtitleIndexStaysWithinTheTracksOneCommandCanCarry() {
-        #expect(ReceiverCommand.selectSubtitle(0).isValid)
-        #expect(ReceiverCommand.selectSubtitle(15).isValid)
-        #expect(!ReceiverCommand.selectSubtitle(-1).isValid)
-        #expect(!ReceiverCommand.selectSubtitle(16).isValid)
+        #expect(ReceiverCommand.selectSubtitle(0, itemID: UUID()).isValid)
+        #expect(ReceiverCommand.selectSubtitle(15, itemID: UUID()).isValid)
+        #expect(!ReceiverCommand.selectSubtitle(-1, itemID: UUID()).isValid)
+        #expect(!ReceiverCommand.selectSubtitle(16, itemID: UUID()).isValid)
     }
 
     @Test func parameterlessAndViewCommandsAreAlwaysValid() {
@@ -109,7 +109,7 @@ struct ReceiverCommandTests {
         let alwaysValid: [ReceiverCommand] = [
             .removeView(id), .focusAudio(id), .expandView(id), .retryView(id),
             .restoreGrid, .exitMultiview, .next, .retryCurrent, .removeCurrent,
-            .playItem(id), .removeItem(id), .selectSubtitle(nil), .play, .pause, .stop, .status
+            .playItem(id), .removeItem(id), .selectSubtitle(nil, itemID: id), .play, .pause, .stop, .status
         ]
         for command in alwaysValid {
             #expect(command.isValid)
