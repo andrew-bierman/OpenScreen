@@ -518,7 +518,7 @@ final class NativeReceiverModelTests: XCTestCase {
                                             update: { authority = $0 }, record: { recorded.append($0) })
         let model = fixture.model
         defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
-        try await waitUntil { model.supportsItemCommands && model.reconciler.authoritativeSnapshot != nil }
+        try await waitUntil { model.status?.supportsItemCommands == true && model.reconciler.authoritativeSnapshot != nil }
         let ids = try XCTUnwrap(model.status?.queue).items.map(\.id)
         XCTAssertEqual(ids.count, 3)
 
@@ -551,10 +551,10 @@ final class NativeReceiverModelTests: XCTestCase {
         let model = fixture.model
         defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
         try await waitUntil { model.status != nil && model.reconciler.authoritativeSnapshot != nil }
-        XCTAssertFalse(model.supportsItemCommands)
+        XCTAssertEqual(model.status?.supportsItemCommands, false)
 
         let id = try XCTUnwrap(authority.itemID(at: 1))
-        for command in [ReceiverCommand.playItem(id), .removeItem(id), .selectSubtitle(0)] { model.send(command) }
+        for command in [ReceiverCommand.playItem(id), .removeItem(id), .selectSubtitle(0, itemID: id)] { model.send(command) }
         model.send(.next)
         try await waitUntil { recorded.contains(.next) }
         XCTAssertEqual(recorded.filter { $0 != .status }, [.next])

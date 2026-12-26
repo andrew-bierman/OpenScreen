@@ -474,7 +474,7 @@ final class ReceiverHost {
         var result = ReceiverPlaybackStatus.observe(player)
         result.multiviewLimit = MultiviewPlayback.limit
         if multiview.isActive {
-            result.phase = "Multiview"
+            result.phase = ReceiverPhase.multiview.rawValue
             result.message = nil
             result.duration = nil
             let privateTiles = redact ? multiview.privateTileIDs : []

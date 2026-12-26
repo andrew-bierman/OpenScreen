@@ -6,8 +6,6 @@ struct TVQueueSection: View {
     let model: NativeReceiverModel
     let status: ReceiverStatus
 
-    private var isMultiview: Bool { status.tiles != nil }
-
     var body: some View {
         Section {
             Text(status.queueCount == 1 ? "1 item in TV queue" : "\(status.queueCount) items in TV queue")
@@ -18,14 +16,14 @@ struct TVQueueSection: View {
                 if let hidden = hiddenText(queue) {
                     Text(hidden).font(.footnote).foregroundStyle(.secondary)
                 }
-            } else if !isMultiview {
+            } else if !status.isMultiview {
                 Button("Next queued source") { model.send(.next) }
                 Button("Remove current source", role: .destructive) { model.send(.removeCurrent) }
             }
         } header: {
             Text("TV queue")
         } footer: {
-            if isMultiview { Text("The queue waits until you exit Multiview.") }
+            if status.isMultiview { Text("The queue waits until you exit Multiview.") }
         }
     }
 
@@ -38,7 +36,7 @@ struct TVQueueSection: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("\(number)").monospacedDigit().foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title).foregroundStyle(isMultiview ? .secondary : .primary).lineLimit(2)
+                    Text(title).foregroundStyle(status.isMultiview ? .secondary : .primary).lineLimit(2)
                     if isCurrent {
                         Label("Current video", systemImage: "play.fill")
                             .font(.caption.weight(.semibold))
@@ -49,14 +47,14 @@ struct TVQueueSection: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
         }
-        .disabled(isMultiview)
+        .disabled(status.isMultiview)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(number), \(title)\(isCurrent ? ", current video" : "")")
-        .accessibilityHint(isCurrent || isMultiview ? "" : "Plays this video on the TV")
+        .accessibilityHint(isCurrent || status.isMultiview ? "" : "Plays this video on the TV")
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .accessibilityIdentifier("tvQueueRow")
         .swipeActions(allowsFullSwipe: false) {
-            if !isMultiview {
+            if !status.isMultiview {
                 Button("Remove", role: .destructive) { model.send(.removeItem(item.id)) }
                     .accessibilityLabel("Remove \(title) from TV queue")
             }

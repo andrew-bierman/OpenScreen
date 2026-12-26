@@ -25,6 +25,12 @@ struct ReceiverSubtitleLabel: Codable, Sendable, Equatable {
     var language: String
 }
 
+/// The values of `ReceiverStatus.phase`, which stays text on the wire so that a new one cannot break an older app.
+enum ReceiverPhase: String {
+    case idle = "Idle", loading = "Loading", playing = "Playing", buffering = "Buffering"
+    case paused = "Paused", ended = "Ended", failed = "Failed", multiview = "Multiview"
+}
+
 struct ReceiverStatus: Codable, Sendable, Equatable {
     var phase: String
     var position: Double = 0
@@ -41,6 +47,10 @@ struct ReceiverStatus: Codable, Sendable, Equatable {
     /// Tracks of the current item, in the order that `selectSubtitle` counts them.
     var subtitles: [ReceiverSubtitleLabel]? = nil
     var selectedSubtitle: Int? = nil
+
+    var isMultiview: Bool { tiles != nil }
+    /// An older TV sends no queue, and closes the connection on `playItem`, `removeItem` and `selectSubtitle`.
+    var supportsItemCommands: Bool { queue != nil }
 
     /// Makes the status smaller by one step, or returns false when nothing optional is left. Long titles are
     /// cut first, then the queue items farthest from the current one go, then the subtitle labels.

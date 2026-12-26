@@ -422,10 +422,6 @@ final class NativeReceiverModel {
         send(build(kept), isPrivate: candidate.isPrivate)
     }
 
-    /// A TV that reports its queue also accepts the item and subtitle commands.
-    /// An older one closes the connection on them.
-    var supportsItemCommands: Bool { status?.queue != nil }
-
     func dragSeek(to position: Double) { seek.drag(to: position) }
 
     func endSeek() {
@@ -450,7 +446,7 @@ final class NativeReceiverModel {
         pendingDropNotice = nil
         switch command {
         case .playItem, .removeItem, .selectSubtitle:
-            guard supportsItemCommands else { return }
+            guard status?.supportsItemCommands == true else { return }
         case .load: hasPrivateSources = isPrivate
         case .addView, .enqueue: hasPrivateSources = hasPrivateSources || isPrivate
         default: break
