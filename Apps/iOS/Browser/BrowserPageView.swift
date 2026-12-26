@@ -39,11 +39,11 @@ struct BrowserPageView: View {
             tab.isEditingAddress = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in
-            tab.isEditingAddress = false
+            tab.endAddressEditing()
         }
         .onChange(of: tab) { old, new in
-            old.isEditingAddress = false
-            new.isEditingAddress = false
+            old.endAddressEditing()
+            new.endAddressEditing()
         }
     }
 
