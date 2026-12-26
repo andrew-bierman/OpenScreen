@@ -8,60 +8,170 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         }
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/long"]
+        app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/remote"]
         app.launch()
+        XCTAssertTrue(waitForExistence(app.buttons["Media: 3"], timeout: 120), "The three fixture videos were not discovered")
 
-        let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
-        XCTAssertTrue(waitForExistence(media, timeout: 120), "Fixture video was not discovered in browser")
-        // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
-        media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        if !app.navigationBars["Detected Media"].waitForExistence(timeout: 10) {
-            media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            XCTAssertTrue(app.navigationBars["Detected Media"].waitForExistence(timeout: 10))
-        }
-        let play = app.buttons["Play"].firstMatch
-        XCTAssertTrue(play.waitForExistence(timeout: 10))
-        play.tap()
-        let receiver = app.buttons["OpenScreen TV receiver"]
-        XCTAssertTrue(receiver.waitForExistence(timeout: 10), "Playback destination picker did not appear")
-        receiver.tap()
-        XCTAssertTrue(app.navigationBars["Native Apple TV"].waitForExistence(timeout: 10),
-                      "Playback destination picker did not hand off to the TV controls")
-        let destination = app.buttons["OpenScreen TV"]
-        XCTAssertTrue(app.staticTexts["Nearby TVs"].waitForExistence(timeout: 10))
-        XCTAssertTrue(waitForExistence(destination, timeout: 45), "Bonjour did not discover the running TV simulator")
-        attach(app, "Nearby TVs discovery")
-        destination.tap()
-
-        let queue = app.staticTexts["0 items in TV queue"]
-        XCTAssertTrue(waitForExistence(queue, timeout: 35), "TV approval did not produce an authenticated empty queue")
         let status = app.staticTexts["receiverStatus"]
-        let idle = try waitForStatus(status, "No autoplay") { $0.phase == "Idle" && $0.item == "-" && $0.milliseconds == 0 }
-        XCTAssertEqual(idle.phase, "Idle")
+        openReceiver(video: 1, in: app)
+        XCTAssertTrue(app.staticTexts["Nearby TVs"].waitForExistence(timeout: 10))
+        connect(app, "Bonjour did not discover the running TV simulator")
+        _ = try waitForStatus(status, "Approval without autoplay", timeout: 60) {
+            $0.phase == "Idle" && $0.item == "-" && $0.milliseconds == 0
+        }
+        reveal(app.staticTexts["0 items in TV queue"], in: app)
         attach(app, "Approved without autoplay")
 
-        app.buttons["Play selected source (replace TV queue)"].tap()
+        press(app.buttons["Play selected source (replace TV queue)"], in: app)
         let playing = try waitForStatus(status, "Explicit play") { $0.phase == "Playing" && $0.item != "-" && $0.milliseconds > 0 }
-        _ = try waitForStatus(status, "Advancing playback") {
-            $0.phase == "Playing" && $0.item == playing.item && $0.milliseconds >= playing.milliseconds + 250
-        }
-        attach(app, "Explicit play")
-        app.buttons["Pause"].tap()
-        let paused = try waitForStatus(status, "Pause") { $0.phase == "Paused" && $0.item == playing.item }
+        let first = playing.item
+        try waitForProgress(status, "Advancing playback", item: first)
+        press(app.buttons["Pause"], in: app)
+        let paused = try waitForStatus(status, "Pause") { $0.phase == "Paused" && $0.item == first }
         RunLoop.current.run(until: Date().addingTimeInterval(1.25))
         let stillPaused = try XCTUnwrap(readStatus(status))
         XCTAssertEqual(stillPaused.phase, "Paused")
-        XCTAssertEqual(stillPaused.item, paused.item)
+        XCTAssertEqual(stillPaused.item, first)
         XCTAssertEqual(stillPaused.milliseconds, paused.milliseconds, accuracy: 150)
         attach(app, "Paused")
-
         // The browser's WebView can keep exposing the fixture page's own Play button behind the receiver form.
-        app.collectionViews.buttons["Play"].firstMatch.tap()
-        _ = try waitForStatus(status, "Resume") {
-            $0.phase == "Playing" && $0.item == paused.item && $0.milliseconds >= paused.milliseconds + 250
+        press(app.collectionViews.buttons["Play"].firstMatch, in: app)
+        try waitForProgress(status, "Resume", item: first)
+
+        let elapsed = app.staticTexts["tvElapsed"]
+        reveal(elapsed, in: app)
+        let clockBefore = elapsed.label
+        let before = try waitForStatus(status, "Before the skip") { $0.item == first }
+        let beganSkip = Date()
+        press(app.buttons["Forward 30 seconds"], in: app)
+        let skipped = try waitForStatus(status, "Skip forward") {
+            $0.phase == "Playing" && $0.item == first && $0.milliseconds >= before.milliseconds + 27_000
         }
-        attach(app, "Resumed")
+        // Playback alone also moves the clock, but only as fast as real time.
+        let played = Date().timeIntervalSince(beganSkip) * 1000
+        XCTAssertGreaterThan(skipped.milliseconds - before.milliseconds - played, 20_000, "The video did not jump")
+        reveal(elapsed, in: app)
+        XCTAssertNotEqual(elapsed.label, clockBefore, "The clock did not move")
+        attach(app, "Skipped forward")
+
+        let subtitles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subtitles on TV'")).firstMatch
+        press(subtitles, in: app)
+        let spanish = app.buttons["Spanish (es)"]
+        XCTAssertTrue(spanish.waitForExistence(timeout: 10))
+        spanish.tap()
+        let chosen = app.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH 'Subtitles on TV' AND (label CONTAINS 'Spanish' OR value CONTAINS 'Spanish')")).firstMatch
+        XCTAssertTrue(waitForExistence(chosen, timeout: 20), "The TV did not confirm the chosen subtitles")
+        attach(app, "Spanish subtitles chosen")
+
+        for video in 2...3 {
+            openReceiver(video: video, in: app)
+            press(app.buttons["Add selected source to TV queue"], in: app)
+            reveal(app.staticTexts["\(video) items in TV queue"], in: app)
+        }
+        press(queueRow(3, in: app), in: app)
+        let third = try waitForStatus(status, "Jump to the third video") { $0.phase == "Playing" && $0.item != first && $0.item != "-" }.item
+        reveal(queueRow(1, in: app), in: app)
+        XCTAssertFalse(queueRow(1, in: app).isSelected)
+        reveal(queueRow(3, in: app), in: app)
+        XCTAssertTrue(queueRow(3, in: app).isSelected)
+        attach(app, "Third video from the queue")
+
+        reveal(queueRow(2, in: app), in: app)
+        queueRow(2, in: app).swipeLeft()
+        let remove = app.buttons["Remove Remote video 2 from TV queue"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        remove.tap()
+        reveal(app.staticTexts["2 items in TV queue"], in: app)
+        try waitForProgress(status, "The third video keeps playing after a removal", item: third)
+
+        openReceiver(video: 2, in: app)
+        press(app.buttons["Add selected source to Multiview"], in: app)
+        _ = try waitForStatus(status, "Multiview") { $0.phase == "Multiview" }
+        attach(app, "Multiview remote")
+        press(app.buttons["Exit Multiview"], in: app)
+        try waitForProgress(status, "The queue resumes after Multiview", item: third)
+
+        press(app.buttons["Stop playback"], in: app)
+        let stop = app.buttons["Stop and Clear Queue"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 10))
+        attach(app, "Stop question")
+        stop.tap()
+        _ = try waitForStatus(status, "Stopped") { $0.phase == "Idle" && $0.item == "-" }
+        reveal(app.staticTexts["0 items in TV queue"], in: app)
+
+        press(app.buttons["Disconnect"], in: app)
+        connect(app, "The TV was not listed after disconnecting")
+        // Nobody answers on the TV here, so a second question there would leave the phone waiting.
+        _ = try waitForStatus(status, "Reconnection without approval", timeout: 30) { $0.phase == "Idle" && $0.item == "-" }
+
+        press(app.buttons["Forget this TV"], in: app)
+        let forget = app.buttons["Forget TV"]
+        XCTAssertTrue(forget.waitForExistence(timeout: 10))
+        forget.tap()
+        connect(app, "The TV was not listed after forgetting it")
+        XCTAssertTrue(waitForExistence(app.staticTexts["Connection declined on the TV. Select it to request approval again."], timeout: 90),
+                      "The phone did not report that the TV declined")
+        attach(app, "Declined after forgetting")
         app.terminate()
+    }
+
+    /// Opens the TV panel with one of the page's videos selected.
+    private func openReceiver(video: Int, in app: XCUIApplication) {
+        let panel = app.navigationBars["Native Apple TV"]
+        if panel.exists {
+            panel.buttons["Done"].tap()
+            XCTAssertTrue(panel.waitForNonExistence(timeout: 10))
+        }
+        let media = app.buttons["Media: 3"]
+        XCTAssertTrue(waitForExistence(media, timeout: 20))
+        let list = app.navigationBars["Detected Media"]
+        // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
+        media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        if !list.waitForExistence(timeout: 10) {
+            media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(list.waitForExistence(timeout: 10))
+        }
+        press(app.buttons["Play Remote video \(video)"], in: app)
+        let receiver = app.buttons["OpenScreen TV receiver"]
+        XCTAssertTrue(receiver.waitForExistence(timeout: 10), "Playback destination picker did not appear")
+        receiver.tap()
+        XCTAssertTrue(panel.waitForExistence(timeout: 10), "Playback destination picker did not hand off to the TV controls")
+    }
+
+    private func connect(_ app: XCUIApplication, _ message: String) {
+        let destination = app.buttons["OpenScreen TV"]
+        XCTAssertTrue(waitForExistence(destination, timeout: 45), message)
+        attach(app, "Nearby TVs discovery")
+        destination.tap()
+    }
+
+    private func queueRow(_ number: Int, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == 'tvQueueRow' AND label BEGINSWITH %@", "\(number), ")).firstMatch
+    }
+
+    /// Rows outside the screen may not exist, so look below first and then back up.
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        _ = waitForExistence(element, timeout: 3)
+        let last = app.buttons["Forget this TV"]
+        for _ in 0..<8 where !isOnScreen(element) && !isOnScreen(last) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<12 where !isOnScreen(element) { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(isOnScreen(element), "\(element) is not on screen")
+    }
+
+    private func isOnScreen(_ element: XCUIElement) -> Bool { element.exists && element.isHittable }
+
+    private func press(_ element: XCUIElement, in app: XCUIApplication) {
+        reveal(element, in: app)
+        element.tap()
+    }
+
+    private func waitForProgress(_ element: XCUIElement, _ stage: String, item: String) throws {
+        let start = try waitForStatus(element, stage) { $0.phase == "Playing" && $0.item == item }
+        _ = try waitForStatus(element, stage) {
+            $0.phase == "Playing" && $0.item == item && $0.milliseconds >= start.milliseconds + 250
+        }
     }
 
     private struct PlaybackStatus {
@@ -71,18 +181,20 @@ final class CoordinatedPlaybackUITests: XCTestCase {
     }
 
     private func readStatus(_ element: XCUIElement) -> PlaybackStatus? {
-        guard let value = element.value as? String else { return nil }
+        guard element.exists, let value = element.value as? String else { return nil }
         let fields = value.split(separator: " ")
         guard fields.count == 3, let milliseconds = Double(fields[1]) else { return nil }
         return PlaybackStatus(phase: String(fields[0]), milliseconds: milliseconds, item: String(fields[2]))
     }
 
-    private func waitForStatus(_ element: XCUIElement, _ stage: String,
+    private func waitForStatus(_ element: XCUIElement, _ stage: String, timeout: TimeInterval = 10,
                                matching: (PlaybackStatus) -> Bool) throws -> PlaybackStatus {
         // A single stalled accessibility query can block for tens of seconds on a loaded simulator.
         // Give stalled read time back to the budget (beyond a 1 s allowance) so one slow read cannot
         // expire the loop before a fresh read observes the matching status; cap total wait at 120 s.
-        var deadline = Date().addingTimeInterval(10)
+        // The status is the first row of the panel, which does not exist while it is far outside the screen.
+        for _ in 0..<8 where !element.exists { XCUIApplication().swipeDown(velocity: .slow) }
+        var deadline = Date().addingTimeInterval(timeout)
         let overallDeadline = Date().addingTimeInterval(120)
         repeat {
             let readStarted = Date()
@@ -91,7 +203,7 @@ final class CoordinatedPlaybackUITests: XCTestCase {
             if readDuration > 1 { deadline = deadline.addingTimeInterval(readDuration - 1) }
             RunLoop.current.run(until: Date().addingTimeInterval(0.15))
         } while Date() < deadline && Date() < overallDeadline
-        throw PlaybackStatusTimeout(stage: stage, value: element.value as? String)
+        throw PlaybackStatusTimeout(stage: stage, value: element.exists ? element.value as? String : nil)
     }
 
     // Existence waits used around approval/discovery share the status poll's stall tolerance:

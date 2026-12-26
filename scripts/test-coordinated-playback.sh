@@ -84,7 +84,7 @@ run_test() {
         arguments+=(-resultBundlePath "$evidence/$target.xcresult"
             -testLanguage en -testRegion US
             -collect-test-diagnostics never -test-timeouts-enabled YES
-            -default-test-execution-time-allowance 900)
+            -default-test-execution-time-allowance 1800)
     fi
     # Background callers set launcher=exec so the recorded PID is xcodebuild, not a wrapper shell.
     ${launcher:-} xcodebuild "${arguments[@]}" "$action"
