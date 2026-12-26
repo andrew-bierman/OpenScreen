@@ -45,6 +45,7 @@ final class ReceiverHost {
     private var endedItem: AVPlayerItem?
     /// Set when the queue moved on while Multiview hid its player, so the next item loads once the grid closes.
     private var queueLoadDeferred = false
+    private var resumeTask: Task<Void, Never>?
     private let recovery = StalledLoadRecovery()
     private var endObserver: NSObjectProtocol?
     private var subtitleCues: [SubtitleCue] = []
@@ -67,13 +68,28 @@ final class ReceiverHost {
         executeLocal(.next)
     }
     private func exitMultiview() {
+        let wasPaused = multiview.isUserPaused
         multiview.exit(preservingQueuePlayer: true)
+        defer { if !wasPaused { keepPlayingAfterGridCloses() } }
         if queueLoadDeferred { loadCurrent(); return }
         // Retrying the queue's tile hands its recovery to the tile, which is now gone.
         if player.currentItem?.status == .unknown { recoverCurrentIfStalled() }
         if let item = player.currentItem, item.status == .readyToPlay,
            item.duration.seconds.isFinite, player.currentTime().seconds >= item.duration.seconds {
             finishQueueItem(item)
+        }
+    }
+    /// The video moves to another view when the grid closes, and tvOS can pause it then or shortly after.
+    private func keepPlayingAfterGridCloses() {
+        resumeTask?.cancel()
+        guard let item = player.currentItem else { return }
+        let checks = multiview.resumeChecks
+        resumeTask = Task { [weak self] in
+            for delay in checks {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self, !self.multiview.isActive, self.player.currentItem === item else { return }
+                MultiviewPlayback.resumeIfPaused(self.player)
+            }
         }
     }
     private func itemID(for candidate: MediaCandidate) -> UUID {
@@ -425,7 +441,9 @@ final class ReceiverHost {
         case .removeCurrent:
             loadCurrent()
         case .play: if multiview.isActive { multiview.play() } else { player.play() }
-        case .pause: if multiview.isActive { multiview.pause() } else { player.pause() }
+        case .pause:
+            resumeTask?.cancel()
+            if multiview.isActive { multiview.pause() } else { player.pause() }
         case .stop:
             queueLoadDeferred = false
             recovery.cancel()
