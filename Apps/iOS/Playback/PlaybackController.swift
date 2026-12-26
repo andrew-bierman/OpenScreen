@@ -79,7 +79,7 @@ final class PlaybackController {
         }
     }
     private func start(_ url: URL, resumeAt: CMTime? = nil, shouldPlay: Bool = true) {
-        let item = AVPlayerItem(url: url)
+        let item = AVPlayerItem(url: DemoMedia.playbackURL(for: url))
         pendingResumeTime = resumeAt
         statusObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] item, _ in
             let state = item.status
