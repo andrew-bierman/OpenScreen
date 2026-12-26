@@ -154,8 +154,16 @@ final class CoordinatedPlaybackUITests: XCTestCase {
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
         _ = waitForExistence(element, timeout: 3)
         let last = app.buttons["Forget this TV"]
-        for _ in 0..<8 where !isOnScreen(element) && !isOnScreen(last) { app.swipeUp(velocity: .slow) }
-        for _ in 0..<12 where !isOnScreen(element) { app.swipeDown(velocity: .slow) }
+        // Each check is a slow query on a loaded simulator, so stop at the first one that finds the element.
+        for _ in 0..<8 {
+            if isOnScreen(element) { return }
+            if isOnScreen(last) { break }
+            app.swipeUp(velocity: .slow)
+        }
+        for _ in 0..<12 {
+            if isOnScreen(element) { return }
+            app.swipeDown(velocity: .slow)
+        }
         XCTAssertTrue(isOnScreen(element), "\(element) is not on screen")
     }
 
