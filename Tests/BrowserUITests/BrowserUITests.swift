@@ -656,7 +656,7 @@ import XCTest
         attachScreenshot(app, "Clear history question")
         // Newer systems show the question beside its list, where a tap outside is the way to cancel.
         let cancel = app.buttons["Cancel"]
-        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).tap() }
+        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap() }
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
         XCTAssertEqual(matchingEntries.count, savedRows, libraryDiagnostics(app, step: "verify Cancel keeps every history row"))
         tap(clearHistory)
