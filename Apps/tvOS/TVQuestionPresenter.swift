@@ -1,15 +1,29 @@
 import SwiftUI
 import UIKit
 
-struct TVApprovalPresenter: UIViewControllerRepresentable {
-    let request: PendingApproval?
-    let onAllow: (UUID) -> Void
-    let onDecline: (UUID) -> Void
+/// A question on the TV that starts on its safe answer.
+struct TVQuestion: Identifiable {
+    struct Answer {
+        let title: String
+        var isDestructive = false
+        let action: () -> Void
+    }
+
+    let id: UUID
+    let title: String
+    let message: String
+    let safe: Answer
+    let other: Answer
+}
+
+/// Shows one question at a time and moves to the next when it is answered.
+struct TVQuestionPresenter: UIViewControllerRepresentable {
+    let question: TVQuestion?
 
     func makeUIViewController(context: Context) -> HostController { HostController() }
 
     func updateUIViewController(_ controller: HostController, context: Context) {
-        controller.update(request: request, onAllow: onAllow, onDecline: onDecline)
+        controller.update(question)
     }
 
     static func dismantleUIViewController(_ controller: HostController, coordinator: ()) {
@@ -18,11 +32,9 @@ struct TVApprovalPresenter: UIViewControllerRepresentable {
 
     @MainActor
     final class HostController: UIViewController {
-        private var request: PendingApproval?
-        private var onAllow: ((UUID) -> Void)?
-        private var onDecline: ((UUID) -> Void)?
+        private var question: TVQuestion?
         private var alert: UIAlertController?
-        private var presentedRequestID: UUID?
+        private var presentedID: UUID?
         private var transitioning = false
         private var stopped = false
         private var retry: Task<Void, Never>?
@@ -37,34 +49,29 @@ struct TVApprovalPresenter: UIViewControllerRepresentable {
             reconcile()
         }
 
-        func update(request: PendingApproval?, onAllow: @escaping (UUID) -> Void,
-                    onDecline: @escaping (UUID) -> Void) {
-            self.request = request
-            self.onAllow = onAllow
-            self.onDecline = onDecline
+        func update(_ question: TVQuestion?) {
+            self.question = question
             reconcile()
         }
 
         func stop() {
             stopped = true
             retry?.cancel()
-            request = nil
-            onAllow = nil
-            onDecline = nil
+            question = nil
             alert?.dismiss(animated: false)
             alert = nil
-            presentedRequestID = nil
+            presentedID = nil
         }
 
         private func reconcile() {
             guard !stopped, viewIfLoaded?.window != nil, !transitioning else { return }
             if let alert {
-                guard presentedRequestID != request?.id else { return }
+                guard presentedID != question?.id else { return }
                 dismiss(alert)
                 return
             }
-            guard let request else { return }
-            // UIKit refuses a second presentation without calling its completion, so wait for the first to go.
+            guard let question else { return }
+            // UIKit refuses a second presentation without calling its completion, so wait for a closing menu to go.
             guard view.window?.rootViewController?.presentedViewController == nil else {
                 retry?.cancel()
                 retry = Task { [weak self] in
@@ -74,21 +81,18 @@ struct TVApprovalPresenter: UIViewControllerRepresentable {
                 }
                 return
             }
-            let alert = UIAlertController(title: "Allow this phone?",
-                message: "Allow \(request.name) to control playback on this TV? Only approve a request you just started.",
-                preferredStyle: .alert)
-            let decline = UIAlertAction(title: "Decline", style: .cancel) { [weak self] _ in
-                self?.decide(requestID: request.id, allow: false)
+            let alert = UIAlertController(title: question.title, message: question.message, preferredStyle: .alert)
+            let safe = UIAlertAction(title: question.safe.title, style: .cancel) { [weak self] _ in
+                self?.answer(question.id, with: question.safe)
             }
-            let allow = UIAlertAction(title: "Allow", style: .default) { [weak self] _ in
-                self?.decide(requestID: request.id, allow: true)
-            }
-            alert.addAction(decline)
-            alert.addAction(allow)
+            alert.addAction(safe)
+            alert.addAction(UIAlertAction(title: question.other.title, style: question.other.isDestructive ? .destructive : .default) { [weak self] _ in
+                self?.answer(question.id, with: question.other)
+            })
             // SwiftUI's tvOS alert does not expose the preferred initial action.
-            alert.preferredAction = decline
+            alert.preferredAction = safe
             self.alert = alert
-            presentedRequestID = request.id
+            presentedID = question.id
             transitioning = true
             present(alert, animated: true) { [weak self] in
                 guard let self else { return }
@@ -97,10 +101,10 @@ struct TVApprovalPresenter: UIViewControllerRepresentable {
             }
         }
 
-        private func decide(requestID: UUID, allow: Bool) {
-            guard !stopped, request?.id == requestID, presentedRequestID == requestID else { return }
-            request = nil
-            if allow { onAllow?(requestID) } else { onDecline?(requestID) }
+        private func answer(_ id: UUID, with answer: TVQuestion.Answer) {
+            guard !stopped, question?.id == id, presentedID == id else { return }
+            question = nil
+            answer.action()
             reconcile()
         }
 
@@ -109,7 +113,7 @@ struct TVApprovalPresenter: UIViewControllerRepresentable {
             let completed = { [weak self, weak alert] in
                 guard let self, self.alert === alert else { return }
                 self.alert = nil
-                self.presentedRequestID = nil
+                self.presentedID = nil
                 self.transitioning = false
                 self.reconcile()
             }
