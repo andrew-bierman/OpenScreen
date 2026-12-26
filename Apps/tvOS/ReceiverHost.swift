@@ -112,28 +112,21 @@ final class ReceiverHost {
     }
     private func loadCurrent() {
         queueLoadDeferred = false
-        let items = sessionAuthority.queue.items
-        let index = sessionAuthority.playbackIndex
-        guard items.indices.contains(index) else {
+        guard let candidate = currentCandidate else {
             clearSubtitles()
             player.replaceCurrentItem(with: nil)
             hasMedia = false
             return
         }
-        let candidate = items[index]
         player.isMuted = false
         player.replaceCurrentItem(with: AVPlayerItem(url: DemoMedia.playbackURL(for: candidate.url)))
         hasMedia = true
         player.play()
-        loadSubtitles(for: candidate.subtitles.first)
-        selectedSubtitleIndex = candidate.subtitles.isEmpty ? nil : 0
+        loadSubtitles(at: candidate.subtitles.isEmpty ? nil : 0, of: candidate)
         recoverCurrentIfStalled()
     }
     private func recoverCurrentIfStalled() {
-        let items = sessionAuthority.queue.items
-        let index = sessionAuthority.playbackIndex
-        guard items.indices.contains(index) else { return }
-        let url = items[index].url
+        guard let url = currentCandidate?.url else { return }
         recovery.watch(player) { [weak self] in
             self?.player.replaceCurrentItem(with: AVPlayerItem(url: DemoMedia.playbackURL(for: url))); self?.player.play()
         }
@@ -149,9 +142,11 @@ final class ReceiverHost {
             self.timeObserver = nil
         }
     }
-    private func loadSubtitles(for track: SubtitleTrack?) {
+    private func loadSubtitles(at index: Int?, of candidate: MediaCandidate) {
         clearSubtitles()
-        guard let track else { return }
+        guard let index else { return }
+        selectedSubtitleIndex = index
+        let track = candidate.subtitles[index]
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             Task { @MainActor in
@@ -330,9 +325,7 @@ final class ReceiverHost {
 
     private func removePrivateItemsAndStopIfNeeded() {
         let leaveMultiview = multiview.removePrivateTiles()
-        let items = sessionAuthority.queue.items
-        let index = sessionAuthority.playbackIndex
-        let currentWasPrivate = items.indices.contains(index) && items[index].isPrivate
+        let currentWasPrivate = currentCandidate?.isPrivate == true
         sessionAuthority.removePrivateItems()
         if currentWasPrivate {
             clearSubtitles()
@@ -420,7 +413,6 @@ final class ReceiverHost {
                 return takeoverResponse
             }
         }
-        let indexBefore = sessionAuthority.playbackIndex
         let itemBefore = sessionAuthority.currentItemID
         let envelope = SessionCommandEnvelope(
             sessionID: targetSession,
@@ -468,15 +460,12 @@ final class ReceiverHost {
         case .restoreGrid: multiview.restoreGrid()
         case .retryView(let id): multiview.retry(id)
         case .exitMultiview: if multiview.isActive { exitMultiview() } // A repeated exit must not forget a pause.
-        case .next, .playItem:
-            if sessionAuthority.playbackIndex != indexBefore { loadCurrent() }
-        case .removeItem:
+        case .next, .playItem, .removeItem:
             // Removing an earlier item moves the index, but the same video keeps playing.
             if sessionAuthority.currentItemID != itemBefore { loadCurrent() }
         case .selectSubtitle(let index, let itemID):
             guard itemID == sessionAuthority.currentItemID, let candidate = currentCandidate else { break }
-            loadSubtitles(for: index.map { candidate.subtitles[$0] })
-            selectedSubtitleIndex = index
+            loadSubtitles(at: index, of: candidate)
         case .retryCurrent: loadCurrent()
         case .removeCurrent:
             loadCurrent()
@@ -527,8 +516,7 @@ final class ReceiverHost {
         if let notice = multiview.notice { result.message = notice }
         let items = sessionAuthority.queue.items
         result.queueCount = items.count
-        if items.indices.contains(sessionAuthority.playbackIndex) {
-            let current = items[sessionAuthority.playbackIndex]
+        if let current = currentCandidate {
             result.currentTitle = redact && current.isPrivate ? Self.redactedTitle : current.title
             result.currentID = sessionAuthority.currentItemID
             if !current.subtitles.isEmpty, !(redact && current.isPrivate) {
