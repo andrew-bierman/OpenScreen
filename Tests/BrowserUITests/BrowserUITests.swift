@@ -104,6 +104,10 @@ import XCTest
 
     private func leaveAndReturn(_ app: XCUIApplication) {
         XCUIDevice.shared.press(.home)
+        // With Notification Center open, the first press may only close it.
+        if !app.wait(for: .runningBackground, timeout: 5), app.state != .runningBackgroundSuspended {
+            XCUIDevice.shared.press(.home)
+        }
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.state == .runningBackgroundSuspended)
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
@@ -152,6 +156,9 @@ import XCTest
         XCTAssertTrue(done.waitForNonExistence(timeout: 10) || !done.isHittable)
         makeInactive()
         XCTAssertTrue(app.staticTexts["Private playback"].waitForExistence(timeout: 10))
+        // Full screen lies above the sheet, so a cover inside the sheet's window would be hidden.
+        let sheetWindows = app.windows.containing(.navigationBar, identifier: "Now Playing")
+        XCTAssertEqual(sheetWindows.containing(.staticText, identifier: "Private playback").count, 0)
         let covered = XCTAttachment(screenshot: app.screenshot()); covered.name = "Covered full-screen playback"; covered.lifetime = .keepAlways; add(covered)
         // Leaving closes the full-screen player too, not only the sheet under it.
         leaveAndReturn(app)
@@ -172,6 +179,8 @@ import XCTest
         let player = app.navigationBars["Now Playing"]
         XCTAssertTrue(player.waitForExistence(timeout: 10))
         assertPlaybackAdvances(app)
+        makeInactive()
+        XCTAssertFalse(app.staticTexts["Private playback"].waitForExistence(timeout: 3), "Only private playback is covered")
         leaveAndReturn(app)
         XCTAssertTrue(player.waitForExistence(timeout: 20))
         tap(player.buttons["Done"])
