@@ -70,10 +70,13 @@ final class MultiviewPlayback {
         guard !isUserPaused else { return }
         tiles.forEach { Self.resumeIfPaused($0.player) }
     }
-    static func resumeIfPaused(_ player: AVPlayer) {
-        guard let item = player.currentItem, item.status != .failed, player.timeControlStatus == .paused else { return }
-        if item.duration.seconds.isFinite, player.currentTime().seconds >= item.duration.seconds { return }
+    /// True when it asked a paused player to play again.
+    @discardableResult
+    static func resumeIfPaused(_ player: AVPlayer) -> Bool {
+        guard let item = player.currentItem, item.status != .failed, player.timeControlStatus == .paused else { return false }
+        if item.duration.seconds.isFinite, player.currentTime().seconds >= item.duration.seconds { return false }
         player.play()
+        return true
     }
     func retry(_ id: UUID) { tiles.first(where: { $0.id == id })?.retry() }
     func remove(_ id: UUID) {
