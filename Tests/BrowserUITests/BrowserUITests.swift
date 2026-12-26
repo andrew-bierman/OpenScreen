@@ -133,7 +133,7 @@ import XCTest
     }
 
     func testCaptionsShowOnDeviceAndTurnOff() {
-        let app = launchWithVideo(page: "captioned")
+        let app = launchWithVideo(["--fixture-subtitles"], page: "captioned")
         chooseRoute("This device or AirPlay", in: app)
         assertPlaybackAdvances(app)
         let overlay = app.staticTexts["localSubtitleOverlay"]
@@ -148,7 +148,7 @@ import XCTest
     }
 
     func testFramedCaptionsStayOffThePageVideo() {
-        let app = launchWithVideo(page: "captioned-frame")
+        let app = launchWithVideo(["--fixture-subtitles"], page: "captioned-frame")
         XCTAssertTrue(app.buttons["Media: 2"].waitForExistence(timeout: 60))
         let overlay = app.staticTexts["localSubtitleOverlay"]
         play("Plain fixture", in: app)
