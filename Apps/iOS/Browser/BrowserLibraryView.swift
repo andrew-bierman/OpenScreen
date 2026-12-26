@@ -5,6 +5,8 @@ struct BrowserLibraryView: View {
     let canBookmark: Bool
     let onBookmark: () -> Void
     let onOpen: (URL) -> Void
+    let onPlaySample: () -> Void
+    let onTrySimulatedTV: () -> Void
     let onClose: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 24
@@ -64,6 +66,13 @@ struct BrowserLibraryView: View {
             .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // The start page also offers these, but only until a page is open.
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu("Demo", systemImage: "play.tv") {
+                        Button("Play Sample Video", systemImage: "play.circle", action: onPlaySample)
+                        Button("Try a Simulated TV", systemImage: "appletv", action: onTrySimulatedTV)
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { onClose() }
                         .bold()
