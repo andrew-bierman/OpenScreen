@@ -124,7 +124,9 @@ struct AppView: View {
         .sheet(isPresented: $showSimulatedTV) { SimulatedReceiverView() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
+                let hadQueue = playback.queue.current != nil
                 playback.closePrivatePlayback()
+                if hadQueue, playback.queue.current == nil { showPlayer = false }
                 receiver.closePrivateSession()
                 discardPrivateSelections()
             }
