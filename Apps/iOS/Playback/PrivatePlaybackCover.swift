@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 /// Hides private playback while its scene is not active, so the app switcher never shows it.
-/// A window of its own also covers AVKit's full-screen player, which sits above every SwiftUI overlay.
+/// A window of its own also covers anything the player presents, such as system full screen, which sits above
+/// every SwiftUI overlay.
 @MainActor
 final class PrivatePlaybackCover: NSObject {
     private var isNeeded: () -> Bool = { false }
