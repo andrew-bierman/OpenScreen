@@ -210,11 +210,10 @@ final class MultiviewUITests: XCTestCase {
         // The phone controls the queue, disconnects and reconnects without a question here.
         // Only after it forgets this TV does the next question arrive, and this time the answer is no.
         XCTAssertTrue(allow.waitForExistence(timeout: 900), "The forgotten phone did not ask again")
-        XCTAssertTrue(idle.exists, "Stopping from the phone must return the TV to its idle screen")
         try await verifySafeApprovalFocus(app)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(allow.waitForNonExistence(timeout: 10))
-        XCTAssertTrue(idle.waitForExistence(timeout: 10))
+        XCTAssertTrue(idle.waitForExistence(timeout: 10), "Stopping from the phone must return the TV to its idle screen")
     }
 
     private func verifySafeApprovalFocus(_ app: XCUIApplication) async throws {

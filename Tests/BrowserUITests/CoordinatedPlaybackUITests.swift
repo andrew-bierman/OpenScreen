@@ -34,25 +34,21 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         XCTAssertEqual(stillPaused.item, first)
         XCTAssertEqual(stillPaused.milliseconds, paused.milliseconds, accuracy: 150)
         attach(app, "Paused")
-        // The browser's WebView can keep exposing the fixture page's own Play button behind the receiver form.
-        press(app.collectionViews.buttons["Play"].firstMatch, in: app)
-        try waitForProgress(status, "Resume", item: first)
-
+        // Skipping while paused, so that playback cannot move the clock.
         let elapsed = app.staticTexts["tvElapsed"]
         reveal(elapsed, in: app)
         let clockBefore = elapsed.label
-        let before = try waitForStatus(status, "Before the skip") { $0.item == first }
-        let beganSkip = Date()
         press(app.buttons["Forward 30 seconds"], in: app)
-        let skipped = try waitForStatus(status, "Skip forward") {
-            $0.phase == "Playing" && $0.item == first && $0.milliseconds >= before.milliseconds + 27_000
+        _ = try waitForStatus(status, "Skip forward") {
+            $0.phase == "Paused" && $0.item == first && $0.milliseconds >= paused.milliseconds + 27_000
         }
-        // Playback alone also moves the clock, but only as fast as real time.
-        let played = Date().timeIntervalSince(beganSkip) * 1000
-        XCTAssertGreaterThan(skipped.milliseconds - before.milliseconds - played, 20_000, "The video did not jump")
         reveal(elapsed, in: app)
         XCTAssertNotEqual(elapsed.label, clockBefore, "The clock did not move")
         attach(app, "Skipped forward")
+
+        // The browser's WebView can keep exposing the fixture page's own Play button behind the receiver form.
+        press(app.collectionViews.buttons["Play"].firstMatch, in: app)
+        try waitForProgress(status, "Resume", item: first)
 
         let subtitles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subtitles on TV'")).firstMatch
         press(subtitles, in: app)
@@ -88,6 +84,9 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         openReceiver(video: 2, in: app)
         press(app.buttons["Add selected source to Multiview"], in: app)
         _ = try waitForStatus(status, "Multiview") { $0.phase == "Multiview" }
+        reveal(queueRow(1, in: app), in: app)
+        XCTAssertFalse(queueRow(1, in: app).isEnabled)
+        reveal(app.staticTexts["The queue waits until you exit Multiview."], in: app)
         attach(app, "Multiview remote")
         press(app.buttons["Exit Multiview"], in: app)
         try waitForProgress(status, "The queue resumes after Multiview", item: third)

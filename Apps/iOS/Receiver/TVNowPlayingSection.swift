@@ -6,6 +6,7 @@ struct TVNowPlayingSection: View {
     let model: NativeReceiverModel
     let status: ReceiverStatus
     @State private var confirmStop = false
+    @State private var isDragging = false
     @ScaledMetric(relativeTo: .title2) private var playIconSize: CGFloat = 40
 
     private var phase: ReceiverPhase? { ReceiverPhase(rawValue: status.phase) }
@@ -40,12 +41,14 @@ struct TVNowPlayingSection: View {
             if hasVideo || status.queueCount > 0 {
                 Button("Stop playback", systemImage: "stop.fill", role: .destructive) { confirmStop = true }
                     .confirmationDialog("Stop playback on the TV?", isPresented: $confirmStop, titleVisibility: .visible) {
-                        Button("Stop and Clear Queue", role: .destructive) { model.send(.stop) }
+                        Button(status.queueCount == 0 ? "Stop" : "Stop and Clear Queue", role: .destructive) { model.send(.stop) }
                         Button("Cancel", role: .cancel) {}
                     } message: {
-                        Text(status.queueCount == 1
-                            ? "This also clears the video in the TV queue."
-                            : "This also clears all \(status.queueCount) videos in the TV queue.")
+                        switch status.queueCount {
+                        case 0: Text("This stops every stream on the TV.")
+                        case 1: Text("This also clears the video in the TV queue.")
+                        default: Text("This also clears all \(status.queueCount) videos in the TV queue.")
+                        }
                     }
             }
         }
@@ -71,9 +74,16 @@ struct TVNowPlayingSection: View {
         let position = min(model.seek.displayedPosition, duration)
         return VStack(spacing: 4) {
             Slider(
-                value: Binding(get: { position }, set: { model.dragSeek(to: $0) }),
+                value: Binding(get: { position }, set: { target in
+                    model.dragSeek(to: target)
+                    // VoiceOver may change the value without a drag, and then nothing else would send it.
+                    if !isDragging { model.endSeek() }
+                }),
                 in: 0...duration,
-                onEditingChanged: { isEditing in if !isEditing { model.endSeek() } }
+                onEditingChanged: { isEditing in
+                    isDragging = isEditing
+                    if !isEditing { model.endSeek() }
+                }
             )
             .accessibilityLabel("Position")
             .accessibilityValue("\(Self.spoken(position)) of \(Self.spoken(duration))")
@@ -123,7 +133,7 @@ struct TVNowPlayingSection: View {
     private func control(_ title: String, _ image: String, size: CGFloat? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: image)
-                .font(size.map { .system(size: $0) } ?? .title2)
+                .font(size.map { Font.system(size: $0) } ?? .title2)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(.rect)
         }
