@@ -181,16 +181,7 @@ final class PlaybackController {
         let sourceID = source.id
         let sourceURL = source.url
         manifestTask = Task { [weak self] in
-            var request = URLRequest(url: sourceURL)
-            request.timeoutInterval = 15
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  !Task.isCancelled,
-                  data.count <= 2_000_000 else { return }
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return }
-            let baseURL = response.url ?? sourceURL
-            guard SafeURL.isNetworkMedia(baseURL),
-                  let text = String(data: data, encoding: .utf8) else { return }
-            let variants = HLSManifest.variants(in: text, relativeTo: baseURL)
+            let variants = await HLSManifest.fetchVariants(from: sourceURL)
             let ordered = PlaybackQualityPolicy.orderedVariants(variants)
             guard !Task.isCancelled, let self, self.queue.current?.id == sourceID else { return }
             self.orderedVariants = ordered
