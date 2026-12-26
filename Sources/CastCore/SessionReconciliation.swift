@@ -170,6 +170,8 @@ public struct ReceiverSessionAuthority: Sendable {
     public private(set) var queue: PlaybackQueue
     /// Index of the item the receiver is playing. The queue keeps earlier items.
     public private(set) var playbackIndex: Int
+    /// An ID survives a retry and ends with its item, so a repeated address gets a new one.
+    private var itemIDs: [MediaCandidate.ID: UUID] = [:]
     public private(set) var positionSeconds: Double
     public private(set) var lastUpdatedAt: Date
 
@@ -197,6 +199,22 @@ public struct ReceiverSessionAuthority: Sendable {
         self.maxRecordedOperations = max(1, maxRecordedOperations)
         self.maxQueueItems = max(1, maxQueueItems)
         self.lastUpdatedAt = now
+        refreshItemIDs()
+    }
+
+    public var currentItemID: UUID? { itemID(at: playbackIndex) }
+
+    public func itemID(at index: Int) -> UUID? {
+        queue.items.indices.contains(index) ? itemIDs[queue.items[index].id] : nil
+    }
+
+    private mutating func refreshItemIDs() {
+        let existing = itemIDs
+        itemIDs = Dictionary(uniqueKeysWithValues: queue.items.map { ($0.id, existing[$0.id] ?? UUID()) })
+    }
+
+    private func position(ofItem id: UUID) -> Int? {
+        queue.items.firstIndex { itemIDs[$0.id] == id }
     }
 
     public func snapshot(at now: Date? = nil) -> SessionSnapshot {
@@ -422,6 +440,7 @@ public struct ReceiverSessionAuthority: Sendable {
         let playingWasPrivate = queue.items.indices.contains(playbackIndex) && queue.items[playbackIndex].isPrivate
         let publicItemsBefore = queue.items.prefix(playbackIndex).count { !$0.isPrivate }
         queue.removePrivateItems()
+        refreshItemIDs()
         if let playingID, let newIndex = queue.items.firstIndex(where: { $0.id == playingID }) {
             playbackIndex = newIndex
         } else {
@@ -444,7 +463,9 @@ public struct ReceiverSessionAuthority: Sendable {
                 return (false, false)
             }
             queue.clear()
+            itemIDs = [:]
             queue.enqueue(candidate)
+            refreshItemIDs()
             queue.setPhase(.loading)
             playbackIndex = 0
             positionSeconds = 0
@@ -463,6 +484,7 @@ public struct ReceiverSessionAuthority: Sendable {
                 return (false, false)
             }
             let inserted = queue.enqueue(candidate)
+            refreshItemIDs()
             return (true, inserted)
 
         case .play:
@@ -481,6 +503,7 @@ public struct ReceiverSessionAuthority: Sendable {
 
         case .stop:
             queue.clear()
+            itemIDs = [:]
             playbackIndex = 0
             positionSeconds = 0
             return (true, true)
@@ -495,6 +518,7 @@ public struct ReceiverSessionAuthority: Sendable {
         case .removeCurrent:
             guard queue.items.indices.contains(playbackIndex) else { return (true, false) }
             queue.remove(id: queue.items[playbackIndex].id)
+            refreshItemIDs()
             if queue.items.isEmpty {
                 playbackIndex = 0
             } else if playbackIndex >= queue.items.count {
@@ -502,6 +526,27 @@ public struct ReceiverSessionAuthority: Sendable {
             }
             positionSeconds = 0
             if !queue.items.isEmpty { queue.setPhase(.loading) }
+            return (true, true)
+
+        case .playItem(let id):
+            // The item may just have gone, and the current one keeps playing where it is.
+            guard let index = position(ofItem: id), index != playbackIndex else { return (true, false) }
+            playbackIndex = index
+            positionSeconds = 0
+            queue.setPhase(.loading)
+            return (true, true)
+
+        case .removeItem(let id):
+            guard let index = position(ofItem: id) else { return (true, false) }
+            if index == playbackIndex { return applyMutation(.removeCurrent) }
+            queue.remove(id: queue.items[index].id)
+            refreshItemIDs()
+            if index < playbackIndex { playbackIndex -= 1 }
+            return (true, true)
+
+        case .selectSubtitle(let index):
+            guard queue.items.indices.contains(playbackIndex) else { return (true, false) }
+            if let index, !queue.items[playbackIndex].subtitles.indices.contains(index) { return (false, false) }
             return (true, true)
 
         case .retryCurrent:

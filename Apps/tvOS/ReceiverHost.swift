@@ -41,7 +41,8 @@ final class ReceiverHost {
     private var secret: PairingSecret?
     private(set) var sessionAuthority = ReceiverSessionAuthority(maxQueueItems: 100)
     private(set) var activeSubtitleText: String?
-    private var queueItemIDs: [String: UUID] = [:]
+    /// The chosen track of the current video. Each load starts on the first one.
+    private(set) var selectedSubtitleIndex: Int?
     /// Set when the queue moved on while Multiview hid its player, so the next item loads once the grid closes.
     private var queueLoadDeferred = false
     private var resumeTask: Task<Void, Never>?
@@ -105,11 +106,9 @@ final class ReceiverHost {
     private func isStillPlayingAlone(_ item: AVPlayerItem) -> Bool {
         !Task.isCancelled && !multiview.isActive && player.currentItem === item
     }
-    private func itemID(for candidate: MediaCandidate) -> UUID {
-        if let existing = queueItemIDs[candidate.id] { return existing }
-        let id = UUID()
-        queueItemIDs[candidate.id] = id
-        return id
+    private var currentCandidate: MediaCandidate? {
+        let items = sessionAuthority.queue.items
+        return items.indices.contains(sessionAuthority.playbackIndex) ? items[sessionAuthority.playbackIndex] : nil
     }
     private func loadCurrent() {
         queueLoadDeferred = false
@@ -127,6 +126,7 @@ final class ReceiverHost {
         hasMedia = true
         player.play()
         loadSubtitles(for: candidate.subtitles.first)
+        selectedSubtitleIndex = candidate.subtitles.isEmpty ? nil : 0
         recoverCurrentIfStalled()
     }
     private func recoverCurrentIfStalled() {
@@ -143,6 +143,7 @@ final class ReceiverHost {
         subtitleTask = nil
         subtitleCues = []
         activeSubtitleText = nil
+        selectedSubtitleIndex = nil
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
             self.timeObserver = nil
@@ -155,8 +156,7 @@ final class ReceiverHost {
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             Task { @MainActor in
                 guard let self else { return }
-                let seconds = time.seconds
-                self.activeSubtitleText = self.subtitleCues.first { seconds >= $0.startSeconds && seconds <= $0.endSeconds }?.text
+                self.showSubtitle(at: time.seconds)
             }
         }
         subtitleTask = Task { [weak self] in
@@ -164,8 +164,14 @@ final class ReceiverHost {
                   let cues = try? SubtitleConverter.cues(from: text, format: track.format),
                   !Task.isCancelled
             else { return }
-            self?.subtitleCues = cues
+            guard let self else { return }
+            self.subtitleCues = cues
+            // A paused player reports no time, so a newly chosen track would stay hidden.
+            self.showSubtitle(at: self.player.currentTime().seconds)
         }
+    }
+    private func showSubtitle(at seconds: Double) {
+        activeSubtitleText = subtitleCues.first { seconds >= $0.startSeconds && seconds <= $0.endSeconds }?.text
     }
     func start() {
         revoke()
@@ -305,8 +311,7 @@ final class ReceiverHost {
         clearSubtitles()
         sessionAuthority.markDisconnected()
         sessionAuthority.releaseOwnership()
-        // The public queue survives a revoke for an explicit retry, so only private items lose their IDs.
-        for item in sessionAuthority.queue.items where item.isPrivate { queueItemIDs.removeValue(forKey: item.id) }
+        // The public queue survives a revoke for an explicit retry.
         sessionAuthority.removePrivateItems()
         queueLoadDeferred = false
         player.isMuted = false
@@ -328,7 +333,6 @@ final class ReceiverHost {
         let items = sessionAuthority.queue.items
         let index = sessionAuthority.playbackIndex
         let currentWasPrivate = items.indices.contains(index) && items[index].isPrivate
-        for item in items where item.isPrivate { queueItemIDs.removeValue(forKey: item.id) }
         sessionAuthority.removePrivateItems()
         if currentWasPrivate {
             clearSubtitles()
@@ -417,6 +421,7 @@ final class ReceiverHost {
             }
         }
         let indexBefore = sessionAuthority.playbackIndex
+        let itemBefore = sessionAuthority.currentItemID
         let envelope = SessionCommandEnvelope(
             sessionID: targetSession,
             expectedRevision: isTakeover ? nil : metadata?.expectedRevision,
@@ -426,7 +431,7 @@ final class ReceiverHost {
         )
         if multiview.isActive {
             switch command {
-            case .next, .retryCurrent, .removeCurrent, .seek:
+            case .next, .retryCurrent, .removeCurrent, .seek, .playItem, .removeItem, .selectSubtitle:
                 // Queue navigation waits for Multiview to exit. Ownership and revision are still
                 // enforced, and the controller gets an explicit acknowledgement or rejection.
                 return sessionAuthority.acknowledgeWithoutApplying(envelope)
@@ -441,7 +446,6 @@ final class ReceiverHost {
         case .load:
             multiview.exit(preservingQueuePlayer: false)
             player.isMuted = false
-            queueItemIDs.removeAll()
             loadCurrent()
         case .enqueue:
             if player.currentItem == nil && !multiview.isActive, !sessionAuthority.queue.items.isEmpty {
@@ -451,9 +455,9 @@ final class ReceiverHost {
         case .addView(let url, let title, let isPrivate):
             let primary: MultiviewTile?
             let playingIndex = sessionAuthority.playbackIndex
-            if sessionAuthority.queue.items.indices.contains(playingIndex), player.currentItem != nil {
+            if let id = sessionAuthority.currentItemID, player.currentItem != nil {
                 let entry = sessionAuthority.queue.items[playingIndex]
-                primary = MultiviewTile(id: itemID(for: entry), url: entry.url, title: entry.title, player: player, usesQueuePlayer: true, isPrivate: entry.isPrivate)
+                primary = MultiviewTile(id: id, url: entry.url, title: entry.title, player: player, usesQueuePlayer: true, isPrivate: entry.isPrivate)
             } else { primary = nil }
             multiview.add(url: url, title: title, isPrivate: isPrivate, primary: primary)
         case .removeView(let id):
@@ -464,8 +468,15 @@ final class ReceiverHost {
         case .restoreGrid: multiview.restoreGrid()
         case .retryView(let id): multiview.retry(id)
         case .exitMultiview: if multiview.isActive { exitMultiview() } // A repeated exit must not forget a pause.
-        case .next:
+        case .next, .playItem:
             if sessionAuthority.playbackIndex != indexBefore { loadCurrent() }
+        case .removeItem:
+            // Removing an earlier item moves the index, but the same video keeps playing.
+            if sessionAuthority.currentItemID != itemBefore { loadCurrent() }
+        case .selectSubtitle(let index):
+            guard let candidate = currentCandidate else { break }
+            loadSubtitles(for: index.map { candidate.subtitles[$0] })
+            selectedSubtitleIndex = index
         case .retryCurrent: loadCurrent()
         case .removeCurrent:
             loadCurrent()
@@ -478,7 +489,6 @@ final class ReceiverHost {
             recovery.cancel()
             multiview.exit(preservingQueuePlayer: false)
             clearSubtitles()
-            queueItemIDs.removeAll()
             player.isMuted = false
             player.pause()
             player.replaceCurrentItem(with: nil)
@@ -520,7 +530,7 @@ final class ReceiverHost {
         if items.indices.contains(sessionAuthority.playbackIndex) {
             let current = items[sessionAuthority.playbackIndex]
             result.currentTitle = redact && current.isPrivate ? Self.redactedTitle : current.title
-            result.currentID = itemID(for: current)
+            result.currentID = sessionAuthority.currentItemID
         }
         return result
     }
