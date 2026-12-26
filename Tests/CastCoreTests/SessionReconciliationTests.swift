@@ -535,6 +535,91 @@ private func makeCursorAuthority(_ items: [(name: String, isPrivate: Bool)], pla
     return authority
 }
 
+@discardableResult
+private func send(_ command: ReceiverCommand, to authority: inout ReceiverSessionAuthority, as controller: String = "phone",
+                  expecting revision: SessionRevision? = nil) -> SessionResponseOutcome {
+    authority.apply(SessionCommandEnvelope(
+        sessionID: authority.sessionID, expectedRevision: revision, controllerID: ControllerID(controller), command: command)).outcome
+}
+
+@Test func jumpingBackKeepsTheQueueAndRemovingAnotherItemKeepsPlayback() throws {
+    var authority = try makeCursorAuthority([("a", false), ("b", false), ("c", false)], playing: 2)
+    let ids = try (0..<3).map { try #require(authority.itemID(at: $0)) }
+    #expect(Set(ids).count == 3)
+
+    #expect(send(.playItem(ids[0]), to: &authority) == .applied)
+    #expect(authority.playbackIndex == 0)
+    #expect(authority.positionSeconds == 0)
+    #expect(authority.queue.items.map(\.title) == ["a", "b", "c"])
+
+    send(.seek(12), to: &authority)
+    #expect(send(.removeItem(ids[1]), to: &authority) == .applied)
+    #expect(authority.queue.items.map(\.title) == ["a", "c"])
+    #expect(authority.currentItemID == ids[0])
+    #expect(authority.positionSeconds == 12)
+
+    // Removing an earlier item moves the index but not the video.
+    send(.playItem(ids[2]), to: &authority)
+    send(.seek(7), to: &authority)
+    send(.removeItem(ids[0]), to: &authority)
+    #expect(authority.playbackIndex == 0)
+    #expect(authority.currentItemID == ids[2])
+    #expect(authority.positionSeconds == 7)
+
+    send(.removeItem(ids[2]), to: &authority)
+    #expect(authority.queue.items.isEmpty)
+    #expect(authority.currentItemID == nil)
+}
+
+@Test func jumpToTheCurrentOrAMissingItemChangesNothing() throws {
+    var authority = try makeCursorAuthority([("a", false), ("b", false)], playing: 1)
+    let revision = authority.revision
+    let current = try #require(authority.currentItemID)
+    #expect(send(.playItem(current), to: &authority) == .applied)
+    #expect(send(.playItem(UUID()), to: &authority) == .applied)
+    #expect(send(.removeItem(UUID()), to: &authority) == .applied)
+    #expect(authority.revision == revision)
+    #expect(authority.playbackIndex == 1)
+    #expect(authority.positionSeconds == 30)
+}
+
+@Test func itemCommandsKeepOwnershipAndRevisionRules() throws {
+    var authority = try makeCursorAuthority([("a", false), ("b", false)], playing: 0)
+    let second = try #require(authority.itemID(at: 1))
+    let current = authority.revision
+    for command in [ReceiverCommand.playItem(second), .removeItem(second), .selectSubtitle(nil)] {
+        #expect(send(command, to: &authority, as: "other") == .rejected(.controllerConflict(
+            activeController: ControllerID("phone"), requestingController: ControllerID("other"))))
+        #expect(send(command, to: &authority, expecting: .initial) == .rejected(.staleRevision(current: current, expected: .initial)))
+    }
+    #expect(authority.playbackIndex == 0)
+    #expect(authority.queue.items.count == 2)
+}
+
+@Test func itemIDsSurviveRetryAndEndWithTheirItem() throws {
+    var authority = try makeCursorAuthority([("a", false), ("b", false)], playing: 0)
+    let first = try #require(authority.currentItemID)
+    send(.retryCurrent, to: &authority)
+    #expect(authority.currentItemID == first)
+    send(.removeItem(first), to: &authority)
+    let url = try #require(URL(string: "https://example.org/a.mp4"))
+    send(.enqueue(url, title: "a"), to: &authority)
+    #expect(authority.itemID(at: 1) != nil)
+    #expect(authority.itemID(at: 1) != first)
+}
+
+@Test func subtitleChoiceMustNameATrackOfTheCurrentItem() throws {
+    var authority = ReceiverSessionAuthority()
+    let url = try #require(URL(string: "https://example.org/a.mp4"))
+    let tracks = try ["en", "es"].map {
+        ReceiverSubtitle(url: try #require(URL(string: "https://example.org/\($0).vtt")), language: $0, label: $0)
+    }
+    send(.load(url, title: "a", subtitles: tracks), to: &authority)
+    #expect(send(.selectSubtitle(1), to: &authority) == .applied)
+    #expect(send(.selectSubtitle(nil), to: &authority) == .applied)
+    #expect(send(.selectSubtitle(2), to: &authority) == .rejected(.invalidCommand))
+}
+
 @Test func removingThePlayingPrivateItemContinuesWithTheNextPublicOne() throws {
     var skipping = try makeCursorAuthority([("p1", true), ("p2", true), ("a", false), ("b", false)], playing: 1)
     skipping.removePrivateItems()

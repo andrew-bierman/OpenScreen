@@ -267,6 +267,66 @@ final class ReceiverHostTests: XCTestCase {
         XCTAssertEqual(host.status().queueCount, 1)
     }
 
+    func testJumpKeepsTheQueueAndRemovingAnotherItemKeepsTheVideo() throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        for (index, name) in ["A", "B", "C"].enumerated() {
+            host.execute(index == 0 ? .load(try source(name), title: name) : .enqueue(try source(name), title: name))
+        }
+        let ids = try (0..<3).map { try XCTUnwrap(host.sessionAuthority.itemID(at: $0)) }
+        host.execute(.playItem(ids[2]))
+        XCTAssertEqual(host.status().currentTitle, "C")
+        host.execute(.playItem(ids[0]))
+        XCTAssertEqual(host.status().currentTitle, "A")
+        XCTAssertEqual(host.status().queueCount, 3)
+        let playing = try XCTUnwrap(host.player.currentItem)
+        XCTAssertEqual((playing.asset as? AVURLAsset)?.url, try source("A"))
+
+        host.execute(.playItem(ids[0]))
+        XCTAssertTrue(host.player.currentItem === playing, "Jumping to the current video must not restart it")
+        host.execute(.removeItem(ids[1]))
+        XCTAssertTrue(host.player.currentItem === playing, "Removing another video must not interrupt this one")
+        XCTAssertEqual(host.status().queueCount, 2)
+
+        host.execute(.removeItem(ids[0]))
+        XCTAssertEqual(host.status().currentTitle, "C")
+        XCTAssertEqual((host.player.currentItem?.asset as? AVURLAsset)?.url, try source("C"))
+        host.execute(.removeItem(ids[2]))
+        XCTAssertNil(host.player.currentItem)
+        XCTAssertEqual(host.status().queueCount, 0)
+    }
+
+    func testChosenSubtitleShowsAndTheNextVideoStartsOnItsOwnDefault() async throws {
+        SubtitleSource.allowsLocalFixtures = true
+        defer { SubtitleSource.allowsLocalFixtures = false }
+        let host = ReceiverHost(legacyPairingForTests: true)
+        host.observeEnd()
+        defer { host.revoke() }
+        let tracks = try ["en", "es"].map {
+            ReceiverSubtitle(url: try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/captions-\($0).vtt")), language: $0, label: $0)
+        }
+        let long = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/long.m3u8"))
+        host.execute(.load(long, title: "First", subtitles: tracks))
+        host.execute(.enqueue(try fixture("second"), title: "Second", subtitles: tracks))
+        host.execute(.enqueue(try fixture("third"), title: "Third"))
+        try await wait(for: "First track shows") { host.activeSubtitleText == "English fixture caption" }
+        XCTAssertEqual(host.selectedSubtitleIndex, 0)
+
+        host.execute(.selectSubtitle(1))
+        XCTAssertEqual(host.selectedSubtitleIndex, 1)
+        try await wait(for: "Second track shows") { host.activeSubtitleText == "Subtítulo de prueba" }
+        host.execute(.selectSubtitle(nil))
+        XCTAssertNil(host.activeSubtitleText)
+        XCTAssertNil(host.selectedSubtitleIndex)
+
+        host.execute(.next)
+        XCTAssertEqual(host.selectedSubtitleIndex, 0, "A choice belongs to one video")
+        try await wait(for: "The next video shows its first track") { host.activeSubtitleText == "English fixture caption" }
+        host.execute(.next)
+        XCTAssertNil(host.selectedSubtitleIndex)
+        XCTAssertNil(host.activeSubtitleText)
+    }
+
     func testSessionAuthorityEnforcesControllerOwnershipAndPrivacy() throws {
         let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }

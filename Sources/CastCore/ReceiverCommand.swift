@@ -42,6 +42,12 @@ public enum ReceiverCommand: Codable, Equatable, Sendable, CustomStringConvertib
     case next
     case retryCurrent
     case removeCurrent
+    // Older receivers close the connection on a command they do not know. Send these three only to a
+    // receiver whose status includes its queue.
+    case playItem(UUID)
+    case removeItem(UUID)
+    /// An index into the current item's subtitles, or nil for none.
+    case selectSubtitle(Int?)
     case play
     case pause
     case seek(Double)
@@ -51,6 +57,7 @@ public enum ReceiverCommand: Codable, Equatable, Sendable, CustomStringConvertib
     private enum CodingKeys: String, CodingKey {
         case load, enqueue, addView, removeView, focusAudio, expandView, retryView
         case restoreGrid, exitMultiview, next, retryCurrent, removeCurrent, play, pause, seek, stop, status
+        case playItem, removeItem, selectSubtitle
     }
 
     private enum MediaPayloadKeys: String, CodingKey {
@@ -120,6 +127,15 @@ public enum ReceiverCommand: Codable, Equatable, Sendable, CustomStringConvertib
         case .removeCurrent:
             _ = try container.decode(EmptyPayload.self, forKey: .removeCurrent)
             self = .removeCurrent
+        case .playItem:
+            let nested = try container.nestedContainer(keyedBy: SingleValueKeys.self, forKey: .playItem)
+            self = .playItem(try nested.decode(UUID.self, forKey: ._0))
+        case .removeItem:
+            let nested = try container.nestedContainer(keyedBy: SingleValueKeys.self, forKey: .removeItem)
+            self = .removeItem(try nested.decode(UUID.self, forKey: ._0))
+        case .selectSubtitle:
+            let nested = try container.nestedContainer(keyedBy: SingleValueKeys.self, forKey: .selectSubtitle)
+            self = .selectSubtitle(try nested.decodeIfPresent(Int.self, forKey: ._0))
         case .play:
             _ = try container.decode(EmptyPayload.self, forKey: .play)
             self = .play
@@ -180,6 +196,15 @@ public enum ReceiverCommand: Codable, Equatable, Sendable, CustomStringConvertib
             try container.encode(EmptyPayload(), forKey: .retryCurrent)
         case .removeCurrent:
             try container.encode(EmptyPayload(), forKey: .removeCurrent)
+        case .playItem(let id):
+            var nested = container.nestedContainer(keyedBy: SingleValueKeys.self, forKey: .playItem)
+            try nested.encode(id, forKey: ._0)
+        case .removeItem(let id):
+            var nested = container.nestedContainer(keyedBy: SingleValueKeys.self, forKey: .removeItem)
+            try nested.encode(id, forKey: ._0)
+        case .selectSubtitle(let index):
+            var nested = container.nestedContainer(keyedBy: SingleValueKeys.self, forKey: .selectSubtitle)
+            try nested.encodeIfPresent(index, forKey: ._0)
         case .play:
             try container.encode(EmptyPayload(), forKey: .play)
         case .pause:
@@ -194,16 +219,19 @@ public enum ReceiverCommand: Codable, Equatable, Sendable, CustomStringConvertib
         }
     }
 
+    private static let maxSubtitles = 16
+
     public var isValid: Bool {
         switch self {
         case .load(let url, let title, _, let subtitles), .enqueue(let url, let title, _, let subtitles):
             SafeURL.isNetworkMedia(url)
                 && title.utf8.count <= 2048
-                && subtitles.count <= 16
+                && subtitles.count <= Self.maxSubtitles
                 && subtitles.allSatisfy { $0.subtitleTrack != nil }
         case .addView(let url, let title, _):
             SafeURL.isNetworkMedia(url) && title.utf8.count <= 2048
         case .seek(let value): value.isFinite && value >= 0 && value <= 31_536_000
+        case .selectSubtitle(let index): index.map { (0..<Self.maxSubtitles).contains($0) } ?? true
         default: true
         }
     }
@@ -221,6 +249,9 @@ public enum ReceiverCommand: Codable, Equatable, Sendable, CustomStringConvertib
         case .next: "next"
         case .retryCurrent: "retryCurrent"
         case .removeCurrent: "removeCurrent"
+        case .playItem(let id): "playItem(\(id))"
+        case .removeItem(let id): "removeItem(\(id))"
+        case .selectSubtitle(let index): "selectSubtitle(\(index.map(String.init) ?? "off"))"
         case .play: "play"
         case .pause: "pause"
         case .seek(let value): "seek(\(value))"
