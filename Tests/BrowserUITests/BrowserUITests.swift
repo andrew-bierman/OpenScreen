@@ -1,19 +1,9 @@
 import XCTest
 
 @MainActor final class BrowserUITests: XCTestCase {
-    /// The first page load after a simulator boots can stall: `Media: 0` outlasted a 300 s wait in run 51717706646,
-    /// and every later launch in that run found the video. Absorb that load here, without asserting,
-    /// so each test still requires discovery from its own launch.
     override class func setUp() {
         super.setUp()
-        MainActor.assumeIsolated {
-            let app = XCUIApplication()
-            app.launchArguments = ["--fixture-url", "http://127.0.0.1:8765/dynamic"]
-            app.launch()
-            _ = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'"))
-                .firstMatch.waitForExistence(timeout: 240)
-            app.terminate()
-        }
+        MainActor.assumeIsolated { WebKitWarmUp.run() }
     }
 
     private func launchWithVideo(_ extraArguments: [String] = [], page: String = "dynamic") -> XCUIApplication {
@@ -140,13 +130,40 @@ import XCTest
 
     func testPrivatePlaybackIsCoveredWhileTheAppIsInactive() {
         let app = launchWithPrivatePlayback()
-        // Notification Center makes the app inactive without leaving it, as the app switcher does.
+        let cover = app.staticTexts["Private playback"]
+        XCTAssertFalse(cover.exists)
+        makeInactive()
+        XCTAssertTrue(cover.waitForExistence(timeout: 10))
+        let covered = XCTAttachment(screenshot: app.screenshot()); covered.name = "Covered private playback"; covered.lifetime = .keepAlways; add(covered)
+        leaveAndReturn(app)
+        XCTAssertTrue(cover.waitForNonExistence(timeout: 10))
+    }
+
+    func testFullScreenPrivatePlaybackIsCoveredWhileTheAppIsInactive() {
+        let app = launchWithPrivatePlayback()
+        let done = app.navigationBars["Now Playing"].buttons["Done"]
+        let fullScreen = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'full screen'")).firstMatch
+        // The player hides its controls while it plays. A tap on the picture brings them back.
+        for _ in 0..<5 where !fullScreen.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+            _ = fullScreen.waitForExistence(timeout: 3)
+        }
+        tap(fullScreen)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 10) || !done.isHittable)
+        makeInactive()
+        XCTAssertTrue(app.staticTexts["Private playback"].waitForExistence(timeout: 10))
+        let covered = XCTAttachment(screenshot: app.screenshot()); covered.name = "Covered full-screen playback"; covered.lifetime = .keepAlways; add(covered)
+        // Leaving closes the full-screen player too, not only the sheet under it.
+        leaveAndReturn(app)
+        XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Tabs"].isHittable)
+    }
+
+    /// Notification Center makes the app inactive without leaving it, as the app switcher does.
+    private func makeInactive() {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0))
             .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.8)))
-        XCTAssertTrue(app.staticTexts["Private playback"].waitForExistence(timeout: 10))
-        let covered = XCTAttachment(screenshot: app.screenshot()); covered.name = "Covered private playback"; covered.lifetime = .keepAlways; add(covered)
-        XCUIDevice.shared.press(.home)
     }
 
     func testLeavingTheAppKeepsNormalPlayback() {
