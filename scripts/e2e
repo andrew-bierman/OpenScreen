@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Exercise browser and receiver journeys on disposable Apple simulators."""
+"""Exercise browser and receiver journeys on disposable Apple simulators.
+
+The core lane runs the iPhone and Apple TV journeys. The layouts lane runs the same app on an iPad.
+Without --lane, both run.
+"""
+import argparse
+from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
 import json
 import os
@@ -19,26 +25,70 @@ def sim(*args):
     return subprocess.check_output(["xcrun", "simctl", *args], text=True).strip()
 
 
-def run_tests(root, scratch, platform):
-    tv = platform == "tvOS"
-    scheme = "OpenScreenTV" if tv else "OpenScreen"
-    model = "Apple-TV-4K-3rd-generation-1080p" if tv else "iPhone-16-Pro-Max"
-    if tv:
-        # The external sender scenario needs the separately coordinated two-device run.
-        suites = ["TVUITests/MultiviewUITests/testActualGridKeepsFourLiveStreamsPlayingAcrossExpandAndRestore"]
-        expected = 1
-    else:
-        suites = ["BrowserUITests/BrowserUITests", "BrowserIntegrationTests/MediaFixturePlaybackTests",
-                  "BrowserIntegrationTests/PlaybackTests"]
-        files = ["BrowserUITests/BrowserUITests.swift", "PlaybackIntegrationTests/PlaybackTests.swift"]
-        expected = sum(len(re.findall(r"^\s*func (test\w+)\(", (root / "Tests" / file).read_text(), re.M))
-                       for file in files)
-    result = scratch / f"{scheme}.xcresult"
+DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType."
+LANES = ("core", "layouts")
+
+
+@dataclass(frozen=True)
+class Run:
+    name: str
+    platform: str
+    scheme: str
+    models: tuple  # In order of preference. The first one that the installed runtimes support is used.
+    suites: tuple
+    expected: int
+
+
+def count_tests(root, *files):
+    return sum(len(re.findall(r"^\s*func (test\w+)\(", (root / "Tests" / file).read_text(), re.M))
+               for file in files)
+
+
+def lane_plan(root, lane=None):
+    """The test runs of one lane, or of every lane."""
+    lanes = {
+        "core": (
+            Run("iPhone", "iOS", "OpenScreen", ("iPhone-16-Pro-Max",),
+                ("BrowserUITests/BrowserUITests", "BrowserIntegrationTests/MediaFixturePlaybackTests",
+                 "BrowserIntegrationTests/PlaybackTests"),
+                count_tests(root, "BrowserUITests/BrowserUITests.swift", "PlaybackIntegrationTests/PlaybackTests.swift")),
+            # The external sender scenario needs the separately coordinated two-device run.
+            Run("AppleTV", "tvOS", "OpenScreenTV", ("Apple-TV-4K-3rd-generation-1080p",),
+                ("TVUITests/MultiviewUITests/testActualGridKeepsFourLiveStreamsPlayingAcrossExpandAndRestore",), 1),
+        ),
+        "layouts": (
+            Run("iPad", "iOS", "OpenScreen",
+                ("iPad-Pro-13-inch-M5-12GB", "iPad-Pro-13-inch-M4-8GB", "iPad-Pro-11-inch-M4-8GB", "iPad-A16"),
+                ("BrowserUITests/RegularWidthUITests",),
+                count_tests(root, "BrowserUITests/RegularWidthUITests.swift")),
+        ),
+    }
+    return [run for name in LANES if lane in (None, name) for run in lanes[name]]
+
+
+def choose_device(runtimes, platform, models, pinned=None):
+    """The device type and runtime for the first model that an installed runtime lists as supported."""
+    usable = [runtime for runtime in runtimes
+              if runtime.get("isAvailable") and runtime.get("platform") == platform
+              and pinned in (None, runtime["identifier"])]
+    usable.sort(key=lambda runtime: [int(part) for part in runtime["version"].split(".")], reverse=True)
+    for model in models:
+        for runtime in usable:
+            if any(device["identifier"] == DEVICE_TYPE + model for device in runtime["supportedDeviceTypes"]):
+                return DEVICE_TYPE + model, runtime["identifier"]
+    installed = ", ".join(runtime["identifier"] for runtime in usable) or "none"
+    raise RuntimeError(f"No installed {platform} runtime supports {' or '.join(models)}. Usable runtimes: {installed}")
+
+
+def run_tests(root, scratch, run, results=None):
+    tv = run.platform == "tvOS"
+    platform, scheme, expected = run.platform, run.scheme, run.expected
+    result = scratch / f"{run.name}.xcresult"
     derived = scratch / scheme
-    print(f"Running {expected} {platform} tests", flush=True)
-    runtime = os.getenv(platform.upper() + "_RUNTIME")
-    device = sim("create", f"OpenScreen-E2E-{platform}", "com.apple.CoreSimulator.SimDeviceType." + model,
-                 *([runtime] if runtime else []))
+    runtimes = json.loads(sim("list", "runtimes", "-j"))["runtimes"]
+    model, runtime = choose_device(runtimes, platform, run.models, os.getenv(platform.upper() + "_RUNTIME") or None)
+    print(f"Running {expected} {run.name} tests on {model.removeprefix(DEVICE_TYPE)}, {runtime}", flush=True)
+    device = sim("create", f"OpenScreen-E2E-{run.name}", model, runtime)
     try:
         build = [
             "nice", "-n", "10", "xcodebuild", "-jobs", "3", "-quiet",
@@ -69,7 +119,9 @@ def run_tests(root, scratch, platform):
                         # The BrowserUITests library journey spends most of its time in WebKit
                         # first-load waits and hit the 300 s cap on a loaded CI runner.
                         "-default-test-execution-time-allowance", "600",
-                        *[f"-only-testing:{suite}" for suite in suites]], cwd=root)
+                        *[f"-only-testing:{suite}" for suite in run.suites]], cwd=root)
+        if results and result.exists():
+            shutil.copytree(result, results / result.name)
         if not result.exists():
             tests.check_returncode()
         summary = json.loads(subprocess.check_output([
@@ -80,8 +132,8 @@ def run_tests(root, scratch, platform):
             # The temporary result bundle is removed at exit. Preserve XCTest diagnostics in CI.
             print(json.dumps(summary, indent=2), flush=True)
             tests.check_returncode()
-            raise RuntimeError(f"{platform}: expected {expected} passes with no skips or failures")
-        print(f"{platform}: {expected} passed", flush=True)
+            raise RuntimeError(f"{run.name}: expected {expected} passes with no skips or failures")
+        print(f"{run.name}: {expected} passed", flush=True)
     finally:
         subprocess.run(["xcrun", "simctl", "shutdown", device], check=False)
         sim("delete", device)
@@ -91,34 +143,45 @@ def interrupt(signum, frame):
     raise SystemExit(128 + signum)
 
 
-if not shutil.which("xcodebuild") or not shutil.which("xcrun"):
-    raise SystemExit("Requires macOS with Xcode and iOS and tvOS Simulator runtimes")
-signal.signal(signal.SIGTERM, interrupt)
-root = Path(__file__).resolve().parents[1]
-cache = (Path.home() / "Library/Developer/Xcode/DerivedData").resolve() / "OpenScreen-e2e"
-cache.mkdir(parents=True, exist_ok=True)
-with tempfile.TemporaryDirectory(dir=cache) as directory:
-    scratch = Path(directory)
-    os.environ["TMPDIR"] = directory
-    # XcodeGen writes plists as well as the project. Keep both out of the checkout.
-    root = shutil.copytree(root, scratch / "source", ignore=shutil.ignore_patterns(
-        ".git", ".build", "DerivedData*", "OpenScreen.xcodeproj", "node_modules", "artifacts", "target"))
-    subprocess.run(["python3", "scripts/generate-project.py"], cwd=root, check=True)
-    handler = runpy.run_path(str(root / "scripts/serve-fixtures.py"))["Handler"]
-    # Bind synchronously. Never exercise another process's fixture server.
-    with ThreadingHTTPServer(("127.0.0.1", 8765), handler) as server:
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            failures = []
-            for platform in ("iOS", "tvOS"):
-                try:
-                    run_tests(root, scratch, platform)
-                except Exception:
-                    traceback.print_exc()
-                    failures.append(platform)
-            if failures:
-                raise SystemExit("Failed platforms: " + ", ".join(failures))
-        finally:
-            server.shutdown()
-            thread.join()
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--lane", choices=LANES, help="run one lane instead of both")
+    parser.add_argument("--results", type=Path, help="keep the XCTest result bundles in this directory")
+    options = parser.parse_args()
+    if options.results and options.results.exists():
+        parser.error(f"{options.results} already exists")
+    if not shutil.which("xcodebuild") or not shutil.which("xcrun"):
+        raise SystemExit("Requires macOS with Xcode and iOS and tvOS Simulator runtimes")
+    signal.signal(signal.SIGTERM, interrupt)
+    root = Path(__file__).resolve().parents[1]
+    cache = (Path.home() / "Library/Developer/Xcode/DerivedData").resolve() / "OpenScreen-e2e"
+    cache.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=cache) as directory:
+        scratch = Path(directory)
+        os.environ["TMPDIR"] = directory
+        # XcodeGen writes plists as well as the project. Keep both out of the checkout.
+        root = shutil.copytree(root, scratch / "source", ignore=shutil.ignore_patterns(
+            ".git", ".build", "DerivedData*", "OpenScreen.xcodeproj", "node_modules", "artifacts", "target"))
+        subprocess.run(["python3", "scripts/generate-project.py"], cwd=root, check=True)
+        handler = runpy.run_path(str(root / "scripts/serve-fixtures.py"))["Handler"]
+        # Bind synchronously. Never exercise another process's fixture server.
+        with ThreadingHTTPServer(("127.0.0.1", 8765), handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                failures = []
+                for run in lane_plan(root, options.lane):
+                    try:
+                        run_tests(root, scratch, run, options.results)
+                    except Exception:
+                        traceback.print_exc()
+                        failures.append(run.name)
+                if failures:
+                    raise SystemExit("Failed runs: " + ", ".join(failures))
+            finally:
+                server.shutdown()
+                thread.join()
+
+
+if __name__ == "__main__":
+    main()
