@@ -167,7 +167,7 @@ public struct ReceiverSessionAuthority: Sendable {
     public private(set) var sessionID: SessionID
     public private(set) var revision: SessionRevision
     public private(set) var activeControllerID: ControllerID?
-    public private(set) var queue: PlaybackQueue
+    public private(set) var queue: PlaybackQueue { didSet { refreshItemIDs() } }
     /// Index of the item the receiver is playing. The queue keeps earlier items.
     public private(set) var playbackIndex: Int
     /// An ID survives a retry and ends with its item, so a repeated address gets a new one.
@@ -440,7 +440,6 @@ public struct ReceiverSessionAuthority: Sendable {
         let playingWasPrivate = queue.items.indices.contains(playbackIndex) && queue.items[playbackIndex].isPrivate
         let publicItemsBefore = queue.items.prefix(playbackIndex).count { !$0.isPrivate }
         queue.removePrivateItems()
-        refreshItemIDs()
         if let playingID, let newIndex = queue.items.firstIndex(where: { $0.id == playingID }) {
             playbackIndex = newIndex
         } else {
@@ -463,9 +462,7 @@ public struct ReceiverSessionAuthority: Sendable {
                 return (false, false)
             }
             queue.clear()
-            itemIDs = [:]
             queue.enqueue(candidate)
-            refreshItemIDs()
             queue.setPhase(.loading)
             playbackIndex = 0
             positionSeconds = 0
@@ -484,7 +481,6 @@ public struct ReceiverSessionAuthority: Sendable {
                 return (false, false)
             }
             let inserted = queue.enqueue(candidate)
-            refreshItemIDs()
             return (true, inserted)
 
         case .play:
@@ -503,7 +499,6 @@ public struct ReceiverSessionAuthority: Sendable {
 
         case .stop:
             queue.clear()
-            itemIDs = [:]
             playbackIndex = 0
             positionSeconds = 0
             return (true, true)
@@ -518,7 +513,6 @@ public struct ReceiverSessionAuthority: Sendable {
         case .removeCurrent:
             guard queue.items.indices.contains(playbackIndex) else { return (true, false) }
             queue.remove(id: queue.items[playbackIndex].id)
-            refreshItemIDs()
             if queue.items.isEmpty {
                 playbackIndex = 0
             } else if playbackIndex >= queue.items.count {
@@ -540,7 +534,6 @@ public struct ReceiverSessionAuthority: Sendable {
             guard let index = position(ofItem: id) else { return (true, false) }
             if index == playbackIndex { return applyMutation(.removeCurrent) }
             queue.remove(id: queue.items[index].id)
-            refreshItemIDs()
             if index < playbackIndex { playbackIndex -= 1 }
             return (true, true)
 
