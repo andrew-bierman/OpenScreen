@@ -87,40 +87,11 @@ struct NativeReceiverView: View {
                             .accessibilityHint("Takes over playback control of this TV from the other phone")
                         }
                     }
-                    Section("TV playback") {
-                        if let status = model.status {
-                            Text("\(status.queueCount) items in TV queue")
-                            if let title = status.currentTitle { Text(title).font(.headline) }
-                        }
-                        Button("Play") { model.send(.play) }
-                        Button("Pause") { model.send(.pause) }
-                        if let duration = model.status?.duration, model.status?.tiles == nil {
-                            Slider(value: $model.seekPosition, in: 0...duration)
-                                .accessibilityLabel("Seek position in seconds")
-                            Button("Seek") { model.send(.seek(model.seekPosition)) }
-                        } else {
-                            Text("Live or unknown duration: seeking unavailable.")
-                        }
-                        if let candidate {
-                            Button("Play selected source (replace TV queue)") {
-                                model.sendSource(candidate, enqueue: false)
-                            }
-                            Button("Add selected source to TV queue") {
-                                model.sendSource(candidate, enqueue: true)
-                            }
-                            if let limit = model.status?.multiviewLimit {
-                                Button("Add selected source to Multiview") {
-                                    model.send(
-                                        .addView(candidate.url, title: candidate.title, isPrivate: candidate.isPrivate),
-                                        isPrivate: candidate.isPrivate)
-                                }
-                                .disabled((model.status?.tiles?.count ?? 0) >= limit)
-                                Text(
-                                    "Up to \(limit) independent streams. Device and source limits may reduce playback capacity."
-                                )
-                            }
-                        }
+                    if let status = model.status {
+                        TVNowPlayingSection(model: model, status: status)
+                        TVQueueSection(model: model, status: status)
                     }
+                    if let candidate { selectedSource(candidate) }
                     if let tiles = model.status?.tiles {
                         Section("Multiview") {
                             Text(
@@ -151,13 +122,6 @@ struct NativeReceiverView: View {
                         }
                     }
                     Section {
-                        if model.status?.tiles == nil {
-                            Button("Next queued source") { model.send(.next) }
-                            Button("Retry current source") { model.send(.retryCurrent) }
-                            Button("Remove current source", role: .destructive) {
-                                model.send(.removeCurrent)
-                            }
-                        }
                         Button("Continue browsing") { onClose() }
                         Button("Disconnect") { model.cancelPairing() }
                         Button("Forget this TV", role: .destructive) { tvToForget = nil; confirmForget = true }
@@ -190,6 +154,24 @@ struct NativeReceiverView: View {
                 }
             } message: {
                 Text("Connecting again will require approval on the TV.")
+            }
+        }
+    }
+
+    private func selectedSource(_ candidate: MediaCandidate) -> some View {
+        Section("Selected on this phone") {
+            Text(candidate.title.isEmpty ? "Video" : candidate.title).font(.headline).lineLimit(3)
+            Button("Play selected source (replace TV queue)") { model.sendSource(candidate, enqueue: false) }
+            Button("Add selected source to TV queue") { model.sendSource(candidate, enqueue: true) }
+            if let limit = model.status?.multiviewLimit {
+                Button("Add selected source to Multiview") {
+                    model.send(
+                        .addView(candidate.url, title: candidate.title, isPrivate: candidate.isPrivate),
+                        isPrivate: candidate.isPrivate)
+                }
+                .disabled((model.status?.tiles?.count ?? 0) >= limit)
+                Text("Up to \(limit) independent streams. Device and source limits may reduce playback capacity.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         }
     }
