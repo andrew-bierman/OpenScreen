@@ -60,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
     def respond(self, body):
         parts = urlsplit(self.path)
         path = parts.path
-        query = parse_qs(parts.query)
+        query = parse_qs(parts.query, keep_blank_values=True)
         if path == '/redirect':
             self.send_response(302); self.send_header('Location', '/media/sample.mp4'); self.end_headers(); return
         if path == '/redirect-chain':
@@ -103,6 +103,21 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/live': data=PAGE.replace(b'/media/sample.mp4',b'/media/live.m3u8')
         elif path == '/dynamic': data=PAGE.replace(b'<video controls playsinline preload="metadata" src="/media/sample.mp4"></video>', b'<div id="mount"></div><script>setTimeout(()=>{let v=document.createElement("video");v.controls=true;v.src="/media/sample.mp4?dynamic=1";document.querySelector("#mount").append(v)},500)</script>')
         elif path == '/long': data=PAGE.replace(b'/media/sample.mp4',b'/media/long.m3u8')
+        elif path == '/captioned':
+            # ?late=tracks or ?late=source delays that part, so either can reach the app first.
+            late = query.get('late', [''])[0]
+            source = ' src="/media/long.m3u8"' if late != 'source' else ''
+            tracks = ''.join(f'<track kind="captions" srclang="{code}" label="{name}" src="/media/captions-{code}.vtt">'
+                             for code, name in (('en', 'English'), ('es', 'Spanish')))
+            change = {'tracks': f"v.insertAdjacentHTML('beforeend', '{tracks}')", 'source': "v.src = '/media/long.m3u8'"}.get(late)
+            script = f'<script>setTimeout(() => {{ const v = document.querySelector("video"); {change} }}, 1000)</script>' if change else ''
+            data=f'<!doctype html><meta name="viewport" content="width=device-width"><title>Captioned fixture</title><video controls playsinline preload="none" style="width:100%"{source}>{"" if late == "tracks" else tracks}</video>{script}'.encode()
+        elif path == '/captioned-frame':
+            # ?same puts the framed video's source on the page as well.
+            source = '/media/long.m3u8' if 'same' in query else '/media/long.m3u8?plain=1'
+            late = query.get('late', [''])[0]
+            suffix = f'?late={late}' if late in ('tracks', 'source') else ''
+            data=f'<!doctype html><meta name="viewport" content="width=device-width"><title>Plain fixture</title><video controls playsinline preload="none" style="width:100%" src="{source}"></video><iframe src="/captioned{suffix}" title="Captioned video" style="width:100%;height:300px"></iframe>'.encode()
         elif path == '/slow':
             time.sleep(15) # Long enough to type an address before this page arrives.
             data=b'<!doctype html><meta name="viewport" content="width=device-width"><title>Slow page fixture</title><video controls playsinline preload="none" src="/media/sample.mp4?slow=1"></video><video controls playsinline preload="none" src="/media/sample.mp4?slow=2"></video>'
@@ -155,7 +170,7 @@ class Handler(BaseHTTPRequestHandler):
                 path = f'/media/segment{number % 4:02}.ts'
             file=(ROOT / path.lstrip('/')).resolve()
             if not file.is_relative_to(ROOT.resolve()) or not file.is_file(): self.send_bytes(404,b'Missing media','text/plain',body);return
-            mime='application/vnd.apple.mpegurl' if file.suffix=='.m3u8' else 'video/mp2t' if file.suffix=='.ts' else 'video/mp4'
+            mime='application/vnd.apple.mpegurl' if file.suffix=='.m3u8' else 'video/mp2t' if file.suffix=='.ts' else 'text/vtt; charset=utf-8' if file.suffix=='.vtt' else 'video/mp4'
             self.send_bytes(200,file.read_bytes(),mime,body);return
         else: self.send_bytes(404,b'Not found','text/plain',body);return
         self.send_bytes(200,data,'text/html; charset=utf-8',body)
