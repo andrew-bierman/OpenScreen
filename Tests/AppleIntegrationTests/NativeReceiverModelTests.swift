@@ -478,6 +478,88 @@ final class NativeReceiverModelTests: XCTestCase {
         XCTAssertFalse(model.hasControllerConflict)
     }
 
+    /// A TV with a real session authority. `reportsQueue` false stands for a version from before item commands.
+    private func startRemote(tag: String, reportsQueue: Bool, authority: @escaping () -> ReceiverSessionAuthority,
+                             update: @escaping (ReceiverSessionAuthority) -> Void, record: @escaping (ReceiverCommand) -> Void)
+    async throws -> (model: NativeReceiverModel, server: ReceiverApprovalServer, name: String) {
+        try await startConnectedConflictModel(tag: tag) { command, controllerID, metadata in
+            record(command)
+            var state = authority()
+            let response = metadata.map {
+                state.apply(SessionCommandEnvelope(sessionID: $0.sessionID, expectedRevision: $0.expectedRevision,
+                                                   operationID: $0.operationID, controllerID: controllerID, command: command))
+            } ?? SessionResponse(snapshot: state.snapshot(), acknowledgedOperationID: nil, outcome: .applied)
+            update(state)
+            var status = ReceiverStatus(phase: "Playing", position: state.positionSeconds, duration: 120,
+                                        queueCount: state.queue.items.count, currentID: state.currentItemID)
+            if reportsQueue {
+                status.queue = ReceiverQueueWindow(firstIndex: 0, items: state.queue.items.indices.compactMap { index in
+                    state.itemID(at: index).map { ReceiverQueueEntry(id: $0, title: state.queue.items[index].title) }
+                })
+            }
+            return (status, SessionResponseWire(from: response))
+        }
+    }
+
+    private func authorityWithThreeVideos() throws -> ReceiverSessionAuthority {
+        var queue = PlaybackQueue()
+        for name in ["a", "b", "c"] {
+            let url = try XCTUnwrap(URL(string: "https://example.org/\(name).mp4"))
+            queue.enqueue(try MediaCandidate(url: url, pageURL: url, title: name))
+        }
+        return ReceiverSessionAuthority(queue: queue)
+    }
+
+    func testQuickJumpsAndSkipsReachTheTVInOrder() async throws {
+        var authority = try authorityWithThreeVideos()
+        var recorded: [ReceiverCommand] = []
+        let fixture = try await startRemote(tag: "remote", reportsQueue: true, authority: { authority },
+                                            update: { authority = $0 }, record: { recorded.append($0) })
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+        try await waitUntil { model.supportsItemCommands && model.reconciler.authoritativeSnapshot != nil }
+        let ids = try XCTUnwrap(model.status?.queue).items.map(\.id)
+        XCTAssertEqual(ids.count, 3)
+
+        model.send(.playItem(ids[2]))
+        model.send(.playItem(ids[1]))
+        try await waitUntil { model.status?.currentID == ids[1] }
+        XCTAssertEqual(recorded.filter { $0 != .status }, [.playItem(ids[2]), .playItem(ids[1])])
+
+        model.skip(by: 30)
+        model.skip(by: 30)
+        XCTAssertEqual(model.seek.displayedPosition, 60)
+        try await waitUntil { recorded.contains(.seek(60)) && model.status?.position == 60 }
+        XCTAssertTrue(recorded.contains(.seek(30)))
+
+        model.dragSeek(to: 15)
+        XCTAssertFalse(recorded.contains(.seek(15)), "A drag is sent only when it ends")
+        model.endSeek()
+        try await waitUntil { model.status?.position == 15 }
+
+        model.send(.removeItem(ids[0]))
+        try await waitUntil { model.status?.queueCount == 2 }
+        XCTAssertEqual(model.status?.currentID, ids[1])
+    }
+
+    func testATVWithoutAQueueListNeverReceivesTheNewCommands() async throws {
+        var authority = try authorityWithThreeVideos()
+        var recorded: [ReceiverCommand] = []
+        let fixture = try await startRemote(tag: "older-tv", reportsQueue: false, authority: { authority },
+                                            update: { authority = $0 }, record: { recorded.append($0) })
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+        try await waitUntil { model.status != nil && model.reconciler.authoritativeSnapshot != nil }
+        XCTAssertFalse(model.supportsItemCommands)
+
+        let id = try XCTUnwrap(authority.itemID(at: 1))
+        for command in [ReceiverCommand.playItem(id), .removeItem(id), .selectSubtitle(0)] { model.send(command) }
+        model.send(.next)
+        try await waitUntil { recorded.contains(.next) }
+        XCTAssertEqual(recorded.filter { $0 != .status }, [.next])
+        XCTAssertTrue(model.connected)
+    }
+
     private func startConnectedConflictModel(
         tag: String,
         onSessionCommand: @escaping (ReceiverCommand, ControllerID, SessionCommandMetadata?) -> (ReceiverStatus, SessionResponseWire?)?

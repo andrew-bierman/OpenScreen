@@ -1,0 +1,76 @@
+import CastCore
+import SwiftUI
+
+/// The TV's queue. A TV that sends no list gets the controls that every version understands.
+struct TVQueueSection: View {
+    let model: NativeReceiverModel
+    let status: ReceiverStatus
+
+    private var isMultiview: Bool { status.tiles != nil }
+
+    var body: some View {
+        Section {
+            Text(status.queueCount == 1 ? "1 item in TV queue" : "\(status.queueCount) items in TV queue")
+            if let queue = status.queue {
+                ForEach(Array(queue.items.enumerated()), id: \.element.id) { offset, item in
+                    row(item, number: queue.firstIndex + offset + 1)
+                }
+                if let hidden = hiddenText(queue) {
+                    Text(hidden).font(.footnote).foregroundStyle(.secondary)
+                }
+            } else if !isMultiview {
+                Button("Next queued source") { model.send(.next) }
+                Button("Remove current source", role: .destructive) { model.send(.removeCurrent) }
+            }
+        } header: {
+            Text("TV queue")
+        } footer: {
+            if isMultiview { Text("The queue waits until you exit Multiview.") }
+        }
+    }
+
+    private func row(_ item: ReceiverQueueEntry, number: Int) -> some View {
+        let isCurrent = item.id == status.currentID
+        let title = item.title.isEmpty ? "Video" : item.title
+        return Button {
+            if !isCurrent { model.send(.playItem(item.id)) }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("\(number)").monospacedDigit().foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).foregroundStyle(isMultiview ? .secondary : .primary).lineLimit(2)
+                    if isCurrent {
+                        Label("Current video", systemImage: "play.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tint)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .disabled(isMultiview)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(number), \(title)\(isCurrent ? ", current video" : "")")
+        .accessibilityHint(isCurrent || isMultiview ? "" : "Plays this video on the TV")
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        .accessibilityIdentifier("tvQueueRow")
+        .swipeActions {
+            if !isMultiview {
+                Button("Remove", role: .destructive) { model.send(.removeItem(item.id)) }
+                    .accessibilityLabel("Remove \(title) from TV queue")
+            }
+        }
+    }
+
+    private func hiddenText(_ queue: ReceiverQueueWindow) -> String? {
+        let earlier = queue.firstIndex
+        let later = status.queueCount - queue.firstIndex - queue.items.count
+        return switch (earlier > 0, later > 0) {
+        case (true, true): "Not listed here: \(earlier) earlier and \(later) later."
+        case (true, false): "Not listed here: \(earlier) earlier."
+        case (false, true): "Not listed here: \(later) later."
+        case (false, false): nil
+        }
+    }
+}

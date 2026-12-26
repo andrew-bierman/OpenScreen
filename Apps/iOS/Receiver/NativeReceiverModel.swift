@@ -18,7 +18,7 @@ final class NativeReceiverModel {
     private(set) var hasPrivateSources = false
     private(set) var hasControllerConflict = false
     var status: ReceiverStatus?
-    var seekPosition = 0.0
+    private(set) var seek = RemoteSeekState()
     private let mode: Mode
     private let identityNamespace: String
     private let trustNamespace: String
@@ -275,6 +275,8 @@ final class NativeReceiverModel {
         approvalDeadline?.cancel()
         awaitingApproval = false
         connected = true
+        if status.currentID != self.status?.currentID { seek = RemoteSeekState() }
+        seek.receive(position: status.position, at: Date())
         self.status = status
         message = pendingDropNotice ?? status.message ?? "Connected to \(selected.map(Self.name) ?? "TV")"
         if let sessionWire = packet.sessionResponse {
@@ -420,6 +422,21 @@ final class NativeReceiverModel {
         send(build(kept), isPrivate: candidate.isPrivate)
     }
 
+    /// A TV that reports its queue also accepts the item and subtitle commands.
+    /// An older one closes the connection on them.
+    var supportsItemCommands: Bool { status?.queue != nil }
+
+    func dragSeek(to position: Double) { seek.drag(to: position) }
+
+    func endSeek() {
+        if let target = seek.release(at: Date()) { send(.seek(target)) }
+    }
+
+    func skip(by seconds: Double) {
+        guard let duration = status?.duration else { return }
+        send(.seek(seek.skip(by: seconds, duration: duration, at: Date())))
+    }
+
     func sendWithTakeover(_ command: ReceiverCommand, isPrivate: Bool = false) {
         send(command, isPrivate: isPrivate, takeover: true)
     }
@@ -432,6 +449,8 @@ final class NativeReceiverModel {
         guard connected, let channel else { return }
         pendingDropNotice = nil
         switch command {
+        case .playItem, .removeItem, .selectSubtitle:
+            guard supportsItemCommands else { return }
         case .load: hasPrivateSources = isPrivate
         case .addView, .enqueue: hasPrivateSources = hasPrivateSources || isPrivate
         default: break
@@ -536,7 +555,7 @@ final class NativeReceiverModel {
         awaitingApproval = false
         code = ""
         status = nil
-        seekPosition = 0
+        seek = RemoteSeekState()
         hasPrivateSources = false
         hasControllerConflict = false
     }
