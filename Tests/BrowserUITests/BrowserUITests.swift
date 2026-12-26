@@ -70,13 +70,97 @@ import XCTest
         tap(app.buttons[route])
     }
 
-    func testDiscoverAndPlayFixture() {
+    /// Seconds played on this device, from the Debug-only value of the "Playing on" row.
+    private func playbackPosition(_ app: XCUIApplication) -> Double? {
+        let row = app.descendants(matching: .any)["localPlayback"].firstMatch
+        guard row.exists, let value = row.value as? String else { return nil }
+        return value.split(separator: " ").last.flatMap { Double($0) }.map { $0 / 1000 }
+    }
+
+    /// Requires the picture to move, not only the player to open.
+    private func assertPlaybackAdvances(_ app: XCUIApplication) {
+        let deadline = Date().addingTimeInterval(90)
+        var start: Double?
+        while Date() < deadline {
+            if let position = playbackPosition(app), position > 0 {
+                if let start, position >= start + 1 { return }
+                if start == nil { start = position }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTFail("Playback did not advance. first=\(String(describing: start)) last=\(String(describing: playbackPosition(app)))")
+    }
+
+    private func openAddress(_ address: String, in app: XCUIApplication) {
+        let field = app.textFields["Website address"]
+        tap(field)
+        field.typeText(address + "\n")
+    }
+
+    /// Plays a two-minute video from a private tab, next to one normal tab.
+    private func launchWithPrivatePlayback() -> XCUIApplication {
         let app = launchWithVideo()
+        tap(app.buttons["Tabs"])
+        tap(app.buttons["New Private Tab"])
+        XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 10))
+        openAddress("http://127.0.0.1:8765/long", in: app)
+        let found = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
+        XCTAssertTrue(found.waitForExistence(timeout: 150))
+        chooseRoute("This device or AirPlay", in: app)
+        XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 10))
+        assertPlaybackAdvances(app)
+        return app
+    }
+
+    private func leaveAndReturn(_ app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+    }
+
+    func testDiscoverAndPlayFixture() {
+        let app = launchWithVideo(page: "long")
         let browser = XCTAttachment(screenshot: app.screenshot()); browser.name = "Protected browser"; browser.lifetime = .keepAlways; add(browser)
         chooseRoute("This device or AirPlay", in: app)
         XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 10))
+        assertPlaybackAdvances(app)
         let playback = XCTAttachment(screenshot: app.screenshot()); playback.name = "Native playback"; playback.lifetime = .keepAlways; add(playback)
     }
+
+    func testLeavingTheAppEndsPrivatePlaybackAndKeepsTabs() {
+        let app = launchWithPrivatePlayback()
+        leaveAndReturn(app)
+        XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.navigationBars["Now Playing"].waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Now Playing'")).firstMatch.exists)
+        tap(app.buttons["Tabs"])
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Open Tabs (2)'")).firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func testPrivatePlaybackIsCoveredWhileTheAppIsInactive() {
+        let app = launchWithPrivatePlayback()
+        // Notification Center makes the app inactive without leaving it, as the app switcher does.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0))
+            .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.8)))
+        XCTAssertTrue(app.staticTexts["Private playback"].waitForExistence(timeout: 10))
+        let covered = XCTAttachment(screenshot: app.screenshot()); covered.name = "Covered private playback"; covered.lifetime = .keepAlways; add(covered)
+        XCUIDevice.shared.press(.home)
+    }
+
+    func testLeavingTheAppKeepsNormalPlayback() {
+        let app = launchWithVideo(page: "long")
+        chooseRoute("This device or AirPlay", in: app)
+        let player = app.navigationBars["Now Playing"]
+        XCTAssertTrue(player.waitForExistence(timeout: 10))
+        assertPlaybackAdvances(app)
+        leaveAndReturn(app)
+        XCTAssertTrue(player.waitForExistence(timeout: 20))
+        tap(player.buttons["Done"])
+        XCTAssertTrue(app.buttons["Now Playing · 1 queued"].waitForExistence(timeout: 10))
+    }
+
     func testQueueDeduplicatesAndStopClearsPlayer() {
         let app = launchWithVideo()
         openMedia(app)
