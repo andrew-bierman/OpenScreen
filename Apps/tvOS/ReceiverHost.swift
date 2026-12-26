@@ -503,7 +503,18 @@ final class ReceiverHost {
             let current = items[sessionAuthority.playbackIndex]
             result.currentTitle = redact && current.isPrivate ? Self.redactedTitle : current.title
             result.currentID = sessionAuthority.currentItemID
+            if !current.subtitles.isEmpty, !(redact && current.isPrivate) {
+                result.subtitles = current.subtitles.map { ReceiverSubtitleLabel(label: $0.label, language: $0.language) }
+                result.selectedSubtitle = selectedSubtitleIndex
+            }
         }
+        let range = ReceiverQueueWindow.range(count: items.count, current: sessionAuthority.playbackIndex)
+        result.queue = ReceiverQueueWindow(firstIndex: range.lowerBound, items: range.compactMap { index in
+            sessionAuthority.itemID(at: index).map {
+                ReceiverQueueEntry(id: $0, title: redact && items[index].isPrivate
+                    ? Self.redactedTitle : ReceiverStatus.shortened(items[index].title))
+            }
+        })
         return result
     }
 }

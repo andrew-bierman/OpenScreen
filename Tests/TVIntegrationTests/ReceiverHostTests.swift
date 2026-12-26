@@ -327,6 +327,69 @@ final class ReceiverHostTests: XCTestCase {
         XCTAssertNil(host.activeSubtitleText)
     }
 
+    func testLargestStatusFitsOneFrameAndTheQueueListFollowsTheCurrentVideo() throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        XCTAssertEqual(host.status().queue, ReceiverQueueWindow(firstIndex: 0, items: []), "An empty list still tells the phone it can use item commands")
+        let phone = ControllerID(String(repeating: "f", count: 64))
+        func send(_ command: ReceiverCommand) -> SessionResponse? {
+            host.executeSessionCommand(command, controllerID: phone, metadata: nil)
+        }
+        let tracks = try (0..<16).map {
+            ReceiverSubtitle(url: try XCTUnwrap(URL(string: "https://example.org/\($0).vtt")), language: "en", label: String(repeating: "l", count: 128))
+        }
+        func title(_ index: Int) -> String { "\(index) " + String(repeating: "t", count: 2_040) }
+        for index in 0..<100 {
+            let url = try source("item-\(index)")
+            let response = send(index == 0 ? .load(url, title: title(index), subtitles: tracks)
+                                : .enqueue(url, title: title(index), subtitles: tracks))
+            XCTAssertEqual(response?.outcome, .applied)
+        }
+
+        for (target, firstIndex) in [(0, 0), (50, 38), (99, 75)] {
+            _ = send(.playItem(try XCTUnwrap(host.sessionAuthority.itemID(at: target))))
+            let status = host.status(viewer: phone)
+            let queue = try XCTUnwrap(status.queue)
+            XCTAssertEqual(queue.firstIndex, firstIndex)
+            XCTAssertEqual(queue.items.count, 25)
+            XCTAssertEqual(queue.items[target - firstIndex].id, status.currentID)
+            XCTAssertTrue(queue.items.allSatisfy { $0.title.count == 80 })
+            XCTAssertEqual(status.queueCount, 100)
+        }
+        for index in 0..<3 { _ = send(.addView(try source("view-\(index)"), title: title(index))) }
+        let response = try XCTUnwrap(send(.pause))
+        let status = host.status(viewer: phone)
+        XCTAssertEqual(status.tiles?.count, 4)
+        let sent = try ReceiverWire.encode(ReceiverPacket(status: status, sessionResponse: SessionResponseWire(from: response)))
+        let received = try XCTUnwrap(JSONDecoder().decode(ReceiverPacket.self, from: sent.dropFirst(4)).status)
+        XCTAssertEqual(received.queueCount, 100)
+        XCTAssertEqual(received.subtitles?.count, 16)
+        XCTAssertEqual(received.tiles?.count, 4)
+        XCTAssertTrue(received.queue?.items.contains { $0.id == status.currentID } == true, "The current video is the last one to leave the list")
+    }
+
+    func testOnlyTheOwnerSeesPrivateQueueTitlesAndSubtitleLabels() throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let owner = ControllerID("owner")
+        let track = ReceiverSubtitle(url: try XCTUnwrap(URL(string: "https://example.org/secret.vtt")), language: "en", label: "Secret label")
+        host.executeSessionCommand(.load(try source("private"), title: "Secret", isPrivate: true, subtitles: [track]), controllerID: owner, metadata: nil)
+        host.executeSessionCommand(.enqueue(try source("public"), title: "Public", subtitles: [track]), controllerID: owner, metadata: nil)
+
+        let mine = host.status(viewer: owner)
+        XCTAssertEqual(mine.queue?.items.map(\.title), ["Secret", "Public"])
+        XCTAssertEqual(mine.subtitles, [ReceiverSubtitleLabel(label: "Secret label", language: "en")])
+        XCTAssertEqual(mine.selectedSubtitle, 0)
+
+        let theirs = host.status(viewer: ControllerID("other"))
+        XCTAssertEqual(theirs.queue?.items.map(\.title), ["Private source", "Public"])
+        XCTAssertEqual(theirs.queue?.items.map(\.id), mine.queue?.items.map(\.id))
+        XCTAssertNil(theirs.subtitles)
+        XCTAssertNil(theirs.selectedSubtitle)
+        let wire = String(decoding: try JSONEncoder().encode(theirs), as: UTF8.self)
+        XCTAssertFalse(wire.contains("Secret"))
+    }
+
     func testSessionAuthorityEnforcesControllerOwnershipAndPrivacy() throws {
         let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }
