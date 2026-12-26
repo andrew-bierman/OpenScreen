@@ -24,7 +24,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.apple != 'false' && (toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) }}
     runs-on: macos-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

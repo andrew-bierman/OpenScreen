@@ -38,7 +38,7 @@ def stall_vod_playlist(query=''):
         lines += ['#EXTINF:2.0,', f'stall-vod-segment/{number}.ts{suffix}']
     return ('\n'.join(lines) + '\n#EXT-X-ENDLIST\n').encode()
 def long_playlist(loops=15):
-    """Two-minute VOD from the same owned segments, so slow simulators can pause before it ends."""
+    """VOD of eight seconds a loop from the same owned segments, so slow simulators can pause before it ends."""
     lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:2', '#EXT-X-PLAYLIST-TYPE:VOD']
     for number in range(loops * 4):
         if number and number % 4 == 0:
@@ -118,6 +118,17 @@ class Handler(BaseHTTPRequestHandler):
             late = query.get('late', [''])[0]
             suffix = f'?late={late}' if late in ('tracks', 'source') else ''
             data=f'<!doctype html><meta name="viewport" content="width=device-width"><title>Plain fixture</title><video controls playsinline preload="none" style="width:100%" src="{source}"></video><iframe src="/captioned{suffix}" title="Captioned video" style="width:100%;height:300px"></iframe>'.encode()
+        elif path == '/remote':
+            # Three videos, each in its own frame with its own title. Only the first has captions.
+            # They last 20 minutes, so a slow simulator can finish the whole remote-control journey.
+            number = query.get('video', [''])[0]
+            if number in ('1', '2', '3'):
+                tracks = ''.join(f'<track kind="captions" srclang="{code}" label="{name}" src="/media/captions-{code}.vtt">'
+                                 for code, name in (('en', 'English'), ('es', 'Spanish'))) if number == '1' else ''
+                data=f'<!doctype html><title>Remote video {number}</title><video controls playsinline preload="none" style="width:100%" src="/media/long.m3u8?loops=150&amp;video={number}">{tracks}</video>'.encode()
+            else:
+                frames = ''.join(f'<iframe src="/remote?video={video}" title="Remote video {video}" style="width:100%;height:250px"></iframe>' for video in range(1, 4))
+                data=f'<!doctype html><meta name="viewport" content="width=device-width"><title>Remote fixture</title>{frames}'.encode()
         elif path == '/slow':
             time.sleep(15) # Long enough to type an address before this page arrives.
             data=b'<!doctype html><meta name="viewport" content="width=device-width"><title>Slow page fixture</title><video controls playsinline preload="none" src="/media/sample.mp4?slow=1"></video><video controls playsinline preload="none" src="/media/sample.mp4?slow=2"></video>'
@@ -132,7 +143,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/extensionless': data=b'<!doctype html><title>Extensionless media fixture</title><video controls playsinline><source src="/stream/extensionless?format=hls&token=a%2Fb" type="application/vnd.apple.mpegurl"><source src="/stream/extensionless?token=a%2Fb" type="video/mp4"></video><script>fetch("/stream/extensionless?fetch=1")</script>'
         elif path == '/embeds': data=b'<!doctype html><title>Multiple embedding patterns</title><video src=""></video><video controls playsinline><source src="/media/sample.mp4?embed=source" type="video/mp4"></video><iframe srcdoc="<video src=\'/media/master.m3u8?embed=srcdoc\'></video>"></iframe><video src="blob:https://fixture.test/mse-demo"></video>'
         elif path == '/media/long.m3u8':
-            self.send_bytes(200,long_playlist(),'application/vnd.apple.mpegurl',body);return
+            loops = query.get('loops', ['15'])[0]
+            self.send_bytes(200,long_playlist(min(int(loops), 150) if loops.isdecimal() else 15),'application/vnd.apple.mpegurl',body);return
         elif path == '/media/never.m3u8':
             time.sleep(600);return # Keeps a player loading for longer than any test.
         elif path == '/media/stall-live.m3u8':

@@ -177,6 +177,7 @@ final class MultiviewUITests: XCTestCase {
         }
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments = ["--fixture-subtitles"]
         app.launch()
         defer { app.terminate() }
         let idle = app.staticTexts["Ready to connect"]
@@ -199,8 +200,21 @@ final class MultiviewUITests: XCTestCase {
         playback.name = "TV video surface"
         playback.lifetime = .keepAlways
         add(playback)
-        XCTAssertTrue(app.staticTexts["Connected"].waitForNonExistence(timeout: 90),
-                      "The phone did not complete playback controls and disconnect")
+        let spanish = app.staticTexts["Subtítulo de prueba"]
+        XCTAssertTrue(spanish.waitForExistence(timeout: 300), "The subtitles chosen on the phone did not appear")
+        let subtitles = XCTAttachment(screenshot: app.screenshot())
+        subtitles.name = "Subtitles chosen on the phone"
+        subtitles.lifetime = .keepAlways
+        add(subtitles)
+
+        // The phone controls the queue, disconnects and reconnects without a question here.
+        // Only after it forgets this TV does the next question arrive, and this time the answer is no.
+        XCTAssertTrue(allow.waitForExistence(timeout: 900), "The forgotten phone did not ask again")
+        XCTAssertTrue(idle.exists, "Stopping from the phone must return the TV to its idle screen")
+        try await verifySafeApprovalFocus(app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(allow.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(idle.waitForExistence(timeout: 10))
     }
 
     private func verifySafeApprovalFocus(_ app: XCUIApplication) async throws {
