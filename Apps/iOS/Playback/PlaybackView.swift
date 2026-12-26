@@ -6,7 +6,6 @@ struct PlaybackView: View {
     let playback: PlaybackController
     let onRediscover: (MediaCandidate) -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -40,12 +39,6 @@ struct PlaybackView: View {
                     .accessibilityLabel("Stop playback")
                     .accessibilityHint("Stops playback and closes Now Playing")
                 }
-            }
-        }
-        // Outside the stack, so it also covers the navigation bar in the app switcher.
-        .overlay {
-            if scenePhase != .active && playback.queue.items.contains(where: \.isPrivate) {
-                Rectangle().fill(.background).ignoresSafeArea().overlay { Text("Private playback") }
             }
         }
     }

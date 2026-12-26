@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AppView: View {
     @State private var playback = PlaybackController()
+    @State private var privateCover = PrivatePlaybackCover()
     @State private var cast = GoogleCastController.shared
     @State private var receiver = NativeReceiverModel()
     @State private var showPlayer = false
@@ -103,7 +104,10 @@ struct AppView: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .task { cast.start() }
+        .task {
+            cast.start()
+            privateCover.start { playback.queue.items.contains(where: \.isPrivate) }
+        }
         .adaptivePanel(isPresented: activePanel != nil, onDismiss: { activePanel = nil }) {
             if let activePanel {
                 panelView(for: activePanel)
