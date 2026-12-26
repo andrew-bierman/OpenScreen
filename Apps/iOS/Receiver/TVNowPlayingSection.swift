@@ -39,7 +39,10 @@ struct TVNowPlayingSection: View {
             }
             if let tracks = status.subtitles, !tracks.isEmpty, status.supportsItemCommands, !status.isMultiview { subtitlePicker(tracks) }
             if hasVideo || status.queueCount > 0 {
-                Button("Stop playback", systemImage: "stop.fill", role: .destructive) { confirmStop = true }
+                Button(role: .destructive) { confirmStop = true } label: {
+                    // In a form, only the text takes the destructive color.
+                    Label { Text("Stop playback") } icon: { Image(systemName: "stop.fill").foregroundStyle(.red) }
+                }
                     .confirmationDialog("Stop playback on the TV?", isPresented: $confirmStop, titleVisibility: .visible) {
                         Button(status.queueCount == 0 ? "Stop" : "Stop and Clear Queue", role: .destructive) { model.send(.stop) }
                         Button("Cancel", role: .cancel) {}
