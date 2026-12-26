@@ -25,6 +25,7 @@ struct TVApprovalPresenter: UIViewControllerRepresentable {
         private var presentedRequestID: UUID?
         private var transitioning = false
         private var stopped = false
+        private var retry: Task<Void, Never>?
 
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -46,6 +47,7 @@ struct TVApprovalPresenter: UIViewControllerRepresentable {
 
         func stop() {
             stopped = true
+            retry?.cancel()
             request = nil
             onAllow = nil
             onDecline = nil
@@ -62,6 +64,16 @@ struct TVApprovalPresenter: UIViewControllerRepresentable {
                 return
             }
             guard let request else { return }
+            // UIKit refuses a second presentation without calling its completion, so wait for the first to go.
+            guard view.window?.rootViewController?.presentedViewController == nil else {
+                retry?.cancel()
+                retry = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard !Task.isCancelled else { return }
+                    self?.reconcile()
+                }
+                return
+            }
             let alert = UIAlertController(title: "Allow this phone?",
                 message: "Allow \(request.name) to control playback on this TV? Only approve a request you just started.",
                 preferredStyle: .alert)
