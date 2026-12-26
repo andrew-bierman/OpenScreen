@@ -4,6 +4,8 @@ import AVKit
 @main
 struct OpenScreenTVApp: App {
     @State private var host = ReceiverHost()
+    @State private var phonesToForget: [TrustedDevice] = []
+    @State private var confirmForget = false
 
     var body: some Scene {
         WindowGroup {
@@ -52,6 +54,20 @@ struct OpenScreenTVApp: App {
             // The backdrop is always dark, so primary text must not turn black under the light appearance.
             .preferredColorScheme(.dark)
             .task { host.start() }
+            // Outside the Menu, which closes and would take the question with it.
+            .confirmationDialog(
+                phonesToForget.count == 1 ? "Forget this phone?" : "Forget all phones?",
+                isPresented: $confirmForget, titleVisibility: .visible
+            ) {
+                Button(phonesToForget.count == 1 ? "Forget Phone" : "Forget All", role: .destructive) {
+                    if phonesToForget.count == 1 { host.forgetPhone(phonesToForget[0].fingerprint) }
+                    else { host.forgetAllPhones() }
+                }
+                Button("Cancel", role: .cancel) {}
+                    .keyboardShortcut(.defaultAction)
+            } message: {
+                Text("\(phonesToForget.map(\.name).formatted(.list(type: .and))) will disconnect and must be approved again on this TV.")
+            }
             .background {
                 TVApprovalPresenter(
                     request: host.approvalServer?.pending,
@@ -171,14 +187,19 @@ struct OpenScreenTVApp: App {
         .background(Color.white.opacity(0.08), in: Capsule())
     }
 
+    private func askToForget(_ phones: [TrustedDevice]) {
+        phonesToForget = phones
+        confirmForget = true
+    }
+
     private var pairedPhonesMenu: some View {
         Menu("Paired phones") {
             ForEach(host.pairedDevices) { phone in
                 Button("Forget \(phone.name) (\(phone.fingerprint.prefix(6).uppercased()))", role: .destructive) {
-                    host.forgetPhone(phone.fingerprint)
+                    askToForget([phone])
                 }
             }
-            Button("Forget all phones", role: .destructive) { host.forgetAllPhones() }
+            Button("Forget all phones", role: .destructive) { askToForget(host.pairedDevices) }
         }
     }
 }

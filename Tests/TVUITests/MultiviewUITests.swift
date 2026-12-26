@@ -146,6 +146,27 @@ final class MultiviewUITests: XCTestCase {
         let forget = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", rowLabel)).firstMatch
         XCTAssertTrue(forget.waitForExistence(timeout: 5))
         try select(forget, moving: .down)
+        let confirm = app.buttons["Forget Phone"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        let question = XCTAttachment(screenshot: app.screenshot())
+        question.name = "Forget phone question"
+        question.lifetime = .keepAlways
+        add(question)
+        let cancel = app.buttons["Cancel"].firstMatch
+        try await waitUntil(stage: "Cancel has the first focus") {
+            guard let focused = self.appFocusedButton(app) else { return false }
+            return focused.label == "Cancel" || cancel.frame.contains(CGPoint(x: focused.frame.midX, y: focused.frame.midY))
+        }
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
+        let keptRevision = state.statusRevision
+        try await waitUntil(stage: "Phone still connected after Cancel") { state.statusRevision > keptRevision + 1 }
+        XCTAssertTrue(state.connected)
+        try select(pairedPhones, moving: .down)
+        XCTAssertTrue(forget.waitForExistence(timeout: 5))
+        try select(forget, moving: .down)
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        try select(confirm, moving: .up)
         try await waitUntil(stage: "Revoked sender disconnect") { !state.connected }
         XCTAssertFalse(app.otherElements["receiverReadyScreen"].exists, "Revoking this phone must retain TV-owned playback")
         XCTAssertFalse(app.staticTexts["Ready to connect"].exists, "Revoking this phone must not reset the player")

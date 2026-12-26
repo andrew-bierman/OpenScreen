@@ -9,6 +9,7 @@ struct BrowserLibraryView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 24
     @State private var detent: PresentationDetent = .large
+    @State private var confirmClearHistory = false
 
     var body: some View {
         NavigationStack {
@@ -44,8 +45,8 @@ struct BrowserLibraryView: View {
 
                 Section("History") {
                     if !library.history.isEmpty {
-                        Button("Clear History", systemImage: "trash", role: .destructive, action: library.clearHistory)
-                            .accessibilityHint("Deletes all browsing history")
+                        Button("Clear History", systemImage: "trash", role: .destructive) { confirmClearHistory = true }
+                            .accessibilityHint("Asks before deleting all browsing history")
                         ForEach(library.history) { record in
                             recordRow(record, icon: "clock", tint: .secondary)
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -70,6 +71,13 @@ struct BrowserLibraryView: View {
                         .accessibilityHint("Closes Library")
                 }
             }
+        }
+        .confirmationDialog("Clear all history?", isPresented: $confirmClearHistory, titleVisibility: .visible) {
+            Button("Delete History", role: .destructive, action: library.clearHistory)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            let count = library.history.count
+            Text("This deletes \(count) saved \(count == 1 ? "page" : "pages"). Your bookmarks stay.")
         }
         .presentationDetents([.medium, .large], selection: $detent)
     }
