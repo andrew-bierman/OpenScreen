@@ -34,7 +34,8 @@ struct TVNowPlayingSection: View {
             .accessibilityIdentifier("tvPlaybackState")
             if let duration = status.duration, !status.isMultiview { timeline(duration) }
             if hasVideo { transport }
-            if phase == .failed || phase == .idle || !status.supportsItemCommands, !status.isMultiview, hasVideo {
+            // Always offered: a source that never finishes loading does not report a failure.
+            if hasVideo, !status.isMultiview {
                 Button("Retry current source", systemImage: "arrow.clockwise") { model.send(.retryCurrent) }
             }
             if let tracks = status.subtitles, !tracks.isEmpty, status.supportsItemCommands, !status.isMultiview { subtitlePicker(tracks) }
