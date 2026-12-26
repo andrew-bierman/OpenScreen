@@ -480,7 +480,8 @@ final class NativeReceiverModelTests: XCTestCase {
     }
 
     /// A TV with a real session authority. `reportsQueue` false stands for a version from before item commands.
-    private func startRemote(tag: String, reportsQueue: Bool, authority: @escaping () -> ReceiverSessionAuthority,
+    private func startRemote(tag: String, reportsQueue: Bool, duration: @escaping () -> Double? = { 120 },
+                             authority: @escaping () -> ReceiverSessionAuthority,
                              update: @escaping (ReceiverSessionAuthority) -> Void, record: @escaping (ReceiverCommand) -> Void)
     async throws -> (model: NativeReceiverModel, server: ReceiverApprovalServer, name: String) {
         try await startConnectedConflictModel(tag: tag) { command, controllerID, metadata in
@@ -491,7 +492,7 @@ final class NativeReceiverModelTests: XCTestCase {
                                                    operationID: $0.operationID, controllerID: controllerID, command: command))
             } ?? SessionResponse(snapshot: state.snapshot(), acknowledgedOperationID: nil, outcome: .applied)
             update(state)
-            var status = ReceiverStatus(phase: "Playing", position: state.positionSeconds, duration: 120,
+            var status = ReceiverStatus(phase: "Playing", position: state.positionSeconds, duration: duration(),
                                         queueCount: state.queue.items.count, currentID: state.currentItemID)
             if reportsQueue {
                 status.queue = ReceiverQueueWindow(firstIndex: 0, items: state.queue.items.indices.compactMap { index in
@@ -567,10 +568,12 @@ final class NativeReceiverModelTests: XCTestCase {
     }
 
     /// VoiceOver and a keyboard change a slider's value without touching it, so no drag begins or ends.
-    func testASliderChangeWithoutADragReachesTheTVOnce() async throws {
+    /// A live stream has no length, so it has no clock to move.
+    func testASliderChangeWithoutADragReachesTheTVOnceAndALiveStreamHasNoClock() async throws {
+        var duration: Double? = 120
         var authority = try authorityWithThreeVideos()
         var recorded: [ReceiverCommand] = []
-        let fixture = try await startRemote(tag: "slider", reportsQueue: true, authority: { authority },
+        let fixture = try await startRemote(tag: "slider", reportsQueue: true, duration: { duration }, authority: { authority },
                                             update: { authority = $0 }, record: { recorded.append($0) })
         let model = fixture.model
         defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
@@ -594,6 +597,16 @@ final class NativeReceiverModelTests: XCTestCase {
         try await waitUntil { !seeks().isEmpty && model.status?.position == 60 }
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(seeks(), [60])
+
+        duration = nil
+        model.send(.play)
+        try await waitUntil { model.status?.duration == nil && self.firstView(UISlider.self, in: window) == nil }
+        XCTAssertTrue(model.connected)
+        XCTAssertNotNil(firstView(UIScrollView.self, in: window), "Only the clock goes away")
+        model.skip(by: 30)
+        model.send(.pause)
+        try await waitUntil { recorded.contains(.pause) }
+        XCTAssertEqual(seeks(), [60], "A live stream cannot be skipped")
     }
 
     /// Attaches pictures of the whole remote, for review of the layouts no other test shows.
@@ -657,8 +670,10 @@ final class NativeReceiverModelTests: XCTestCase {
         }
     }
 
+    /// Skips hidden views, because a list keeps the cells of removed rows for reuse.
     private func firstView<Found: UIView>(_ type: Found.Type, in view: UIView) -> Found? {
-        (view as? Found) ?? view.subviews.lazy.compactMap { self.firstView(type, in: $0) }.first
+        if view.isHidden { return nil }
+        return (view as? Found) ?? view.subviews.lazy.compactMap { self.firstView(type, in: $0) }.first
     }
 
     private func startConnectedConflictModel(
