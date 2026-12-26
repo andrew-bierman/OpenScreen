@@ -1,6 +1,30 @@
 import Foundation
 import CastCore
 
+struct ReceiverQueueEntry: Codable, Sendable, Equatable, Identifiable {
+    let id: UUID
+    var title: String
+}
+
+/// The part of the receiver's queue around its current item. `ReceiverStatus.queueCount` has the full length.
+struct ReceiverQueueWindow: Codable, Sendable, Equatable {
+    static let limit = 25
+    /// Position in the whole queue of the first entry here.
+    var firstIndex: Int
+    var items: [ReceiverQueueEntry]
+
+    /// The range of a queue to report: up to `limit` items, centred on the current one where possible.
+    static func range(count: Int, current: Int) -> Range<Int> {
+        let start = max(0, min(current - limit / 2, count - limit))
+        return start..<min(count, start + limit)
+    }
+}
+
+struct ReceiverSubtitleLabel: Codable, Sendable, Equatable {
+    var label: String
+    var language: String
+}
+
 struct ReceiverStatus: Codable, Sendable, Equatable {
     var phase: String
     var position: Double = 0
@@ -12,6 +36,46 @@ struct ReceiverStatus: Codable, Sendable, Equatable {
     var multiviewLimit: Int? = nil
     var tiles: [ReceiverTileStatus]? = nil
     var expandedTileID: UUID? = nil
+    /// Present, even when empty, on a receiver that accepts `playItem`, `removeItem` and `selectSubtitle`.
+    var queue: ReceiverQueueWindow? = nil
+    /// Tracks of the current item, in the order that `selectSubtitle` counts them.
+    var subtitles: [ReceiverSubtitleLabel]? = nil
+    var selectedSubtitle: Int? = nil
+
+    /// Makes the status smaller by one step, or returns false when nothing optional is left. Long titles are
+    /// cut first, then the queue items farthest from the current one go, then the subtitle labels.
+    mutating func shrink() -> Bool {
+        let original = self
+        currentTitle = currentTitle.map(Self.shortened)
+        for index in (tiles ?? []).indices {
+            if let title = tiles?[index].title { tiles?[index].title = Self.shortened(title) }
+        }
+        if self != original { return true }
+        if var window = queue, !window.items.isEmpty {
+            let current = window.items.firstIndex { $0.id == currentID } ?? 0
+            if current > window.items.count - 1 - current {
+                window.items.removeFirst()
+                window.firstIndex += 1
+            } else { window.items.removeLast() }
+            queue = window
+            return true
+        }
+        guard subtitles != nil else { return false }
+        subtitles = nil
+        selectedSubtitle = nil
+        return true
+    }
+
+    /// At most 80 characters. One character can hold many bytes, so those are limited too.
+    static func shortened(_ title: String) -> String {
+        guard title.count > 80 || title.utf8.count > 320 else { return title }
+        var result = ""
+        for character in title.prefix(79) {
+            guard result.utf8.count + String(character).utf8.count <= 317 else { break }
+            result.append(character)
+        }
+        return result + "…"
+    }
 }
 
 struct SessionCommandMetadata: Codable, Sendable, Equatable {
@@ -82,7 +146,10 @@ enum ReceiverWire {
     static let service = "_openscreen._tcp"
     static let maximum = ReceiverWireLimit.maximum
     static func encode(_ packet: ReceiverPacket) throws -> Data {
-        let body = try JSONEncoder().encode(packet)
+        var packet = packet
+        var body = try JSONEncoder().encode(packet)
+        // A status that does not fit would close the connection, so send less of it instead.
+        while body.count > maximum, packet.status?.shrink() == true { body = try JSONEncoder().encode(packet) }
         guard body.count <= maximum else { throw CocoaError(.coderInvalidValue) }
         var length = UInt32(body.count).bigEndian
         return withUnsafeBytes(of: &length) { Data($0) } + body

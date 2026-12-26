@@ -68,6 +68,78 @@ final class ReceiverTransportTests: XCTestCase {
         defer { client.cancel() }
         await fulfillment(of: [delivered, revoked], timeout: 5)
     }
+    /// The largest status a TV can build, in the least compact form: control characters take six bytes each in JSON.
+    private func largestStatus() -> ReceiverStatus {
+        let title = String(repeating: "\u{1}", count: 2_048)
+        let entries = (0..<ReceiverQueueWindow.limit).map { _ in ReceiverQueueEntry(id: UUID(), title: ReceiverStatus.shortened(title)) }
+        var status = ReceiverStatus(phase: "Multiview", queueCount: 100, currentTitle: title, currentID: entries[20].id)
+        status.tiles = (0..<4).map { _ in ReceiverTileStatus(id: UUID(), title: title, phase: "Playing", message: nil, hasAudio: false) }
+        status.queue = ReceiverQueueWindow(firstIndex: 60, items: entries)
+        status.subtitles = (0..<16).map { _ in ReceiverSubtitleLabel(label: String(repeating: "\"", count: 128), language: "en") }
+        status.selectedSubtitle = 3
+        return status
+    }
+
+    func testOversizedStatusShrinksAroundTheCurrentVideo() throws {
+        var status = largestStatus()
+        let whole = status
+        XCTAssertTrue(status.shrink())
+        XCTAssertEqual(status.currentTitle?.count, 80)
+        XCTAssertEqual(status.queue, whole.queue, "Long titles are cut before any queue item goes")
+        while (status.queue?.items.count ?? 0) > 1 { XCTAssertTrue(status.shrink()) }
+        XCTAssertEqual(status.queue?.items.first?.id, whole.currentID)
+        XCTAssertEqual(status.queue?.firstIndex, 80)
+        XCTAssertNotNil(status.subtitles)
+        XCTAssertTrue(status.shrink())
+        XCTAssertEqual(status.queue?.items, [], "An empty list still tells the phone it can use item commands")
+        XCTAssertTrue(status.shrink())
+        XCTAssertNil(status.subtitles)
+        XCTAssertFalse(status.shrink())
+
+        // One visible character can hold many bytes.
+        let stacked = String(repeating: "e" + String(repeating: "\u{301}", count: 500), count: 2)
+        XCTAssertLessThanOrEqual(ReceiverStatus.shortened(stacked).utf8.count, 320)
+        XCTAssertEqual(ReceiverStatus.shortened("Short"), "Short")
+    }
+
+    func testLargestStatusCrossesTheRealChannelAndKeepsItOpen() async throws {
+        let secret = try PairingSecret()
+        let listener = try NWListener(using: SecureReceiverChannel.parameters(key: secret.bytes), on: .any)
+        let listening = expectation(description: "Listener ready")
+        let largest = expectation(description: "Largest status arrived")
+        let after = expectation(description: "The channel still works afterwards")
+        let server = ReceiverTestChannelHolder()
+        let status = largestStatus()
+        listener.stateUpdateHandler = { state in if case .ready = state { listening.fulfill() } }
+        listener.newConnectionHandler = { connection in
+            Task { @MainActor in
+                let channel = SecureReceiverChannel(connection: connection)
+                server.channel = channel
+                channel.onState = { state in
+                    guard state == "Connected" else { return }
+                    channel.send(ReceiverPacket(status: status))
+                    channel.send(ReceiverPacket(status: ReceiverStatus(phase: "Playing")))
+                }
+                channel.start()
+            }
+        }
+        listener.start(queue: .main)
+        defer { listener.cancel(); server.channel?.cancel() }
+        await fulfillment(of: [listening], timeout: 3)
+        let port = try XCTUnwrap(listener.port)
+        let client = SecureReceiverChannel(connection: NWConnection(host: "127.0.0.1", port: port, using: SecureReceiverChannel.parameters(key: secret.bytes)))
+        client.onPacket = { packet in
+            if packet.status?.phase == "Multiview" {
+                XCTAssertEqual(packet.status?.queueCount, 100)
+                XCTAssertNotNil(packet.status?.queue)
+                largest.fulfill()
+            } else { after.fulfill() }
+        }
+        client.start()
+        defer { client.cancel() }
+        await fulfillment(of: [largest, after], timeout: 5, enforceOrder: true)
+    }
+
     func testWrongSecretCannotDeliverCommand() async throws {
         let secret = try PairingSecret()
         let wrong = try PairingSecret()
