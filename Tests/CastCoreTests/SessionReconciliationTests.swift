@@ -608,6 +608,16 @@ private func send(_ command: ReceiverCommand, to authority: inout ReceiverSessio
     #expect(authority.itemID(at: 1) != first)
 }
 
+@Test func loadingTheSameVideoAgainGivesItANewID() throws {
+    var authority = ReceiverSessionAuthority()
+    let url = try #require(URL(string: "https://example.org/a.mp4"))
+    send(.load(url, title: "a"), to: &authority)
+    let first = try #require(authority.currentItemID)
+    send(.load(url, title: "a"), to: &authority)
+    let second = try #require(authority.currentItemID)
+    #expect(second != first, "A late command for the first load must not reach the second")
+}
+
 @Test func subtitleChoiceMustNameATrackOfTheCurrentItem() throws {
     var authority = ReceiverSessionAuthority()
     let url = try #require(URL(string: "https://example.org/a.mp4"))
