@@ -58,7 +58,7 @@ The four live URLs share the same 320×180 source content and loop finite segmen
 9. Confirm four visible moving tiles. Check Listen, Fullscreen, Return to grid, Retry stream and Remove stream. Exit Multiview and inspect the queue player.
 10. Use Forget this TV on the phone or Paired phones on TV; reconnect and require fresh approval.
 11. Repeat first connection with Decline, and separately allow a request to expire. Controls must remain unavailable until approval.
-12. Exit Multiview, pause playback, then stop the fixture server when finished. The manual receiver UI exposes Pause; the automated hardware test sends Stop.
+12. Exit Multiview, pause playback, then stop the fixture server when finished. Stop playback on the phone asks first, then clears the TV queue.
 
 For selective revocation, approve two separately identified senders, start playback and revoke one on TV. That sender must lose control while the other sender and TV-owned playback continue. Record the actual result; this remains a qualification gate.
 
