@@ -445,8 +445,8 @@ final class ReceiverHost {
         case .removeItem:
             // Removing an earlier item moves the index, but the same video keeps playing.
             if sessionAuthority.currentItemID != itemBefore { loadCurrent() }
-        case .selectSubtitle(let index):
-            guard let candidate = currentCandidate else { break }
+        case .selectSubtitle(let index, let itemID):
+            guard itemID == sessionAuthority.currentItemID, let candidate = currentCandidate else { break }
             loadSubtitles(for: index.map { candidate.subtitles[$0] })
             selectedSubtitleIndex = index
         case .retryCurrent: loadCurrent()

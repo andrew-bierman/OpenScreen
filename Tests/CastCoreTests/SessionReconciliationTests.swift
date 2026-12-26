@@ -587,7 +587,7 @@ private func send(_ command: ReceiverCommand, to authority: inout ReceiverSessio
     var authority = try makeCursorAuthority([("a", false), ("b", false)], playing: 0)
     let second = try #require(authority.itemID(at: 1))
     let current = authority.revision
-    for command in [ReceiverCommand.playItem(second), .removeItem(second), .selectSubtitle(nil)] {
+    for command in [ReceiverCommand.playItem(second), .removeItem(second), .selectSubtitle(nil, itemID: second)] {
         #expect(send(command, to: &authority, as: "other") == .rejected(.controllerConflict(
             activeController: ControllerID("phone"), requestingController: ControllerID("other"))))
         #expect(send(command, to: &authority, expecting: .initial) == .rejected(.staleRevision(current: current, expected: .initial)))
@@ -615,9 +615,18 @@ private func send(_ command: ReceiverCommand, to authority: inout ReceiverSessio
         ReceiverSubtitle(url: try #require(URL(string: "https://example.org/\($0).vtt")), language: $0, label: $0)
     }
     send(.load(url, title: "a", subtitles: tracks), to: &authority)
-    #expect(send(.selectSubtitle(1), to: &authority) == .applied)
-    #expect(send(.selectSubtitle(nil), to: &authority) == .applied)
-    #expect(send(.selectSubtitle(2), to: &authority) == .rejected(.invalidCommand))
+    let first = try #require(authority.currentItemID)
+    #expect(send(.selectSubtitle(1, itemID: first), to: &authority) == .applied)
+    #expect(send(.selectSubtitle(nil, itemID: first), to: &authority) == .applied)
+    #expect(send(.selectSubtitle(2, itemID: first), to: &authority) == .rejected(.invalidCommand))
+
+    let next = try #require(URL(string: "https://example.org/b.mp4"))
+    send(.enqueue(next, title: "b", subtitles: tracks), to: &authority)
+    send(.next, to: &authority)
+    #expect(authority.currentItemID != first)
+    let revision = authority.revision
+    #expect(send(.selectSubtitle(1, itemID: first), to: &authority) == .applied)
+    #expect(authority.revision == revision, "A choice for the previous video changes nothing")
 }
 
 @Test func removingThePlayingPrivateItemContinuesWithTheNextPublicOne() throws {

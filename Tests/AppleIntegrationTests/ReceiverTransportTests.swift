@@ -80,6 +80,14 @@ final class ReceiverTransportTests: XCTestCase {
         return status
     }
 
+    func testStatusFromAnOlderTVHasNoQueueList() throws {
+        let older = Data(#"{"phase":"Playing","position":3,"queueCount":2}"#.utf8)
+        let status = try JSONDecoder().decode(ReceiverStatus.self, from: older)
+        XCTAssertEqual(status.queueCount, 2)
+        XCTAssertNil(status.queue, "Without a list the phone must not send item commands")
+        XCTAssertNil(status.subtitles)
+    }
+
     func testOversizedStatusShrinksAroundTheCurrentVideo() throws {
         var status = largestStatus()
         let whole = status

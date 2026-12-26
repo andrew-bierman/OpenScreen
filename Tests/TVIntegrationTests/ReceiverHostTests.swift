@@ -291,7 +291,15 @@ final class ReceiverHostTests: XCTestCase {
         host.execute(.removeItem(ids[0]))
         XCTAssertEqual(host.status().currentTitle, "C")
         XCTAssertEqual((host.player.currentItem?.asset as? AVURLAsset)?.url, try source("C"))
+        host.execute(.enqueue(try source("D"), title: "D"))
+        let last = try XCTUnwrap(host.sessionAuthority.itemID(at: 1))
+        host.execute(.playItem(last))
+        let playingLast = try XCTUnwrap(host.player.currentItem)
         host.execute(.removeItem(ids[2]))
+        XCTAssertTrue(host.player.currentItem === playingLast, "Removing an earlier video must not restart this one")
+        XCTAssertEqual(host.status().currentTitle, "D")
+        XCTAssertEqual(host.status().queueCount, 1)
+        host.execute(.removeItem(last))
         XCTAssertNil(host.player.currentItem)
         XCTAssertEqual(host.status().queueCount, 0)
     }
@@ -311,16 +319,25 @@ final class ReceiverHostTests: XCTestCase {
         host.execute(.enqueue(try fixture("third"), title: "Third"))
         try await wait(for: "First track shows") { host.activeSubtitleText == "English fixture caption" }
         XCTAssertEqual(host.selectedSubtitleIndex, 0)
+        let first = try XCTUnwrap(host.sessionAuthority.currentItemID)
 
-        host.execute(.selectSubtitle(1))
+        host.execute(.selectSubtitle(1, itemID: first))
         XCTAssertEqual(host.selectedSubtitleIndex, 1)
         try await wait(for: "Second track shows") { host.activeSubtitleText == "Subtítulo de prueba" }
-        host.execute(.selectSubtitle(nil))
+        host.execute(.selectSubtitle(nil, itemID: first))
         XCTAssertNil(host.activeSubtitleText)
         XCTAssertNil(host.selectedSubtitleIndex)
 
+        host.execute(.pause)
+        try await wait(for: "Paused") { host.player.timeControlStatus == .paused }
+        host.execute(.selectSubtitle(1, itemID: first))
+        try await wait(for: "A track chosen while paused shows at once") { host.activeSubtitleText == "Subtítulo de prueba" }
+        host.execute(.play)
+
         host.execute(.next)
         XCTAssertEqual(host.selectedSubtitleIndex, 0, "A choice belongs to one video")
+        host.execute(.selectSubtitle(1, itemID: first))
+        XCTAssertEqual(host.selectedSubtitleIndex, 0, "A late choice for the previous video must not change this one")
         try await wait(for: "The next video shows its first track") { host.activeSubtitleText == "English fixture caption" }
         host.execute(.next)
         XCTAssertNil(host.selectedSubtitleIndex)

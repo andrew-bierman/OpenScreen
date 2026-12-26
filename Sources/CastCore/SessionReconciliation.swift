@@ -544,8 +544,8 @@ public struct ReceiverSessionAuthority: Sendable {
             if index < playbackIndex { playbackIndex -= 1 }
             return (true, true)
 
-        case .selectSubtitle(let index):
-            guard queue.items.indices.contains(playbackIndex) else { return (true, false) }
+        case .selectSubtitle(let index, let itemID):
+            guard itemID == currentItemID else { return (true, false) }
             if let index, !queue.items[playbackIndex].subtitles.indices.contains(index) { return (false, false) }
             return (true, true)
 

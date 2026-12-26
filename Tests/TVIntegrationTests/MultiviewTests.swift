@@ -456,14 +456,21 @@ final class MultiviewTests: XCTestCase {
         XCTAssertEqual(ack.outcome, .applied)
         XCTAssertNotNil(ack.acknowledgedOperationID)
         XCTAssertEqual(host.status().queueCount, 1, "Queue navigation is deferred while Multiview is active")
+        XCTAssertEqual(session(host, .enqueue(try source("second"), title: "Second"), as: owner)?.outcome, .applied)
         let current = try XCTUnwrap(host.sessionAuthority.currentItemID)
-        for command in [ReceiverCommand.playItem(current), .removeItem(current), .selectSubtitle(nil)] {
+        let second = try XCTUnwrap(host.sessionAuthority.itemID(at: 1))
+        let revision = host.sessionAuthority.revision
+        let playing = try XCTUnwrap(host.player.currentItem)
+        for command in [ReceiverCommand.playItem(second), .removeItem(current), .selectSubtitle(nil, itemID: current)] {
             XCTAssertEqual(session(host, command, as: owner)?.outcome, .applied)
+            XCTAssertEqual(host.sessionAuthority.revision, revision, "\(command) must wait until Multiview ends")
+            XCTAssertEqual(host.sessionAuthority.currentItemID, current)
+            XCTAssertTrue(host.player.currentItem === playing)
             if case .rejected(.controllerConflict) = session(host, command, as: ControllerID("other"))?.outcome {} else {
                 XCTFail("Non-owner must be rejected for \(command)")
             }
         }
-        XCTAssertEqual(host.status().queueCount, 1)
+        XCTAssertEqual(host.status().queueCount, 2)
     }
 
     func testLegacyExecuteIsInertOutsideLegacyPairing() throws {
