@@ -4,8 +4,7 @@ import AVKit
 @main
 struct OpenScreenTVApp: App {
     @State private var host = ReceiverHost()
-    @State private var phonesToForget: [TrustedDevice] = []
-    @State private var confirmForget = false
+    @State private var forgetQuestion: TVQuestion?
 
     var body: some Scene {
         WindowGroup {
@@ -54,28 +53,10 @@ struct OpenScreenTVApp: App {
             // The backdrop is always dark, so primary text must not turn black under the light appearance.
             .preferredColorScheme(.dark)
             .task { host.start() }
-            // Outside the Menu, which closes and would take the question with it.
-            // An alert rather than a confirmation dialog, because only an alert gives its default action the focus.
-            .alert(
-                phonesToForget.count == 1 ? "Forget this phone?" : "Forget all phones?",
-                isPresented: $confirmForget
-            ) {
-                Button(phonesToForget.count == 1 ? "Forget Phone" : "Forget All", role: .destructive) {
-                    if phonesToForget.count == 1 { host.forgetPhone(phonesToForget[0].fingerprint) }
-                    else { host.forgetAllPhones() }
-                }
-                Button("Cancel", role: .cancel) {}
-                    .keyboardShortcut(.defaultAction)
-            } message: {
-                Text("\(phonesToForget.map(\.name).formatted(.list(type: .and))) will disconnect and must be approved again on this TV.")
-            }
             .background {
-                TVApprovalPresenter(
-                    request: host.approvalServer?.pending,
-                    onAllow: { host.approvalServer?.approvePending(requestID: $0) },
-                    onDecline: { host.approvalServer?.declinePending(requestID: $0) }
-                )
-                .frame(width: 0, height: 0)
+                // Outside the Menu, which closes and would take the question with it.
+                TVQuestionPresenter(question: forgetQuestion ?? approvalQuestion)
+                    .frame(width: 0, height: 0)
             }
         }
     }
@@ -188,9 +169,31 @@ struct OpenScreenTVApp: App {
         .background(Color.white.opacity(0.08), in: Capsule())
     }
 
+    private var approvalQuestion: TVQuestion? {
+        host.approvalServer?.pending.map { request in
+            TVQuestion(
+                id: request.id,
+                title: "Allow this phone?",
+                message: "Allow \(request.name) to control playback on this TV? Only approve a request you just started.",
+                safe: .init(title: "Decline") { host.approvalServer?.declinePending(requestID: request.id) },
+                other: .init(title: "Allow") { host.approvalServer?.approvePending(requestID: request.id) }
+            )
+        }
+    }
+
     private func askToForget(_ phones: [TrustedDevice]) {
-        phonesToForget = phones
-        confirmForget = true
+        let names = phones.map(\.name).formatted(.list(type: .and))
+        let isOne = phones.count == 1
+        forgetQuestion = TVQuestion(
+            id: UUID(),
+            title: isOne ? "Forget this phone?" : "Forget all phones?",
+            message: "\(names) will disconnect and must be approved again on this TV.",
+            safe: .init(title: "Cancel") { forgetQuestion = nil },
+            other: .init(title: isOne ? "Forget Phone" : "Forget All", isDestructive: true) {
+                forgetQuestion = nil
+                if isOne { host.forgetPhone(phones[0].fingerprint) } else { host.forgetAllPhones() }
+            }
+        )
     }
 
     private var pairedPhonesMenu: some View {
