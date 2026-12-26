@@ -157,8 +157,28 @@ final class MultiviewUITests: XCTestCase {
             guard let focused = self.appFocusedButton(app) else { return false }
             return focused.label == "Cancel" || cancel.frame.contains(CGPoint(x: focused.frame.midX, y: focused.frame.midY))
         }
+        // Another phone asks while this question is open. Its approval waits its turn and is not lost.
+        let otherRequestID = UUID()
+        let other = TVPeerState()
+        let otherParameters = SecureReceiverChannel.approvalParameters(identity: try ephemeralSenderIdentity())
+        let otherChannel = SecureReceiverChannel(connection: NWConnection(host: "127.0.0.1", port: 48765, using: otherParameters))
+        otherChannel.onState = { value in
+            guard value == "Connected" else { return }
+            otherChannel.send(ReceiverPacket(hello: PairingHello(requestID: otherRequestID, displayName: "Second phone", requiresApproval: true)))
+        }
+        otherChannel.onPacket = { packet in if let approval = packet.approval { other.approval = approval } }
+        otherChannel.start()
+        defer { otherChannel.cancel() }
+        try await waitUntil(stage: "Second phone waiting") { other.approval?.decision == .waiting }
+        XCTAssertTrue(confirm.exists, "A new request must not replace the open question")
+        XCTAssertFalse(allow.exists)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(allow.waitForExistence(timeout: 10), "The waiting approval did not appear after the question closed")
+        try await verifySafeApprovalFocus(app)
+        XCUIRemote.shared.press(.select)
+        try await waitUntil(stage: "Second phone declined") { other.approval?.decision == .declined }
+        XCTAssertTrue(allow.waitForNonExistence(timeout: 10))
         let keptRevision = state.statusRevision
         try await waitUntil(stage: "Phone still connected after Cancel") { state.statusRevision > keptRevision + 1 }
         XCTAssertTrue(state.connected)
