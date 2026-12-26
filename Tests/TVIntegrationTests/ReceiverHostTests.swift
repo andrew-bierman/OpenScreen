@@ -206,6 +206,53 @@ final class ReceiverHostTests: XCTestCase {
         XCTAssertEqual(host.status().currentTitle, "Second")
         XCTAssertEqual(host.status().queueCount, 3)
     }
+    private func fixture(_ query: String) throws -> URL {
+        try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/sample.mp4?\(query)"))
+    }
+
+    private func wait(for stage: String, seconds: TimeInterval = 60, until condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition(), Date() < deadline { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(condition(), stage)
+    }
+
+    func testReplayedLastVideoContinuesWithOneAddedLater() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        host.observeEnd()
+        defer { host.revoke() }
+        host.execute(.load(try fixture("replayed"), title: "First"))
+        let first = try XCTUnwrap(host.player.currentItem)
+        try await wait(for: "First ended") { host.status().phase == "Ended" }
+
+        host.execute(.seek(0))
+        host.execute(.play)
+        try await wait(for: "First replays") { host.status().phase == "Playing" && host.player.currentTime().seconds < 6 }
+        host.execute(.enqueue(try fixture("added"), title: "Second"))
+        XCTAssertTrue(host.player.currentItem === first, "An addition must not skip a video that is still playing")
+        XCTAssertEqual(host.status().currentTitle, "First")
+
+        try await wait(for: "Second plays after the replay") {
+            host.status().currentTitle == "Second" && host.player.currentTime().seconds > 0.2 && host.status().phase == "Playing"
+        }
+        XCTAssertEqual(host.status().queueCount, 2)
+    }
+
+    func testVideoAddedAfterTheEndStartsAtOnce() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        host.observeEnd()
+        defer { host.revoke() }
+        let phone = ControllerID("phone")
+        host.executeSessionCommand(.load(try fixture("ended"), title: "First"), controllerID: phone, metadata: nil)
+        try await wait(for: "First ended") { host.status().phase == "Ended" }
+
+        let response = try XCTUnwrap(host.executeSessionCommand(
+            .enqueue(try fixture("late"), title: "Second"), controllerID: phone, metadata: nil))
+        XCTAssertEqual(host.status().currentTitle, "Second")
+        XCTAssertEqual(response.outcome, .applied)
+        XCTAssertEqual(response.snapshot.revision, host.sessionAuthority.revision, "The phone must learn the revision after the advance")
+        try await wait(for: "Second plays") { host.status().phase == "Playing" && host.player.currentTime().seconds > 0.2 }
+    }
+
     func testRetryPreservesIdentityAndRemovalChangesCurrentItem() throws {
         let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }

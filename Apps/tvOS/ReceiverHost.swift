@@ -42,7 +42,6 @@ final class ReceiverHost {
     private(set) var sessionAuthority = ReceiverSessionAuthority(maxQueueItems: 100)
     private(set) var activeSubtitleText: String?
     private var queueItemIDs: [String: UUID] = [:]
-    private var endedItem: AVPlayerItem?
     /// Set when the queue moved on while Multiview hid its player, so the next item loads once the grid closes.
     private var queueLoadDeferred = false
     private var resumeTask: Task<Void, Never>?
@@ -63,9 +62,15 @@ final class ReceiverHost {
         }
     }
     private func finishQueueItem(_ item: AVPlayerItem) {
-        guard !multiview.isActive, item === player.currentItem, item !== endedItem else { return }
-        endedItem = item
+        // Loading the next video replaces the player item, so a second end for the old one is ignored here.
+        guard !multiview.isActive, item === player.currentItem else { return }
         executeLocal(.next)
+    }
+    /// Moves on from a video that already ended, when its end could not start another one.
+    private func continueIfCurrentEnded() {
+        guard let item = player.currentItem, item.status == .readyToPlay,
+              item.duration.seconds.isFinite, player.currentTime().seconds >= item.duration.seconds else { return }
+        finishQueueItem(item)
     }
     private func exitMultiview() {
         let wasPaused = multiview.isUserPaused
@@ -74,10 +79,7 @@ final class ReceiverHost {
         if queueLoadDeferred { loadCurrent(); return }
         // Retrying the queue's tile hands its recovery to the tile, which is now gone.
         if player.currentItem?.status == .unknown { recoverCurrentIfStalled() }
-        if let item = player.currentItem, item.status == .readyToPlay,
-           item.duration.seconds.isFinite, player.currentTime().seconds >= item.duration.seconds {
-            finishQueueItem(item)
-        }
+        continueIfCurrentEnded()
     }
     /// The video moves to another view when the grid closes, and tvOS can pause it then or shortly after.
     private func keepPlayingAfterGridCloses() {
@@ -109,7 +111,6 @@ final class ReceiverHost {
             return
         }
         let candidate = items[index]
-        endedItem = nil
         player.isMuted = false
         player.replaceCurrentItem(with: AVPlayerItem(url: candidate.url))
         hasMedia = true
@@ -418,7 +419,7 @@ final class ReceiverHost {
             if player.currentItem == nil && !multiview.isActive, !sessionAuthority.queue.items.isEmpty {
                 sessionAuthority.selectPlaybackIndex(sessionAuthority.queue.items.count - 1)
                 loadCurrent()
-            }
+            } else { continueIfCurrentEnded() }
         case .addView(let url, let title, let isPrivate):
             let primary: MultiviewTile?
             let playingIndex = sessionAuthority.playbackIndex
@@ -459,7 +460,13 @@ final class ReceiverHost {
         case .status: break
         }
         hasMedia = player.currentItem != nil
-        return response
+        // An addition can also start the next video. Report that revision, so the phone's next command is not stale.
+        guard sessionAuthority.revision != response.snapshot.revision else { return response }
+        return SessionResponse(
+            snapshot: sessionAuthority.snapshot(),
+            acknowledgedOperationID: response.acknowledgedOperationID,
+            outcome: response.outcome
+        )
     }
     /// Status as seen by `viewer`. Private titles are shown only to the session owner; a nil viewer is
     /// the local receiver UI.

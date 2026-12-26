@@ -366,6 +366,21 @@ final class MultiviewTests: XCTestCase {
         XCTAssertEqual(host.status().currentTitle, "Next")
     }
 
+    func testVideoAddedDuringMultiviewPlaysOnExitWhenTheFirstHadAlreadyEnded() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        host.observeEnd()
+        defer { host.revoke() }
+        host.execute(.load(try source("ended-first"), title: "First"))
+        await wait(seconds: 60) { ReceiverPlaybackStatus.observe(host.player).phase == "Ended" }
+        XCTAssertEqual(ReceiverPlaybackStatus.observe(host.player).phase, "Ended")
+        host.execute(.addView(try source("other-view"), title: "Other"))
+        host.execute(.enqueue(try source("added-in-grid"), title: "Next"))
+        XCTAssertEqual(host.status().currentTitle, "First", "The queue waits while the grid is open")
+        await wait(seconds: 30) { ReceiverPlaybackStatus.observe(host.player).phase == "Ended" }
+        host.execute(.exitMultiview)
+        XCTAssertEqual(host.status().currentTitle, "Next")
+    }
+
     func testExpiryPreservesTilesAndRevokeReleasesEveryPlayer() throws {
         let host = ReceiverHost(legacyPairingForTests: true)
         host.start()
