@@ -138,7 +138,7 @@ final class MultiviewUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         channel.send(ReceiverPacket(command: .exitMultiview))
-        try await waitUntil(attempts: 600, stage: "Exit Multiview to single playback", detail: { "phase=\(state.status?.phase ?? "nil") tiles=[\(tileSummary(state.status))]" }) { state.status?.tiles == nil && state.status?.phase == "Playing" }
+        try await waitUntil(attempts: 600, stage: "Exit Multiview to single playback", detail: { "connected=\(state.connected) phase=\(state.status?.phase ?? "nil") tiles=[\(tileSummary(state.status))]" }) { state.status?.tiles == nil && state.status?.phase == "Playing" }
         let pairedPhones = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Paired phones")).firstMatch
         XCTAssertTrue(pairedPhones.waitForExistence(timeout: 5))
         try select(pairedPhones, moving: .down)
