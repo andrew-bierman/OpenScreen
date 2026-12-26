@@ -10,6 +10,8 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     let webView: WKWebView
     var title = "New Tab"
     var address = ""
+    /// While true, a page that finishes loading leaves `address` alone.
+    var isEditingAddress = false
     var isLoading = false
     var estimatedProgress: Double = 0
     var canGoBack = false
@@ -73,6 +75,12 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
 
     func loadAddress() {
         let input = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        // URL would encode the spaces of a search into a host name that cannot exist.
+        let host = (input.range(of: "://").map { input[$0.upperBound...] } ?? input[...]).prefix { !"/?#".contains($0) }
+        guard !host.contains(where: \.isWhitespace) else {
+            errorMessage = "Enter a website address, such as example.com."
+            return
+        }
         guard let url = URL(string: input.contains("://") ? input : "https://" + input), SafeURL.isNetworkMedia(url) else {
             errorMessage = "Enter a valid HTTP or HTTPS address."
             return
@@ -203,7 +211,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         reconcileDiscoveryDocument()
         title = String((pageTitle ?? webView.url?.host ?? "Page").prefix(256))
-        address = webView.url?.absoluteString ?? ""
+        if !isEditingAddress { address = webView.url?.absoluteString ?? "" }
         visitedURL = webView.url
         onVisit?(self)
     }
