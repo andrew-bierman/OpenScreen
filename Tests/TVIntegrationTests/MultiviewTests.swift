@@ -231,15 +231,15 @@ final class MultiviewTests: XCTestCase {
         let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }
         try await liveGrid(host, count: 2)
-        // The last check comes long after the pause below, so only a finished resume leaves it alone.
-        host.multiview.resumeChecks = [.milliseconds(300), .milliseconds(400), .milliseconds(400), .milliseconds(400), .seconds(4)]
+        // The second check comes after the pause below, so only a finished resume leaves it alone.
+        host.multiview.resumeChecks = [.milliseconds(300), .seconds(4)]
         host.execute(.exitMultiview)
         host.player.pause()
         await wait(seconds: 30) { host.status().phase == "Playing" }
-        try await Task.sleep(for: .seconds(1.5))
+        try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(host.status().phase, "Playing")
         host.player.pause()
-        try await Task.sleep(for: .seconds(5))
+        try await Task.sleep(for: .seconds(6))
         XCTAssertEqual(host.status().phase, "Paused", "A pause with the TV remote must not be undone")
     }
     func testLeavingTheGridTwiceKeepsAPause() async throws {

@@ -85,16 +85,23 @@ final class ReceiverHost {
         guard let item = player.currentItem else { return }
         let checks = multiview.resumeChecks
         resumeTask = Task { [weak self] in
-            var restarted = false
             for delay in checks {
                 try? await Task.sleep(for: delay)
-                guard !Task.isCancelled, let self, !self.multiview.isActive, self.player.currentItem === item else { return }
+                guard let self, self.isStillPlayingAlone(item) else { return }
+                guard MultiviewPlayback.resumeIfPaused(self.player) else { continue }
                 // The Siri Remote pauses the player directly, which looks the same as a pause by tvOS.
-                // Once a restart has worked, any later pause is taken as the viewer's own.
-                if restarted, self.player.timeControlStatus == .playing { return }
-                if MultiviewPlayback.resumeIfPaused(self.player) { restarted = true }
+                // Once the restart has worked, any later pause is taken as the viewer's own.
+                repeat {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    guard self.isStillPlayingAlone(item) else { return }
+                } while self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                if self.player.timeControlStatus == .playing { return }
             }
         }
+    }
+    /// False once the resume above was cancelled, or something else took over the player.
+    private func isStillPlayingAlone(_ item: AVPlayerItem) -> Bool {
+        !Task.isCancelled && !multiview.isActive && player.currentItem === item
     }
     private func itemID(for candidate: MediaCandidate) -> UUID {
         if let existing = queueItemIDs[candidate.id] { return existing }
