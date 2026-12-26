@@ -16,16 +16,20 @@ struct BrowserView<Accessory: View>: View {
     /// Cast or TV controls share the trailing edge, so only one group of panels is open at a time.
     let isCompanionPanelOpen: Bool
     let onPanelOpened: () -> Void
+    let onPlaySample: () -> Void
+    let onTrySimulatedTV: () -> Void
     /// Playback controls shown between the page and the bottom toolbar.
     let accessory: Accessory
 
-    init(onPlay: @escaping (MediaCandidate) -> Void, onEnqueue: @escaping (MediaCandidate) -> Void, onPrivateSessionEnded: @escaping () -> Void = {}, pageRequest: BrowserPageRequest? = nil, isCompanionPanelOpen: Bool = false, onPanelOpened: @escaping () -> Void = {}, @ViewBuilder accessory: () -> Accessory) {
+    init(onPlay: @escaping (MediaCandidate) -> Void, onEnqueue: @escaping (MediaCandidate) -> Void, onPrivateSessionEnded: @escaping () -> Void = {}, pageRequest: BrowserPageRequest? = nil, isCompanionPanelOpen: Bool = false, onPanelOpened: @escaping () -> Void = {}, onPlaySample: @escaping () -> Void = {}, onTrySimulatedTV: @escaping () -> Void = {}, @ViewBuilder accessory: () -> Accessory) {
         self.onPlay = onPlay
         self.onEnqueue = onEnqueue
         self.onPrivateSessionEnded = onPrivateSessionEnded
         self.pageRequest = pageRequest
         self.isCompanionPanelOpen = isCompanionPanelOpen
         self.onPanelOpened = onPanelOpened
+        self.onPlaySample = onPlaySample
+        self.onTrySimulatedTV = onTrySimulatedTV
         self.accessory = accessory()
     }
     private enum BrowserPanel: String, Identifiable {
@@ -42,7 +46,7 @@ struct BrowserView<Accessory: View>: View {
 
     var body: some View {
         NavigationStack {
-            BrowserPageView(tab: selected)
+            BrowserPageView(tab: selected, onPlaySample: onPlaySample, onTrySimulatedTV: onTrySimulatedTV)
                 // Inside the stack: an inset outside it is drawn over the bottom toolbar and takes its taps.
                 .safeAreaInset(edge: .bottom, spacing: 0) { accessory }
                 .navigationTitle(selected.isPrivate ? "Private Browser" : "OpenScreen")
@@ -117,6 +121,14 @@ struct BrowserView<Accessory: View>: View {
                 onOpen: { url in
                     selected.load(url)
                     activePanel = nil
+                },
+                onPlaySample: {
+                    activePanel = nil
+                    onPlaySample()
+                },
+                onTrySimulatedTV: {
+                    activePanel = nil
+                    onTrySimulatedTV()
                 },
                 onClose: { activePanel = nil }
             )

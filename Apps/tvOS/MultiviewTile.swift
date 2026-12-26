@@ -1,4 +1,5 @@
 import AVFoundation
+import CastCore
 import Foundation
 
 @MainActor
@@ -19,7 +20,7 @@ final class MultiviewTile: Identifiable {
         recovery.watch(player) { [weak self] in self?.load() }
     }
     private func load() {
-        player.replaceCurrentItem(with: AVPlayerItem(url: url))
+        player.replaceCurrentItem(with: AVPlayerItem(url: DemoMedia.playbackURL(for: url)))
         player.play()
     }
     func stop() { recovery.cancel(); player.pause(); player.replaceCurrentItem(with: nil) }
