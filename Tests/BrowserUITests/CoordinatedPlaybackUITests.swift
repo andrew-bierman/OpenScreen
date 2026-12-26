@@ -26,6 +26,8 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         let playing = try waitForStatus(status, "Explicit play") { $0.phase == "Playing" && $0.item != "-" && $0.milliseconds > 0 }
         let first = playing.item
         try waitForProgress(status, "Advancing playback", item: first)
+        // Offered in every state, because a video that never finishes loading reports no failure.
+        reveal(app.buttons["Retry current source"], in: app)
         press(app.buttons["Pause"], in: app)
         let paused = try waitForStatus(status, "Pause") { $0.phase == "Paused" && $0.item == first }
         RunLoop.current.run(until: Date().addingTimeInterval(1.25))
