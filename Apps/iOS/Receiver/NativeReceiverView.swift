@@ -7,7 +7,7 @@ struct NativeReceiverView: View {
     @Environment(\.openURL) private var openURL
     @State private var tvToForget: TrustedDevice?
     @State private var confirmForget = false
-    @Bindable var model: NativeReceiverModel
+    let model: NativeReceiverModel
     let onClose: () -> Void
     var body: some View {
         NavigationStack {

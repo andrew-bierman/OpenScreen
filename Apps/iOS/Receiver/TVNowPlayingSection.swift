@@ -8,11 +8,11 @@ struct TVNowPlayingSection: View {
     @State private var confirmStop = false
     @ScaledMetric(relativeTo: .title2) private var playIconSize: CGFloat = 40
 
-    private var isMultiview: Bool { status.tiles != nil }
-    private var hasVideo: Bool { status.currentID != nil || isMultiview }
+    private var phase: ReceiverPhase? { ReceiverPhase(rawValue: status.phase) }
+    private var hasVideo: Bool { status.currentID != nil || status.isMultiview }
     private var isActive: Bool {
-        let phases = status.tiles?.map(\.phase) ?? [status.phase]
-        return phases.contains { ["Playing", "Buffering", "Loading"].contains($0) }
+        let phases = (status.tiles?.map(\.phase) ?? [status.phase]).compactMap(ReceiverPhase.init(rawValue:))
+        return phases.contains { [.playing, .buffering, .loading].contains($0) }
     }
     /// An older TV reports no list, so Next stays available there.
     private var hasNext: Bool {
@@ -31,12 +31,12 @@ struct TVNowPlayingSection: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("tvPlaybackState")
-            if let duration = status.duration, !isMultiview { timeline(duration) }
+            if let duration = status.duration, !status.isMultiview { timeline(duration) }
             if hasVideo { transport }
-            if status.phase == "Failed" || status.queue == nil, !isMultiview, hasVideo {
+            if phase == .failed || phase == .idle || !status.supportsItemCommands, !status.isMultiview, hasVideo {
                 Button("Retry current source", systemImage: "arrow.clockwise") { model.send(.retryCurrent) }
             }
-            if let tracks = status.subtitles, !tracks.isEmpty, model.supportsItemCommands, !isMultiview { subtitlePicker(tracks) }
+            if let tracks = status.subtitles, !tracks.isEmpty, status.supportsItemCommands, !status.isMultiview { subtitlePicker(tracks) }
             if hasVideo || status.queueCount > 0 {
                 Button("Stop playback", systemImage: "stop.fill", role: .destructive) { confirmStop = true }
                     .confirmationDialog("Stop playback on the TV?", isPresented: $confirmStop, titleVisibility: .visible) {
@@ -52,17 +52,17 @@ struct TVNowPlayingSection: View {
     }
 
     private var stateText: String {
-        if isMultiview { return "Multiview: play and pause apply to every stream." }
-        return switch status.phase {
-        case "Idle": status.queueCount > 0
+        if status.isMultiview { return "Multiview: play and pause apply to every stream." }
+        return switch phase {
+        case .idle: status.queueCount > 0
             ? "Stopped. Retry the current video or choose one from the queue."
             : "Nothing is playing. Choose a video on your phone to start."
-        case "Loading": "Loading on the TV…"
-        case "Buffering": "Waiting for the network…"
-        case "Ended": "Finished"
-        case "Failed": "The TV could not play this video."
-        case "Playing" where status.duration == nil: "Live"
-        case "Paused" where status.duration == nil: "Live, paused"
+        case .loading: "Loading on the TV…"
+        case .buffering: "Waiting for the network…"
+        case .ended: "Finished"
+        case .failed: "The TV could not play this video."
+        case .playing where status.duration == nil: "Live"
+        case .paused where status.duration == nil: "Live, paused"
         default: status.phase
         }
     }
@@ -91,12 +91,12 @@ struct TVNowPlayingSection: View {
 
     private var transport: some View {
         HStack {
-            if !isMultiview {
+            if !status.isMultiview {
                 control("Back 10 seconds", "gobackward.10") { model.skip(by: -10) }
                     .disabled(status.duration == nil)
                 Spacer()
             }
-            if !isMultiview && status.phase == "Ended" {
+            if !status.isMultiview && phase == .ended {
                 control("Replay", "arrow.counterclockwise.circle.fill", size: playIconSize) {
                     model.send(.seek(0))
                     model.send(.play)
@@ -106,7 +106,7 @@ struct TVNowPlayingSection: View {
                     model.send(isActive ? .pause : .play)
                 }
             }
-            if !isMultiview {
+            if !status.isMultiview {
                 Spacer()
                 control("Forward 30 seconds", "goforward.30") { model.skip(by: 30) }
                     .disabled(status.duration == nil)
@@ -133,7 +133,9 @@ struct TVNowPlayingSection: View {
     private func subtitlePicker(_ tracks: [ReceiverSubtitleLabel]) -> some View {
         Picker("Subtitles on TV", selection: Binding(
             get: { status.selectedSubtitle },
-            set: { model.send(.selectSubtitle($0)) }
+            set: { index in
+                if let id = status.currentID { model.send(.selectSubtitle(index, itemID: id)) }
+            }
         )) {
             Text("Off").tag(Int?.none)
             ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
