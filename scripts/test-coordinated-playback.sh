@@ -40,7 +40,12 @@ printf 'iOS device %s\ntvOS device %s\n' "$phone" "$tv" >> "$evidence/provenance
 fixture_pid=
 tv_test_pid=
 recording_pid=
+sampler_pid=
 cleanup() {
+    if [[ -n "$sampler_pid" ]]; then
+        kill "$sampler_pid" 2>/dev/null || true
+        wait "$sampler_pid" 2>/dev/null || true
+    fi
     if [[ -n "$recording_pid" ]]; then
         kill -INT "$recording_pid" 2>/dev/null || true
         wait "$recording_pid" 2>/dev/null || true
@@ -179,6 +184,20 @@ if ! kill -0 "$tv_test_pid" 2>/dev/null; then
     tail -n 60 "$evidence/tv-test.log" || true
     exit 1
 fi
+
+# XCTest retries a query only when the app's main thread stops answering for 30 seconds, and its log does not
+# say why. Record what the app and the phone's home screen process are doing while that is still happening.
+sample_frozen_phone() {
+    local name pid
+    until grep -q '(retry 1)' "$evidence/phone-test.log" 2>/dev/null; do sleep 2; done
+    for name in OpenScreen SpringBoard; do
+        for pid in $(pgrep -x "$name"); do
+            sample "$pid" 3 -file "$evidence/frozen-$name-$pid.txt" >/dev/null 2>&1 || true
+        done
+    done
+}
+sample_frozen_phone &
+sampler_pid=$!
 
 phone_result=0
 run_test_logged "$evidence/phone-test.log" test-without-building phone OpenScreen iOS "$phone" "$phone_case" || phone_result=$?
