@@ -566,6 +566,36 @@ final class NativeReceiverModelTests: XCTestCase {
         XCTAssertTrue(model.connected)
     }
 
+    /// VoiceOver and a keyboard change a slider's value without touching it, so no drag begins or ends.
+    func testASliderChangeWithoutADragReachesTheTVOnce() async throws {
+        var authority = try authorityWithThreeVideos()
+        var recorded: [ReceiverCommand] = []
+        let fixture = try await startRemote(tag: "slider", reportsQueue: true, authority: { authority },
+                                            update: { authority = $0 }, record: { recorded.append($0) })
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+        try await waitUntil { model.status?.duration == 120 && model.reconciler.authoritativeSnapshot != nil }
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 375, height: 1_900)
+        window.rootViewController = UIHostingController(rootView: NativeReceiverView(candidate: nil, model: model, onClose: {}))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await waitUntil { self.firstView(UISlider.self, in: window) != nil }
+        let slider = try XCTUnwrap(firstView(UISlider.self, in: window))
+        slider.value = (slider.minimumValue + slider.maximumValue) / 2
+        slider.sendActions(for: .valueChanged)
+
+        let seeks = { recorded.compactMap { command -> Double? in
+            if case .seek(let position) = command { return position }
+            return nil
+        } }
+        try await waitUntil { !seeks().isEmpty && model.status?.position == 60 }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(seeks(), [60])
+    }
+
     /// Attaches pictures of the whole remote, for review of the layouts no other test shows.
     func testRemoteLayoutsAtTheLargestTextInDarkModeAndInTheColumn() async throws {
         let long = "A very long title that must wrap without pushing any control off the row or hiding the clock"
@@ -607,7 +637,7 @@ final class NativeReceiverModelTests: XCTestCase {
             window.layoutIfNeeded()
             let format = UIGraphicsImageRendererFormat()
             format.scale = 2
-            let list = try XCTUnwrap(scrollView(in: window))
+            let list = try XCTUnwrap(firstView(UIScrollView.self, in: window))
             // The largest text needs more than one page. A taller window would not draw.
             for page in 1...6 {
                 let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
@@ -627,8 +657,8 @@ final class NativeReceiverModelTests: XCTestCase {
         }
     }
 
-    private func scrollView(in view: UIView) -> UIScrollView? {
-        (view as? UIScrollView) ?? view.subviews.lazy.compactMap { self.scrollView(in: $0) }.first
+    private func firstView<Found: UIView>(_ type: Found.Type, in view: UIView) -> Found? {
+        (view as? Found) ?? view.subviews.lazy.compactMap { self.firstView(type, in: $0) }.first
     }
 
     private func startConnectedConflictModel(

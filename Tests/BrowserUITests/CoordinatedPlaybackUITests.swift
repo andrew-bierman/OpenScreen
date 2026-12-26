@@ -39,12 +39,23 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         reveal(elapsed, in: app)
         let clockBefore = elapsed.label
         press(app.buttons["Forward 30 seconds"], in: app)
-        _ = try waitForStatus(status, "Skip forward") {
+        let skipped = try waitForStatus(status, "Skip forward") {
             $0.phase == "Paused" && $0.item == first && $0.milliseconds >= paused.milliseconds + 27_000
         }
         reveal(elapsed, in: app)
         XCTAssertNotEqual(elapsed.label, clockBefore, "The clock did not move")
         attach(app, "Skipped forward")
+
+        // A drag must start on the thumb. The page's videos last 20 minutes.
+        let slider = app.sliders["Position"]
+        reveal(slider, in: app)
+        let thumb = 0.055 + 0.89 * skipped.milliseconds / 1_200_000
+        slider.coordinate(withNormalizedOffset: CGVector(dx: thumb, dy: 0.5))
+            .press(forDuration: 0.3, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        _ = try waitForStatus(status, "Drag to the middle") {
+            $0.phase == "Paused" && $0.item == first && (300_000...900_000).contains($0.milliseconds)
+        }
+        attach(app, "Dragged to the middle")
 
         // The browser's WebView can keep exposing the fixture page's own Play button behind the receiver form.
         press(app.collectionViews.buttons["Play"].firstMatch, in: app)
