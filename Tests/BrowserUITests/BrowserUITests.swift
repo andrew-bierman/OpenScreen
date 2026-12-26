@@ -491,6 +491,7 @@ import XCTest
         add(measured)
         attachScreenshot(app, "Address field, \(tab)")
         XCTAssertGreaterThanOrEqual(bar.frame.width, 200, widths)
+        XCTAssertGreaterThanOrEqual(bar.textFields["Website address"].frame.width, 100, widths)
         XCTAssertTrue(app.frame.contains(bar.frame), widths)
     }
 

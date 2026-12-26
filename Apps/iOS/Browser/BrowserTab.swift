@@ -12,6 +12,8 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     var address = ""
     /// While true, a page that finishes loading leaves `address` alone.
     var isEditingAddress = false
+    /// A page finished during the edit, so `address` does not name it yet.
+    @ObservationIgnored private var addressIsOutdated = false
     var isLoading = false
     var estimatedProgress: Double = 0
     var canGoBack = false
@@ -76,6 +78,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     }
 
     func loadAddress() {
+        addressIsOutdated = false
         let input = address.trimmingCharacters(in: .whitespacesAndNewlines)
         // URL would encode the spaces of a search into a host name that cannot exist.
         let host = (input.range(of: "://").map { input[$0.upperBound...] } ?? input[...]).prefix { !"/?#".contains($0) }
@@ -207,10 +210,18 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         errorMessage = nil
     }
 
+    /// Shows the page's own address again if one arrived during an edit that was not submitted.
+    func endAddressEditing() {
+        isEditingAddress = false
+        guard addressIsOutdated else { return }
+        addressIsOutdated = false
+        address = webView.url?.absoluteString ?? ""
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         reconcileDiscoveryDocument()
         title = String((pageTitle ?? webView.url?.host ?? "Page").prefix(256))
-        if !isEditingAddress { address = webView.url?.absoluteString ?? "" }
+        if isEditingAddress { addressIsOutdated = true } else { address = webView.url?.absoluteString ?? "" }
         visitedURL = webView.url
         onVisit?(self)
     }

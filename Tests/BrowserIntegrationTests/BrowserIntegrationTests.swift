@@ -246,13 +246,14 @@ final class BrowserIntegrationTests: XCTestCase {
         let tab = BrowserTab(isPrivate: true)
         defer { tab.close() }
         try await requireProtection(tab)
+        // `visitedURL` changes only with the new document. The web view's own URL changes before the old videos go.
         for late in ["", "tracks", "source"] {
             tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/captioned?late=\(late)")))
-            try await waitUntil { tab.webView.url?.query == "late=\(late)" && self.languages(tab, "/media/long.m3u8") == ["en", "es"] }
+            try await waitUntil { tab.visitedURL?.path == "/captioned" && tab.visitedURL?.query == "late=\(late)" && self.languages(tab, "/media/long.m3u8") == ["en", "es"] }
 
             tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/captioned-frame?late=\(late)")))
             try await waitUntil {
-                tab.webView.url?.path == "/captioned-frame" && self.languages(tab, "/media/long.m3u8") == ["en", "es"]
+                tab.visitedURL?.path == "/captioned-frame" && tab.visitedURL?.query == "late=\(late)" && self.languages(tab, "/media/long.m3u8") == ["en", "es"]
                     && self.languages(tab, "/media/long.m3u8?plain=1") != nil
             }
             XCTAssertEqual(languages(tab, "/media/long.m3u8?plain=1"), [], late)
@@ -260,10 +261,30 @@ final class BrowserIntegrationTests: XCTestCase {
             // One source in two frames is one row, with the tracks of both.
             tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/captioned-frame?same&late=\(late)")))
             try await waitUntil {
-                tab.webView.url?.query == "same&late=\(late)" && self.languages(tab, "/media/long.m3u8") == ["en", "es"]
+                tab.visitedURL?.query == "same&late=\(late)" && self.languages(tab, "/media/long.m3u8") == ["en", "es"]
             }
             XCTAssertEqual(tab.candidates.count, 1, late)
         }
+    }
+
+    func testAbandonedAddressEditShowsThePageThatArrivedMeanwhile() async throws {
+        let tab = BrowserTab(isPrivate: true)
+        defer { tab.close() }
+        try await requireProtection(tab)
+        tab.isEditingAddress = true
+        tab.address = "example.org"
+        let page = "http://127.0.0.1:8765/dynamic"
+        tab.load(try XCTUnwrap(URL(string: page)))
+        try await waitUntil { tab.visitedURL?.path == "/dynamic" }
+        XCTAssertEqual(tab.address, "example.org")
+        tab.endAddressEditing()
+        XCTAssertEqual(tab.address, page)
+
+        // Nothing arrived during this edit, so the text stays.
+        tab.isEditingAddress = true
+        tab.address = "cat videos"
+        tab.endAddressEditing()
+        XCTAssertEqual(tab.address, "cat videos")
     }
 
     /// Nil until the source is discovered.
