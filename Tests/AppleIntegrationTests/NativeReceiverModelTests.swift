@@ -538,9 +538,14 @@ final class NativeReceiverModelTests: XCTestCase {
         model.endSeek()
         try await waitUntil { model.status?.position == 15 }
 
+        model.dragSeek(to: 100)
+        model.send(.playItem(ids[2]))
+        try await waitUntil { model.status?.currentID == ids[2] }
+        XCTAssertEqual(model.seek.displayedPosition, model.status?.position, "A drag belongs to the video it was made on")
+
         model.send(.removeItem(ids[0]))
         try await waitUntil { model.status?.queueCount == 2 }
-        XCTAssertEqual(model.status?.currentID, ids[1])
+        XCTAssertEqual(model.status?.currentID, ids[2])
     }
 
     func testATVWithoutAQueueListNeverReceivesTheNewCommands() async throws {
@@ -584,9 +589,14 @@ final class NativeReceiverModelTests: XCTestCase {
         for (name, width, height, style, text) in [
             ("375 pt, light", 375.0, 1_900.0, UIUserInterfaceStyle.light, DynamicTypeSize.large),
             ("375 pt, dark", 375, 1_900, .dark, .large),
-            ("375 pt, largest text", 375, 6_000, .light, .accessibility5),
-            ("360 pt iPad column", 360, 1_900, .light, .large)
+            ("375 pt, largest text", 375, 5_000, .light, .accessibility5),
+            ("360 pt iPad column", 360, 1_900, .light, .large),
+            ("375 pt, older TV", 375, 1_900, .light, .large)
         ] {
+            if name.hasSuffix("older TV") {
+                model.status?.queue = nil
+                model.status?.subtitles = nil
+            }
             let window = UIWindow(windowScene: scene)
             window.frame = CGRect(x: 0, y: 0, width: width, height: height)
             window.overrideUserInterfaceStyle = style
@@ -595,7 +605,9 @@ final class NativeReceiverModelTests: XCTestCase {
             window.isHidden = false
             try await Task.sleep(for: .seconds(1))
             window.layoutIfNeeded()
-            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 2
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
                 XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
             }
             window.isHidden = true
