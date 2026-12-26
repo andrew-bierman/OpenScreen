@@ -35,7 +35,7 @@ Original code, vector mark, and synthetic fixtures are MIT licensed. Bundled fil
 
 ## End-to-end tests
 
-Run `scripts/e2e` on macOS with Python 3.10+, XcodeGen, Xcode 26.5, and simulator runtimes for iPhone 16 Pro Max, an iPad and Apple TV 4K (3rd generation, 1080p). `--lane core` runs the iPhone and Apple TV journeys, and `--lane layouts` runs the iPad layouts. Without a lane, both run. Add `--results DIR` to keep the result bundles in a new directory. CI runs each lane as its own `macos-latest` job for same-repository PRs, whatever their base branch, and for pushes to `main`.
+Run `scripts/e2e` on macOS with Python 3.10+, XcodeGen, Xcode 26.5, and simulator runtimes for iPhone 16 Pro Max, an iPad, a small iPhone and Apple TV 4K (3rd generation, 1080p). `--lane core` runs the iPhone and Apple TV journeys, and `--lane layouts` runs the iPad layouts and checks the address field on a small iPhone. Without a lane, both run. Add `--results DIR` to keep the result bundles in a new directory. CI runs each lane as its own `macos-latest` job for same-repository PRs, whatever their base branch, and for pushes to `main`.
 
 The test harness reserves `127.0.0.1:8765` for the checked-in media server. It generates the pinned project in a temporary copy under Xcode's `DerivedData` directory, uses ad-hoc simulator signing, and removes its builds and disposable devices on exit. Leave the port free. Set `IOS_RUNTIME` or `TVOS_RUNTIME` to a compatible simulator runtime identifier if multiple versions are installed.
 

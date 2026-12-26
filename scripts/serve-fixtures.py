@@ -103,6 +103,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/live': data=PAGE.replace(b'/media/sample.mp4',b'/media/live.m3u8')
         elif path == '/dynamic': data=PAGE.replace(b'<video controls playsinline preload="metadata" src="/media/sample.mp4"></video>', b'<div id="mount"></div><script>setTimeout(()=>{let v=document.createElement("video");v.controls=true;v.src="/media/sample.mp4?dynamic=1";document.querySelector("#mount").append(v)},500)</script>')
         elif path == '/long': data=PAGE.replace(b'/media/sample.mp4',b'/media/long.m3u8')
+        elif path == '/slow':
+            time.sleep(15) # Long enough to type an address before this page arrives.
+            data=b'<!doctype html><meta name="viewport" content="width=device-width"><title>Slow page fixture</title><video controls playsinline preload="none" src="/media/sample.mp4?slow=1"></video><video controls playsinline preload="none" src="/media/sample.mp4?slow=2"></video>'
         elif path == '/signed':
             # The first load for each query links to an expired source; later loads sign a new link.
             with SIGNED_LOCK:

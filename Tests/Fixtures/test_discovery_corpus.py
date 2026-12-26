@@ -4,6 +4,7 @@ from http.server import ThreadingHTTPServer
 import threading
 import time
 import unittest
+import unittest.mock
 from test_live_playlist import server
 
 
@@ -65,6 +66,12 @@ class DiscoveryCorpusTests(unittest.TestCase):
         status, headers, body = self.request(f'/expiring.mp4?exp={now + 120}')
         self.assertEqual((status, headers['Content-Type']), (200, 'video/mp4'))
         self.assertEqual(body, (server.ROOT / 'media/sample.mp4').read_bytes())
+
+    def test_slow_page_arrives_late_with_two_videos(self):
+        with unittest.mock.patch.object(server.time, 'sleep') as sleep:
+            status, _, body = self.request('/slow')
+        sleep.assert_called_once_with(15)
+        self.assertEqual((status, body.count(b'<video ')), (200, 2))
 
     def test_corpus_html_pages_include_extensionless_and_multi_embed_patterns(self):
         status, headers, body = self.request('/extensionless')

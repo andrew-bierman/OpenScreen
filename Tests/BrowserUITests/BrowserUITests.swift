@@ -428,6 +428,54 @@ import XCTest
         assertAddressBarIsInNavigationBar(app, "landscape")
     }
 
+    func testAddressFieldHasRoomForAnAddress() {
+        let app = launchWithVideo()
+        assertAddressFieldHasRoom(app, "normal tab")
+        tap(app.buttons["Tabs"])
+        tap(app.buttons["New Private Tab"])
+        XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 10))
+        openAddress("http://127.0.0.1:8765/dynamic", in: app)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'"))
+            .firstMatch.waitForExistence(timeout: 150))
+        assertAddressFieldHasRoom(app, "private tab")
+    }
+
+    private func assertAddressFieldHasRoom(_ app: XCUIApplication, _ tab: String) {
+        let bar = app.descendants(matching: .any)["addressBar"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), tab)
+        let reload = bar.buttons["Reload"]
+        XCTAssertTrue(reload.waitForExistence(timeout: 30), tab)
+        let widths = "\(tab): screen \(app.frame.width), field \(bar.frame.width), text \(bar.textFields["Website address"].frame.width)"
+        let measured = XCTAttachment(string: widths)
+        measured.name = "Address field widths"
+        measured.lifetime = .keepAlways
+        add(measured)
+        attachScreenshot(app, "Address field, \(tab)")
+        XCTAssertGreaterThanOrEqual(bar.frame.width, 200, widths)
+        XCTAssertTrue(app.frame.contains(bar.frame), widths)
+    }
+
+    func testTypingAnAddressSurvivesAPageThatFinishesLoading() {
+        let app = launchWithVideo()
+        let field = app.textFields["Website address"]
+        openAddressReplacingText("http://127.0.0.1:8765/slow", in: app)
+        tap(field)
+        tap(app.buttons["Clear address"])
+        field.typeText("example.org")
+        let slowPage = app.buttons["Media: 2"]
+        XCTAssertFalse(slowPage.exists, "The slow page arrived before the address was typed")
+        XCTAssertTrue(slowPage.waitForExistence(timeout: 60))
+        // The page reports its videos just before it finishes.
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        XCTAssertEqual(field.value as? String, "example.org")
+    }
+
+    private func openAddressReplacingText(_ address: String, in app: XCUIApplication) {
+        tap(app.textFields["Website address"])
+        tap(app.buttons["Clear address"])
+        app.textFields["Website address"].typeText(address + "\n")
+    }
+
     func testURLBarValidationNavigationAndProtectionToggle() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -436,6 +484,13 @@ import XCTest
 
         let addressField = app.textFields["Website address"]
         XCTAssertTrue(addressField.waitForExistence(timeout: 10))
+        addressField.tap()
+        addressField.typeText("cat videos\n")
+        XCTAssertTrue(app.staticTexts["Enter a website address, such as example.com."].waitForExistence(timeout: 5))
+        XCTAssertEqual(addressField.value as? String, "cat videos")
+
+        addressField.tap()
+        tap(app.buttons["Clear address"])
         addressField.tap()
         addressField.typeText("javascript:alert(1)\n")
         XCTAssertTrue(app.staticTexts["Enter a valid HTTP or HTTPS address."].waitForExistence(timeout: 5))

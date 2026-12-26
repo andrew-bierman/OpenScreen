@@ -3,7 +3,6 @@ import UIKit
 
 struct BrowserPageView: View {
     @Bindable var tab: BrowserTab
-    @State private var isEditingAddress = false
 
     private var isProtected: Bool { tab.protectionEnabled && tab.protectionReady }
     private var showsProgress: Bool { tab.isLoading && tab.estimatedProgress > 0 && tab.estimatedProgress < 1 }
@@ -28,13 +27,7 @@ struct BrowserPageView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { siteMenu }
             ToolbarItem(placement: .principal) {
-                BrowserAddressField(tab: tab, isEditing: isEditingAddress).id(tab.id)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(tab.isLoading ? "Stop" : "Reload", systemImage: tab.isLoading ? "xmark" : "arrow.clockwise") {
-                    if tab.isLoading { tab.webView.stopLoading() }
-                    else { tab.webView.reload() }
-                }
+                BrowserAddressField(tab: tab).id(tab.id)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 GoogleCastButton().frame(width: 44, height: 44)
@@ -43,12 +36,15 @@ struct BrowserPageView: View {
         // FocusState did not report focus for a field in the navigation bar on iOS 26.5, so follow the
         // system's editing notifications. The address is the only native text field in the app.
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in
-            isEditingAddress = true
+            tab.isEditingAddress = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in
-            isEditingAddress = false
+            tab.isEditingAddress = false
         }
-        .onChange(of: tab.id) { isEditingAddress = false }
+        .onChange(of: tab) { old, new in
+            old.isEditingAddress = false
+            new.isEditingAddress = false
+        }
     }
 
     private var siteMenu: some View {
@@ -167,10 +163,9 @@ struct BrowserPageView: View {
     }
 }
 
-/// The toolbar's address field.
+/// The toolbar's address field. Reload sits inside it, because a small phone's bar has no room for both.
 private struct BrowserAddressField: View {
     @Bindable var tab: BrowserTab
-    let isEditing: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -180,7 +175,7 @@ private struct BrowserAddressField: View {
                     .foregroundStyle(.purple)
                     .accessibilityHidden(true)
             }
-            TextField("Website address", text: $tab.address, prompt: Text("Search or enter website"))
+            TextField("Website address", text: $tab.address, prompt: Text("Enter website address"))
                 .textContentType(.URL)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
@@ -188,20 +183,36 @@ private struct BrowserAddressField: View {
                 .submitLabel(.go)
                 .onSubmit { tab.loadAddress() }
                 .accessibilityLabel("Website address")
-            if isEditing && !tab.address.isEmpty {
+            if !tab.isEditingAddress {
+                Button(tab.isLoading ? "Stop" : "Reload", systemImage: tab.isLoading ? "xmark" : "arrow.clockwise") {
+                    if tab.isLoading { tab.webView.stopLoading() }
+                    else { tab.webView.reload() }
+                }
+                .modifier(AddressFieldButton())
+            } else if !tab.address.isEmpty {
                 Button("Clear address", systemImage: "xmark.circle.fill") { tab.address = "" }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .frame(minWidth: 28, minHeight: 36)
-                    .contentShape(.rect)
+                    .modifier(AddressFieldButton())
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
         .frame(minHeight: 36)
         .background(.fill.tertiary, in: .capsule)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("addressBar")
         // The bar sizes a title view from its ideal width and then shrinks it to the space between the
         // buttons, so a wide ideal fills an iPad's bar and still fits a phone's.
         .frame(minWidth: 120, idealWidth: 600, maxWidth: 600)
+    }
+}
+
+private struct AddressFieldButton: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .labelStyle(.iconOnly)
+            .buttonStyle(.plain)
+            .frame(minWidth: 32, minHeight: 36)
+            .contentShape(.rect)
     }
 }

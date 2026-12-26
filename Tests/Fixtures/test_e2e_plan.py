@@ -52,6 +52,14 @@ class LanePlanTests(unittest.TestCase):
         self.assertEqual(ipad.expected, 2)
         self.assertTrue(all(model.startswith('iPad-') for model in ipad.models))
 
+    def test_layouts_lane_checks_the_address_field_on_a_small_phone(self):
+        phone = e2e.lane_plan(ROOT, 'layouts')[1]
+        self.assertEqual(phone.models, ('iPhone-SE-3rd-generation', 'iPhone-13-mini', 'iPhone-16e'))
+        self.assertEqual(phone.expected, len(phone.suites))
+        source = (ROOT / 'Tests/BrowserUITests/BrowserUITests.swift').read_text()
+        for suite in phone.suites:
+            self.assertIn(f'func {suite.rsplit("/", 1)[1]}()', source)
+
     def test_no_lane_runs_both(self):
         self.assertEqual(e2e.lane_plan(ROOT), e2e.lane_plan(ROOT, 'core') + e2e.lane_plan(ROOT, 'layouts'))
 
