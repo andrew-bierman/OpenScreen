@@ -238,7 +238,8 @@ struct AppView: View {
     private func presentSelectedDestination() {
         guard let destination = selectedDestination else { return }
         selectedDestination = nil
-        guard scenePhase != .background || !destination.source.isPrivate else { return }
+        // Private video must not start while the app is leaving, because the cover has already been decided.
+        guard scenePhase == .active || !destination.source.isPrivate else { return }
         switch destination {
         case .local(let source):
             playback.play(source)
