@@ -123,9 +123,12 @@ final class ReceiverApprovalServer {
         port = nil
         pending = nil
         pendingClientID = nil
-        let existing = clients.values
+        let existing = Array(clients.values)
         clients.removeAll()
         for client in existing { client.timeout?.cancel(); client.channel.cancel() }
+        // A stopped or failed listener disconnects its phones too, so their ownership and private content must go.
+        let disconnected = Set(existing.filter(\.authorized).compactMap(\.channel.peerFingerprint))
+        for fingerprint in disconnected { onControllerDisconnected?(ControllerID(fingerprint)) }
     }
 
     // The UI token is server-owned and bound to one connection, never the peer wire request ID.

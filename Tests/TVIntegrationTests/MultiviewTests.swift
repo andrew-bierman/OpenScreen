@@ -8,6 +8,24 @@ final class MultiviewTests: XCTestCase {
     private func source(_ query: String) throws -> URL {
         try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/sample.mp4?\(query)"))
     }
+    func testPrivateCleanupDuringMultiviewDoesNotStartTheHiddenQueuePlayer() throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let owner = ControllerID("owner")
+        func send(_ command: ReceiverCommand) { host.executeSessionCommand(command, controllerID: owner, metadata: nil) }
+        let next = try source("next")
+        send(.load(try source("private"), title: "Private", isPrivate: true))
+        send(.enqueue(next, title: "Public next"))
+        send(.addView(try source("tile"), title: "Public tile"))
+        XCTAssertEqual(host.multiview.tiles.count, 2)
+
+        host.controllerDisconnected(owner)
+        XCTAssertEqual(host.multiview.tiles.count, 1)
+        XCTAssertNil(host.player.currentItem, "The grid hides the queue player, so it must stay idle")
+
+        host.executeLocal(.exitMultiview)
+        XCTAssertEqual((host.player.currentItem?.asset as? AVURLAsset)?.url, next)
+    }
     func testFourStreamsAdvanceWithOneAudioAndIndependentControls() async throws {
         let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }

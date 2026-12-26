@@ -43,6 +43,8 @@ final class ReceiverHost {
     private(set) var activeSubtitleText: String?
     private var queueItemIDs: [String: UUID] = [:]
     private var endedItem: AVPlayerItem?
+    /// Set when the queue moved on while Multiview hid its player, so the next item loads once the grid closes.
+    private var queueLoadDeferred = false
     private let recovery = StalledLoadRecovery()
     private var endObserver: NSObjectProtocol?
     private var subtitleCues: [SubtitleCue] = []
@@ -66,6 +68,7 @@ final class ReceiverHost {
     }
     private func exitMultiview() {
         multiview.exit(preservingQueuePlayer: true)
+        if queueLoadDeferred { loadCurrent(); return }
         // Retrying the queue's tile hands its recovery to the tile, which is now gone.
         if player.currentItem?.status == .unknown { recoverCurrentIfStalled() }
         if let item = player.currentItem, item.status == .readyToPlay,
@@ -80,6 +83,7 @@ final class ReceiverHost {
         return id
     }
     private func loadCurrent() {
+        queueLoadDeferred = false
         let items = sessionAuthority.queue.items
         let index = sessionAuthority.playbackIndex
         guard items.indices.contains(index) else {
@@ -262,6 +266,8 @@ final class ReceiverHost {
         message = "Pairing code expired. Existing playback continues; generate a new code to pair again."
     }
     func revoke() {
+        // Revocation does its own cleanup below, so stopping must not start the next item first.
+        approvalServer?.onControllerDisconnected = nil
         approvalServer?.stop(); approvalServer = nil
         generation = UUID(); isListening = false; listener?.cancel(); listener = nil
         channels.forEach { $0.cancel() }; channels.removeAll()
@@ -274,6 +280,7 @@ final class ReceiverHost {
         // The public queue survives a revoke for an explicit retry, so only private items lose their IDs.
         for item in sessionAuthority.queue.items where item.isPrivate { queueItemIDs.removeValue(forKey: item.id) }
         sessionAuthority.removePrivateItems()
+        queueLoadDeferred = false
         player.isMuted = false
         player.pause(); player.replaceCurrentItem(with: nil); hasMedia = false
         message = "Pairing revoked"
@@ -300,7 +307,10 @@ final class ReceiverHost {
             player.pause()
             player.replaceCurrentItem(with: nil)
             hasMedia = false
-            if !sessionAuthority.queue.items.isEmpty { loadCurrent() }
+            if !sessionAuthority.queue.items.isEmpty {
+                // The grid does not show the queue player, so starting it now would play unseen audio.
+                if multiview.isActive { queueLoadDeferred = true } else { loadCurrent() }
+            }
         }
         if leaveMultiview { exitMultiview() }
     }
@@ -401,7 +411,9 @@ final class ReceiverHost {
                 primary = MultiviewTile(id: itemID(for: entry), url: entry.url, title: entry.title, player: player, usesQueuePlayer: true, isPrivate: entry.isPrivate)
             } else { primary = nil }
             multiview.add(url: url, title: title, isPrivate: isPrivate, primary: primary)
-        case .removeView(let id): multiview.remove(id)
+        case .removeView(let id):
+            multiview.remove(id)
+            if !multiview.isActive && queueLoadDeferred { loadCurrent() }
         case .focusAudio(let id): multiview.focusAudio(id)
         case .expandView(let id): multiview.expand(id)
         case .restoreGrid: multiview.restoreGrid()
@@ -415,6 +427,7 @@ final class ReceiverHost {
         case .play: if multiview.isActive { multiview.play() } else { player.play() }
         case .pause: if multiview.isActive { multiview.pause() } else { player.pause() }
         case .stop:
+            queueLoadDeferred = false
             recovery.cancel()
             multiview.exit(preservingQueuePlayer: false)
             clearSubtitles()

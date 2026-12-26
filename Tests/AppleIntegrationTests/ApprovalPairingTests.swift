@@ -104,6 +104,20 @@ final class ApprovalPairingTests: XCTestCase {
         XCTAssertFalse(second.decisions.contains(.accepted))
     }
 
+    func testStoppingTheServerReportsAuthorizedPhonesAsDisconnected() async throws {
+        let fixture = try await startFixture()
+        defer { fixture.stop() }
+        var disconnected: [ControllerID] = []
+        fixture.server.onControllerDisconnected = { disconnected.append($0) }
+        try fixture.trust.remember(fingerprint: fixture.phone.fingerprint, name: "Saved phone")
+        let (channel, traffic) = try fixture.connect()
+        try await waitUntil { traffic.connected }
+        channel.send(ReceiverPacket(hello: PairingHello(requestID: UUID(), displayName: "Test phone", requiresApproval: false)))
+        try await waitUntil { traffic.decisions == [.accepted] }
+        fixture.server.stop()
+        XCTAssertEqual(disconnected, [ControllerID(fixture.phone.fingerprint)])
+    }
+
     func testDeclineStaleApprovalAndCancellationNeverRememberUnknownPhone() async throws {
         let fixture = try await startFixture()
         defer { fixture.stop() }
