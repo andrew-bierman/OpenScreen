@@ -55,7 +55,7 @@ struct TVQueueSection: View {
         .accessibilityHint(isCurrent || isMultiview ? "" : "Plays this video on the TV")
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .accessibilityIdentifier("tvQueueRow")
-        .swipeActions {
+        .swipeActions(allowsFullSwipe: false) {
             if !isMultiview {
                 Button("Remove", role: .destructive) { model.send(.removeItem(item.id)) }
                     .accessibilityLabel("Remove \(title) from TV queue")
