@@ -589,7 +589,7 @@ final class NativeReceiverModelTests: XCTestCase {
         for (name, width, height, style, text) in [
             ("375 pt, light", 375.0, 1_900.0, UIUserInterfaceStyle.light, DynamicTypeSize.large),
             ("375 pt, dark", 375, 1_900, .dark, .large),
-            ("375 pt, largest text", 375, 5_000, .light, .accessibility5),
+            ("375 pt, largest text", 375, 1_900, .light, .accessibility5),
             ("360 pt iPad column", 360, 1_900, .light, .large),
             ("375 pt, older TV", 375, 1_900, .light, .large)
         ] {
@@ -607,15 +607,28 @@ final class NativeReceiverModelTests: XCTestCase {
             window.layoutIfNeeded()
             let format = UIGraphicsImageRendererFormat()
             format.scale = 2
-            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+            let list = try XCTUnwrap(scrollView(in: window))
+            // The largest text needs more than one page. A taller window would not draw.
+            for page in 1...6 {
+                let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                    XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true), name)
+                }
+                let attachment = XCTAttachment(image: image)
+                attachment.name = "TV remote, \(name), page \(page)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                let end = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+                if list.contentOffset.y >= end - 1 { break }
+                XCTAssertLessThan(page, 6, "\(name): the pictures must reach the end of the remote")
+                list.contentOffset.y = min(end, list.contentOffset.y + list.bounds.height * 0.8)
+                try await Task.sleep(for: .milliseconds(500))
             }
             window.isHidden = true
-            let attachment = XCTAttachment(image: image)
-            attachment.name = "TV remote, \(name)"
-            attachment.lifetime = .keepAlways
-            add(attachment)
         }
+    }
+
+    private func scrollView(in view: UIView) -> UIScrollView? {
+        (view as? UIScrollView) ?? view.subviews.lazy.compactMap { self.scrollView(in: $0) }.first
     }
 
     private func startConnectedConflictModel(
