@@ -132,6 +132,45 @@ import XCTest
         let playback = XCTAttachment(screenshot: app.screenshot()); playback.name = "Native playback"; playback.lifetime = .keepAlways; add(playback)
     }
 
+    func testCaptionsShowOnDeviceAndTurnOff() {
+        let app = launchWithVideo(page: "captioned")
+        chooseRoute("This device or AirPlay", in: app)
+        assertPlaybackAdvances(app)
+        let overlay = app.staticTexts["localSubtitleOverlay"]
+        XCTAssertTrue(overlay.waitForExistence(timeout: 30))
+        XCTAssertEqual(overlay.label, "English fixture caption")
+        attachScreenshot(app, "Captions on this device")
+        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subtitle track'")).firstMatch
+        for _ in 0..<4 where !(picker.exists && picker.isHittable) { app.swipeUp() }
+        tap(picker)
+        tap(app.buttons["Off"])
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 10))
+    }
+
+    func testFramedCaptionsStayOffThePageVideo() {
+        let app = launchWithVideo(page: "captioned-frame")
+        XCTAssertTrue(app.buttons["Media: 2"].waitForExistence(timeout: 60))
+        let overlay = app.staticTexts["localSubtitleOverlay"]
+        play("Plain fixture", in: app)
+        assertPlaybackAdvances(app)
+        XCTAssertFalse(overlay.exists)
+        tap(app.navigationBars["Now Playing"].buttons["Stop"])
+        XCTAssertTrue(app.navigationBars["Now Playing"].waitForNonExistence(timeout: 10))
+        play("Captioned fixture", in: app)
+        XCTAssertTrue(overlay.waitForExistence(timeout: 90))
+        XCTAssertEqual(overlay.label, "English fixture caption")
+    }
+
+    private func play(_ title: String, in app: XCUIApplication) {
+        openMedia(app)
+        let button = app.buttons.matching(NSPredicate(format: "label == %@", "Play \(title)")).firstMatch
+        _ = button.waitForExistence(timeout: 10)
+        if !button.isHittable { app.swipeUp() }
+        tap(button)
+        tap(app.buttons["This device or AirPlay"])
+        XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 10))
+    }
+
     func testLeavingTheAppEndsPrivatePlaybackAndKeepsTabs() {
         let app = launchWithPrivatePlayback()
         leaveAndReturn(app)
