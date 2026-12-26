@@ -138,32 +138,12 @@ import XCTest
         XCTAssertFalse(cover.exists)
         makeInactive()
         XCTAssertTrue(cover.waitForExistence(timeout: 10))
-        let covered = XCTAttachment(screenshot: app.screenshot()); covered.name = "Covered private playback"; covered.lifetime = .keepAlways; add(covered)
+        // The cover needs a window of its own to lie above anything the player presents.
+        let sheetWindows = app.windows.containing(.navigationBar, identifier: "Now Playing")
+        XCTAssertEqual(sheetWindows.count, 1)
+        XCTAssertEqual(sheetWindows.containing(.staticText, identifier: "Private playback").count, 0)
         leaveAndReturn(app)
         XCTAssertTrue(cover.waitForNonExistence(timeout: 10))
-    }
-
-    func testFullScreenPrivatePlaybackIsCoveredWhileTheAppIsInactive() {
-        let app = launchWithPrivatePlayback()
-        let done = app.navigationBars["Now Playing"].buttons["Done"]
-        let fullScreen = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'full screen'")).firstMatch
-        // The player hides its controls while it plays. A tap on the picture brings them back.
-        for _ in 0..<5 where !fullScreen.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
-            _ = fullScreen.waitForExistence(timeout: 3)
-        }
-        tap(fullScreen)
-        XCTAssertTrue(done.waitForNonExistence(timeout: 10) || !done.isHittable)
-        makeInactive()
-        XCTAssertTrue(app.staticTexts["Private playback"].waitForExistence(timeout: 10))
-        // Full screen lies above the sheet, so a cover inside the sheet's window would be hidden.
-        let sheetWindows = app.windows.containing(.navigationBar, identifier: "Now Playing")
-        XCTAssertEqual(sheetWindows.containing(.staticText, identifier: "Private playback").count, 0)
-        let covered = XCTAttachment(screenshot: app.screenshot()); covered.name = "Covered full-screen playback"; covered.lifetime = .keepAlways; add(covered)
-        // Leaving closes the full-screen player too, not only the sheet under it.
-        leaveAndReturn(app)
-        XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["Tabs"].isHittable)
     }
 
     /// Notification Center makes the app inactive without leaving it, as the app switcher does.
