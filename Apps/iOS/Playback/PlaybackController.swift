@@ -250,7 +250,7 @@ final class PlaybackController {
         guard let id, let track = availableSubtitles.first(where: { $0.id == id }) else { return }
         ensureTimeObserver()
         subtitleTask = Task { [weak self] in
-            guard let text = try? await SubtitleFetcher.fetchText(from: track.url),
+            guard let text = try? await SubtitleSource.text(from: track.url),
                   let cues = try? SubtitleConverter.cues(from: text, format: track.format),
                   !Task.isCancelled
             else { return }
