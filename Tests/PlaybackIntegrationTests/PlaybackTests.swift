@@ -1,5 +1,5 @@
 import XCTest
-import AVFoundation
+import AVKit
 import CastCore
 @testable import OpenScreen
 
@@ -27,6 +27,37 @@ import CastCore
         XCTAssertEqual(model.message?.contains("not supported"), true)
         XCTAssertEqual(model.queue.items, [queued])
         XCTAssertNil(model.player.currentItem)
+    }
+    func testCoverSitsAboveAFullScreenPlayerAndOnlyWhileItIsNeeded() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let player = AVPlayerViewController()
+        player.modalPresentationStyle = .fullScreen
+        window.rootViewController?.present(player, animated: false)
+        for _ in 0..<50 where player.viewIfLoaded?.window == nil { try await Task.sleep(for: .milliseconds(100)) }
+        let playerWindow = try XCTUnwrap(player.viewIfLoaded?.window)
+
+        var isPrivate = false
+        let cover = PrivatePlaybackCover()
+        cover.start { isPrivate }
+        let before = scene.windows
+        let center = NotificationCenter.default
+        center.post(name: UIScene.willDeactivateNotification, object: scene)
+        XCTAssertEqual(scene.windows.filter { !before.contains($0) }, [], "Normal playback is never covered")
+
+        isPrivate = true
+        center.post(name: UIScene.willDeactivateNotification, object: scene)
+        let added = scene.windows.filter { !before.contains($0) && !$0.isHidden }
+        XCTAssertEqual(added.count, 1)
+        let coverWindow = try XCTUnwrap(added.first)
+        XCTAssertGreaterThan(coverWindow.windowLevel.rawValue, playerWindow.windowLevel.rawValue)
+        XCTAssertEqual(coverWindow.frame, playerWindow.frame)
+
+        center.post(name: UIScene.didActivateNotification, object: scene)
+        XCTAssertTrue(coverWindow.isHidden)
     }
 }
 

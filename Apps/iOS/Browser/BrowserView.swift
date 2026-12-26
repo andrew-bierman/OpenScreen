@@ -97,10 +97,8 @@ struct BrowserView<Accessory: View>: View {
         .onChange(of: pageRequest) { _, request in if let request { reopen(request) } }
         .onChange(of: isCompanionPanelOpen) { _, isOpen in if isOpen { activePanel = nil } }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active && tabs.contains(where: \.isPrivate) {
-                activePanel = nil
-                if phase == .background { onPrivateSessionEnded() }
-            }
+            // The owner of playback ends private sessions when the app leaves the foreground.
+            if phase != .active && tabs.contains(where: \.isPrivate) { activePanel = nil }
         }
     }
 

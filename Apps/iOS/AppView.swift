@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AppView: View {
     @State private var playback = PlaybackController()
+    @State private var privateCover = PrivatePlaybackCover()
     @State private var cast = GoogleCastController.shared
     @State private var receiver = NativeReceiverModel()
     @State private var showPlayer = false
@@ -103,7 +104,10 @@ struct AppView: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .task { cast.start() }
+        .task {
+            cast.start()
+            privateCover.start { playback.queue.items.contains(where: \.isPrivate) }
+        }
         .adaptivePanel(isPresented: activePanel != nil, onDismiss: { activePanel = nil }) {
             if let activePanel {
                 panelView(for: activePanel)
@@ -117,7 +121,9 @@ struct AppView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
+                let hadQueue = playback.queue.current != nil
                 playback.closePrivatePlayback()
+                if hadQueue, playback.queue.current == nil { showPlayer = false }
                 receiver.closePrivateSession()
                 discardPrivateSelections()
             }
@@ -232,7 +238,8 @@ struct AppView: View {
     private func presentSelectedDestination() {
         guard let destination = selectedDestination else { return }
         selectedDestination = nil
-        guard scenePhase != .background || !destination.source.isPrivate else { return }
+        // Private video must not start while the app is leaving, because the cover has already been decided.
+        guard scenePhase == .active || !destination.source.isPrivate else { return }
         switch destination {
         case .local(let source):
             playback.play(source)

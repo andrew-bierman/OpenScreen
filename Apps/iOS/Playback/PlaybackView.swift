@@ -89,16 +89,16 @@ struct PlaybackView: View {
     private var controlsAndQueueList: some View {
         List {
             Section {
-                LabeledContent {
-                    Text(playback.destination)
-                        .foregroundStyle(.secondary)
-                } label: {
-                    Label("Playing on", systemImage: "play.tv")
+                #if DEBUG
+                // UI tests read the position here to tell playback from an open player.
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    destinationRow
+                        .accessibilityValue(Text(verbatim: "\(playback.destination) \(playback.player.currentTime().seconds * 1000)"))
+                        .accessibilityIdentifier("localPlayback")
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Playing on")
-                .accessibilityValue(playback.destination)
-                .accessibilityHint("Shows the current playback destination")
+                #else
+                destinationRow.accessibilityValue(playback.destination)
+                #endif
 
                 ViewThatFits(in: .horizontal) {
                     HStack {
@@ -191,6 +191,18 @@ struct PlaybackView: View {
                 }
             }
         }
+    }
+
+    private var destinationRow: some View {
+        LabeledContent {
+            Text(playback.destination)
+                .foregroundStyle(.secondary)
+        } label: {
+            Label("Playing on", systemImage: "play.tv")
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Playing on")
+        .accessibilityHint("Shows the current playback destination")
     }
 
     private func queueRow(_ item: MediaCandidate) -> some View {

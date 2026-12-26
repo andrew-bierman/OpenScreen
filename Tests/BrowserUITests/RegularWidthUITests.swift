@@ -2,6 +2,13 @@ import XCTest
 
 /// Inspector layouts appear only at regular width, so these run on an iPad simulator.
 @MainActor final class RegularWidthUITests: XCTestCase {
+    override class func setUp() {
+        super.setUp()
+        MainActor.assumeIsolated {
+            if UIDevice.current.userInterfaceIdiom == .pad { WebKitWarmUp.run() }
+        }
+    }
+
     private func launch() throws -> XCUIApplication {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires an iPad simulator.")
         continueAfterFailure = false
