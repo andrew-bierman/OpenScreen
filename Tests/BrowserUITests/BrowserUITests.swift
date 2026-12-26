@@ -553,7 +553,19 @@ import XCTest
             clearHistory.waitForExistence(timeout: 10),
             libraryDiagnostics(app, step: "wait for 'Clear History' button")
         )
+        let savedRows = matchingEntries.count
         clearHistory.tap()
+        let confirm = app.buttons["Delete History"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), libraryDiagnostics(app, step: "wait for the clear history question"))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Your bookmarks stay'")).firstMatch.exists)
+        attachScreenshot(app, "Clear history question")
+        // Newer systems show the question beside its list, where a tap outside is the way to cancel.
+        let cancel = app.buttons["Cancel"]
+        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).tap() }
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(matchingEntries.count, savedRows, libraryDiagnostics(app, step: "verify Cancel keeps every history row"))
+        tap(clearHistory)
+        tap(confirm)
 
         XCTAssertTrue(
             app.staticTexts["No recent history"].waitForExistence(timeout: 5),
