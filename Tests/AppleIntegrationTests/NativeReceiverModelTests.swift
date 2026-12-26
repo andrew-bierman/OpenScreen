@@ -1,5 +1,6 @@
 import XCTest
 import Network
+import SwiftUI
 import CastCore
 @testable import OpenScreen
 
@@ -558,6 +559,51 @@ final class NativeReceiverModelTests: XCTestCase {
         try await waitUntil { recorded.contains(.next) }
         XCTAssertEqual(recorded.filter { $0 != .status }, [.next])
         XCTAssertTrue(model.connected)
+    }
+
+    /// Attaches pictures of the whole remote, for review of the layouts no other test shows.
+    func testRemoteLayoutsAtTheLargestTextInDarkModeAndInTheColumn() async throws {
+        let long = "A very long title that must wrap without pushing any control off the row or hiding the clock"
+        let entries = ["🎬🍿 Émoji title", long, "عنوان طويل من اليمين إلى اليسار"].map { ReceiverQueueEntry(id: UUID(), title: $0) }
+        var status = ReceiverStatus(phase: "Playing", position: 1_325, duration: 5_400, queueCount: 40,
+                                    currentTitle: long, currentID: entries[1].id)
+        status.queue = ReceiverQueueWindow(firstIndex: 12, items: entries)
+        status.subtitles = [ReceiverSubtitleLabel(label: "English", language: "en"), ReceiverSubtitleLabel(label: "Spanish", language: "es")]
+        status.selectedSubtitle = 1
+        let authority = ReceiverSessionAuthority()
+        let fixture = try await startConnectedConflictModel(tag: "layouts") { [status] _, _, _ in
+            (status, SessionResponseWire(from: SessionResponse(snapshot: authority.snapshot(), acknowledgedOperationID: nil, outcome: .applied)))
+        }
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+        try await waitUntil { model.status?.queue?.items.count == 3 }
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let url = try XCTUnwrap(URL(string: "https://example.org/selected.mp4"))
+        let candidate = try MediaCandidate(url: url, pageURL: url, title: "Selected video")
+        for (name, width, height, style, text) in [
+            ("375 pt, light", 375.0, 1_900.0, UIUserInterfaceStyle.light, DynamicTypeSize.large),
+            ("375 pt, dark", 375, 1_900, .dark, .large),
+            ("375 pt, largest text", 375, 6_000, .light, .accessibility5),
+            ("360 pt iPad column", 360, 1_900, .light, .large)
+        ] {
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: width, height: height)
+            window.overrideUserInterfaceStyle = style
+            window.rootViewController = UIHostingController(
+                rootView: NativeReceiverView(candidate: candidate, model: model, onClose: {}).dynamicTypeSize(text))
+            window.isHidden = false
+            try await Task.sleep(for: .seconds(1))
+            window.layoutIfNeeded()
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+            }
+            window.isHidden = true
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "TV remote, \(name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
     }
 
     private func startConnectedConflictModel(
