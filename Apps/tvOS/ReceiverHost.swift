@@ -455,7 +455,7 @@ final class ReceiverHost {
         case .expandView(let id): multiview.expand(id)
         case .restoreGrid: multiview.restoreGrid()
         case .retryView(let id): multiview.retry(id)
-        case .exitMultiview: exitMultiview()
+        case .exitMultiview: if multiview.isActive { exitMultiview() } // A repeated exit must not forget a pause.
         case .next:
             if sessionAuthority.playbackIndex != indexBefore { loadCurrent() }
         case .retryCurrent: loadCurrent()

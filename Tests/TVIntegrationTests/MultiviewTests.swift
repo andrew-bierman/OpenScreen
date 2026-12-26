@@ -242,6 +242,16 @@ final class MultiviewTests: XCTestCase {
         try await Task.sleep(for: .seconds(5))
         XCTAssertEqual(host.status().phase, "Paused", "A pause with the TV remote must not be undone")
     }
+    func testLeavingTheGridTwiceKeepsAPause() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        try await liveGrid(host, count: 2)
+        host.execute(.pause)
+        host.execute(.exitMultiview)
+        host.execute(.exitMultiview)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(host.status().phase, "Paused", "A repeated exit must not restart a paused video")
+    }
     func testSlowFirstPlaylistRecoversInEveryTile() async throws {
         let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }
