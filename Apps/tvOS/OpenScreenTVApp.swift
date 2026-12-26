@@ -13,6 +13,8 @@ struct OpenScreenTVApp: App {
                     MultiviewGrid(playback: host.multiview, onExit: { host.executeLocal(.exitMultiview) })
                         .padding(.horizontal, 48)
                         .padding(.vertical, 36)
+                } else if host.isPlayingDemo {
+                    demoStage
                 } else if host.hasMedia {
                     VStack(spacing: 16) {
                         ZStack(alignment: .bottom) {
@@ -141,6 +143,10 @@ struct OpenScreenTVApp: App {
             .accessibilityIdentifier("receiverReadyScreen")
 
             HStack(spacing: 24) {
+                Button("Play Sample Video", systemImage: "play.fill") { host.playDemo() }
+                    .accessibilityHint("Plays a sample video stored in the app")
+                Button("Try Multiview", systemImage: "rectangle.grid.2x2") { host.playMultiviewDemo() }
+                    .accessibilityHint("Plays four sample videos stored in the app")
                 if host.approvalServer?.isAdvertised != true {
                     Button("Try again") { host.retryDiscovery() }
                 }
@@ -150,6 +156,30 @@ struct OpenScreenTVApp: App {
             }
         }
         .padding(48)
+    }
+
+    /// Samples can play with no phone connected, so every control is on the TV.
+    private var demoStage: some View {
+        VStack(spacing: 20) {
+            MultiviewVideoSurface(player: host.player)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
+                .clipShape(RoundedRectangle(cornerRadius: 24))
+            HStack(spacing: 20) {
+                Button("Play", systemImage: "play.fill") { host.executeLocal(.play) }
+                Button("Pause", systemImage: "pause.fill") { host.executeLocal(.pause) }
+                Button("Restart", systemImage: "arrow.counterclockwise") { host.executeLocal(.retryCurrent) }
+                Button("Exit Demo", systemImage: "xmark") { host.executeLocal(.stop) }
+                    .accessibilityHint("Stops the sample and returns to the ready screen")
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+            .background(.ultraThinMaterial, in: Capsule())
+            .frame(maxWidth: .infinity)
+            .focusSection()
+        }
+        .padding(40)
+        .onExitCommand { host.executeLocal(.stop) }
     }
 
     private var statusPill: some View {

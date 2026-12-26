@@ -3,6 +3,8 @@ import UIKit
 
 struct BrowserPageView: View {
     @Bindable var tab: BrowserTab
+    let onPlaySample: () -> Void
+    let onTrySimulatedTV: () -> Void
     @State private var isEditingAddress = false
 
     private var isProtected: Bool { tab.protectionEnabled && tab.protectionReady }
@@ -129,6 +131,17 @@ struct BrowserPageView: View {
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
+            }
+            // Samples are not private, so a private tab does not offer them.
+            if !tab.isPrivate {
+                Section {
+                    Button("Play Sample Video", systemImage: "play.circle.fill", action: onPlaySample)
+                    Button("Try a Simulated TV", systemImage: "appletv.fill", action: onTrySimulatedTV)
+                } header: {
+                    Text("Demo")
+                } footer: {
+                    Text("Try playback and the Apple TV steps on this device. Works offline.")
+                }
             }
             Section {
                 featureRow(

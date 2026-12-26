@@ -26,6 +26,10 @@ open OpenScreen.xcodeproj
 
 Run `OpenScreen` (iPhone/iPad) or `OpenScreenTV` (Apple TV). For devices, set your own signing team locally.
 
+## Try it with one device
+
+The start page has two demo buttons that work offline; the Library's **Demo** menu has them too. **Play Sample Video** plays a bundled clip. **Try a Simulated TV** runs the find, approve and play steps in the app, without contacting a real TV. On Apple TV, the ready screen offers **Play Sample Video** and **Try Multiview**, with no phone needed.
+
 ## Docs
 
 [Architecture](docs/ARCHITECTURE.md) · [Compatibility](docs/COMPATIBILITY.md) · [Roadmap](docs/ROADMAP.md) · [Testing](docs/VERIFICATION.md)

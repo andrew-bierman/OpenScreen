@@ -6,6 +6,7 @@ struct AppView: View {
     @State private var cast = GoogleCastController.shared
     @State private var receiver = NativeReceiverModel()
     @State private var showPlayer = false
+    @State private var showSimulatedTV = false
     @State private var activePanel: SecondaryPanel?
     @State private var pendingSource: MediaCandidate?
     @State private var selectedDestination: PlaybackDestination?
@@ -63,7 +64,12 @@ struct AppView: View {
             },
             pageRequest: pageRequest,
             isCompanionPanelOpen: activePanel != nil,
-            onPanelOpened: { activePanel = nil }
+            onPanelOpened: { activePanel = nil },
+            onPlaySample: playSample,
+            onTrySimulatedTV: {
+                playback.player.pause()
+                showSimulatedTV = true
+            }
         ) {
             bottomAccessory
         }
@@ -115,6 +121,7 @@ struct AppView: View {
             }
             .presentationSizing(.page)
         }
+        .sheet(isPresented: $showSimulatedTV) { SimulatedReceiverView() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 playback.closePrivatePlayback()
@@ -222,6 +229,12 @@ struct AppView: View {
             .padding(.vertical, 4)
         }
         .accessibilityLabel(title)
+    }
+
+    private func playSample() {
+        guard let source = try? DemoMedia.Clip.aurora.candidate() else { return }
+        playback.play(source)
+        showPlayer = true
     }
 
     private func selectDestination(_ destination: PlaybackDestination) {

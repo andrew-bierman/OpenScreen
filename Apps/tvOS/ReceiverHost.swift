@@ -95,7 +95,7 @@ final class ReceiverHost {
         let candidate = items[index]
         endedItem = nil
         player.isMuted = false
-        player.replaceCurrentItem(with: AVPlayerItem(url: candidate.url))
+        player.replaceCurrentItem(with: AVPlayerItem(url: DemoMedia.playbackURL(for: candidate.url)))
         hasMedia = true
         player.play()
         loadSubtitles(for: candidate.subtitles.first)
@@ -107,7 +107,7 @@ final class ReceiverHost {
         guard items.indices.contains(index) else { return }
         let url = items[index].url
         recovery.watch(player) { [weak self] in
-            self?.player.replaceCurrentItem(with: AVPlayerItem(url: url)); self?.player.play()
+            self?.player.replaceCurrentItem(with: AVPlayerItem(url: DemoMedia.playbackURL(for: url))); self?.player.play()
         }
     }
     private func clearSubtitles() {
@@ -337,6 +337,23 @@ final class ReceiverHost {
                 claimController: false
             )
         }
+    }
+
+    /// True while the single player shows a bundled sample, which has its own on-screen controls because
+    /// no phone may be connected.
+    var isPlayingDemo: Bool {
+        let items = sessionAuthority.queue.items
+        let index = sessionAuthority.playbackIndex
+        return hasMedia && !multiview.isActive && items.indices.contains(index) && DemoMedia.clip(for: items[index].url) != nil
+    }
+
+    func playDemo() {
+        let clip = DemoMedia.Clip.aurora
+        executeLocal(.load(clip.url, title: clip.title))
+    }
+
+    func playMultiviewDemo() {
+        for clip in DemoMedia.Clip.allCases { executeLocal(.addView(clip.url, title: clip.title)) }
     }
 
     @discardableResult
