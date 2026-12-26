@@ -198,6 +198,35 @@ final class MultiviewTests: XCTestCase {
         XCTAssertFalse(host.multiview.hasPendingResumeChecks)
         XCTAssertTrue(host.multiview.tiles.isEmpty)
     }
+    /// The video changes views when the grid closes, and tvOS can pause it without anyone asking.
+    func testVideoPausedByTheSystemWhileTheGridClosesKeepsPlaying() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        try await liveGrid(host, count: 2)
+        host.execute(.exitMultiview)
+        host.player.pause()
+        XCTAssertEqual(host.status().phase, "Paused")
+        await wait(seconds: 30) { host.status().phase == "Playing" }
+        XCTAssertEqual(host.status().phase, "Playing")
+    }
+    func testPauseChosenByTheUserSurvivesLeavingTheGrid() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        try await liveGrid(host, count: 2)
+        host.execute(.pause)
+        host.execute(.exitMultiview)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(host.status().phase, "Paused", "A pause in the grid must survive leaving it")
+    }
+    func testPauseRightAfterLeavingTheGridIsKept() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        try await liveGrid(host, count: 2)
+        host.execute(.exitMultiview)
+        host.execute(.pause)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(host.status().phase, "Paused", "A pause from the phone must stop the automatic resume")
+    }
     func testSlowFirstPlaylistRecoversInEveryTile() async throws {
         let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }
