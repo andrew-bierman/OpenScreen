@@ -60,8 +60,9 @@ def lane_plan(root, lane=None):
         "layouts": (
             Run("iPad", "iOS", "OpenScreen",
                 ("iPad-Pro-13-inch-M5-12GB", "iPad-Pro-13-inch-M4-8GB", "iPad-Pro-11-inch-M4-8GB", "iPad-A16"),
-                ("BrowserUITests/RegularWidthUITests",),
-                count_tests(root, "BrowserUITests/RegularWidthUITests.swift")),
+                ("BrowserUITests/RegularWidthUITests", "BrowserIntegrationTests/AdaptivePanelTests"),
+                count_tests(root, "BrowserUITests/RegularWidthUITests.swift",
+                            "BrowserIntegrationTests/AdaptivePanelTests.swift")),
             Run("SmallPhone", "iOS", "OpenScreen",
                 ("iPhone-SE-3rd-generation", "iPhone-13-mini", "iPhone-16e"),
                 ("BrowserUITests/BrowserUITests/testAddressFieldHasRoomForAnAddress",), 1),
