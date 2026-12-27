@@ -94,10 +94,12 @@ struct NativeReceiverView: View {
                         }
                         Button("Play") { model.send(.play) }
                         Button("Pause") { model.send(.pause) }
-                        if let duration = model.status?.duration, model.status?.tiles == nil {
-                            Slider(value: $model.seekPosition, in: 0...duration)
+                        if let range = SeekBounds.range(duration: model.status?.duration), model.status?.tiles == nil {
+                            Slider(value: $model.seekPosition, in: range)
                                 .accessibilityLabel("Seek position in seconds")
-                            Button("Seek") { model.send(.seek(model.seekPosition)) }
+                            Button("Seek") {
+                                model.send(.seek(SeekBounds.clamped(model.seekPosition, duration: range.upperBound)))
+                            }
                         } else {
                             Text("Live or unknown duration: seeking unavailable.")
                         }

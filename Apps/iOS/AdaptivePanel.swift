@@ -1,3 +1,4 @@
+import CastCore
 import SwiftUI
 
 extension View {
@@ -23,7 +24,11 @@ private struct AdaptivePanel<Panel: View>: ViewModifier {
     @State private var isSheetShown = false
     /// Read when the sheet has closed. State gives the current value there, not the one from when it opened.
     @State private var isSheetWanted = false
-    private var isColumn: Bool { sizeClass == .regular }
+    /// Nil until the first layout pass, so a regular-width window starts with the column.
+    @State private var containerWidth: Double?
+    private var isColumn: Bool {
+        AdaptiveLayout.usesSidePanel(containerWidth: containerWidth, isRegularWidth: sizeClass == .regular)
+    }
 
     func body(content: Content) -> some View {
         HStack(spacing: 0) {
@@ -31,10 +36,11 @@ private struct AdaptivePanel<Panel: View>: ViewModifier {
             if isPresented && isColumn {
                 Divider().ignoresSafeArea()
                 panel()
-                    .frame(width: 360)
+                    .frame(width: AdaptiveLayout.sidePanelWidth)
                     .environment(\.horizontalSizeClass, .compact)
             }
         }
+        .onGeometryChange(for: Double.self) { $0.size.width } action: { containerWidth = $0 }
         // Rotation also closes the sheet, and reports that before the size class changes. So wait until it
         // has closed: if a sheet is still wanted then, the person swiped it away.
         .sheet(isPresented: $isSheetShown, onDismiss: { if isSheetWanted && !isSheetShown { onDismiss() } }) {
