@@ -198,6 +198,7 @@ struct BrowserView<MiniControls: View>: View {
     @ViewBuilder
     private var browserPage: some View {
         let page = BrowserPageView(tab: selected, onPlaySample: onPlaySample, onTrySimulatedTV: onTrySimulatedTV)
+        #if os(iOS) && compiler(>=6.4)
         if #available(iOS 27.1, *) {
             // Inside the stack so toolbarVerticalEdge reflects the NavigationStack's bar axis and
             // all bottom-bar items share one deterministic toolbar declaration.
@@ -230,7 +231,17 @@ struct BrowserView<MiniControls: View>: View {
                     }
                     .visibilityPriority(.high)
                 }
-        } else if #available(iOS 26, *) {
+        } else {
+            legacyBrowserPage(page)
+        }
+        #else
+        legacyBrowserPage(page)
+        #endif
+    }
+
+    @ViewBuilder
+    private func legacyBrowserPage(_ page: BrowserPageView) -> some View {
+        if #available(iOS 26, *) {
             page
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     horizontalSessionBar(includeActions: true)
@@ -318,6 +329,7 @@ struct BrowserView<MiniControls: View>: View {
         }
     }
 
+    #if os(iOS) && compiler(>=6.4)
     @available(iOS 27.1, *)
     private struct VerticalBarBrowserChrome: ViewModifier {
         @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
@@ -391,6 +403,7 @@ struct BrowserView<MiniControls: View>: View {
             }
         }
     }
+    #endif
 
     private struct BrowserSessionBarContent<Controls: View>: View {
         let sessionActions: [BrowserSessionAction]
