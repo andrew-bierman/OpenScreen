@@ -104,6 +104,35 @@ final class ApprovalPairingTests: XCTestCase {
         XCTAssertFalse(second.decisions.contains(.accepted))
     }
 
+    func testARequestThatEndsLeavesTheConnectedPhonesMessage() async throws {
+        let fixture = try await startFixture()
+        defer { fixture.stop() }
+        try fixture.trust.remember(fingerprint: fixture.phone.fingerprint, name: "Saved phone")
+        let (connected, first) = try fixture.connect()
+        try await waitUntil { first.connected }
+        connected.send(ReceiverPacket(hello: PairingHello(requestID: UUID(), displayName: "Test phone", requiresApproval: false)))
+        try await waitUntil { first.decisions == [.accepted] }
+        XCTAssertEqual(fixture.server.message, "Connected")
+
+        let other = try DeviceIdentity.load(namespace: "org.openscreen.tests.approval.replacement-phone")
+        for declines in [true, false] {
+            let (channel, traffic) = try fixture.connect(identity: other)
+            try await waitUntil { traffic.connected }
+            channel.send(ReceiverPacket(hello: PairingHello(requestID: UUID(), displayName: "Other phone", requiresApproval: true)))
+            try await waitUntil { traffic.decisions == [.waiting] }
+            XCTAssertEqual(fixture.server.message, "A phone is asking to connect")
+            if declines {
+                fixture.server.declinePending(requestID: try XCTUnwrap(fixture.server.pending?.id))
+                try await waitUntil { traffic.disconnected }
+            } else {
+                channel.cancel()
+                try await waitUntil { fixture.server.pending == nil }
+            }
+            XCTAssertEqual(fixture.server.message, "Connected", "declined: \(declines)")
+        }
+        XCTAssertFalse(first.disconnected)
+    }
+
     func testStoppingTheServerReportsAuthorizedPhonesAsDisconnected() async throws {
         let fixture = try await startFixture()
         defer { fixture.stop() }
