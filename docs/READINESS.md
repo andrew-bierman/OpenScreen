@@ -16,7 +16,7 @@ Both unsigned arm64 Release archives and corrected Xcode privacy reports are ver
 | Subtitle | Browse and play web video | Approved playback on Apple TV |
 | Bundle ID | `com.biermancollective.openscreen.app` | `com.biermancollective.openscreen.app` |
 | Minimum OS | iOS/iPadOS 18 | tvOS 18 |
-| Version/build | 1.0.0 / 1 | 1.0.0 / 1 |
+| Version/build | set by the version tag / App Store Connect's highest + 1 | set by the version tag / App Store Connect's highest + 1 |
 | Primary role | Browser, media discovery and playback controller | Companion receiver requiring on-TV approval |
 | Keywords draft | browser,video,player,queue,bookmarks,multiview | video,receiver,queue,multiview,player |
 | Privacy draft | Three Cast categories, unlinked/nontracking; Analytics and App Functionality, pending owner SDK review | No collected-data declaration in corrected archive; final owner confirmation pending |
@@ -51,4 +51,4 @@ First do a bounded read-only physical TV reachability check. If reachable, use t
 
 Bierman Collective LLC is the proposed release team. The project leaves DEVELOPMENT_TEAM empty and sets ITSAppUsesNonExemptEncryption to false for both apps. Existing site sources supply `admin@biermancollective.com` and `privacy@biermancollective.com`. Generalized support and privacy policy pages are live at `https://biermancollective.com/support` and `https://biermancollective.com/privacy-policy`. Concrete page drafts, narrowly scoped approval wording and the 15-minute iPad/TV pass are in [release/APPROVAL-AND-HARDWARE.md](release/APPROVAL-AND-HARDWARE.md).
 
-Both targets share Universal Bundle ID `com.biermancollective.openscreen.app` (iOS/iPadOS and tvOS) at `1.0.0 (1)` under ASC App ID `6849687990`.
+Both targets share Universal Bundle ID `com.biermancollective.openscreen.app` (iOS/iPadOS and tvOS) under ASC App ID `6849687990`.
