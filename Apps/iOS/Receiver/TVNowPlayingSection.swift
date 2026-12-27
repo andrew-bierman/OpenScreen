@@ -31,7 +31,7 @@ struct TVNowPlayingSection: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("tvPlaybackState")
-            if let duration = status.duration, !status.isMultiview { timeline(duration) }
+            if let duration, !status.isMultiview { timeline(duration) }
             if hasVideo { transport }
             // Always offered: a source that never finishes loading does not report a failure.
             if hasVideo, !status.isMultiview {
@@ -57,6 +57,9 @@ struct TVNowPlayingSection: View {
         }
     }
 
+    /// Nil for a live stream, and for a length no slider can cover.
+    private var duration: Double? { SeekBounds.range(duration: status.duration)?.upperBound }
+
     private var stateText: String {
         if status.isMultiview { return "Multiview: play and pause apply to every stream." }
         return switch phase {
@@ -67,8 +70,8 @@ struct TVNowPlayingSection: View {
         case .buffering: "Waiting for the network…"
         case .ended: "Finished"
         case .failed: "The TV could not play this video."
-        case .playing where status.duration == nil: "Live"
-        case .paused where status.duration == nil: "Live, paused"
+        case .playing where duration == nil: "Live"
+        case .paused where duration == nil: "Live, paused"
         default: status.phase
         }
     }
@@ -101,7 +104,7 @@ struct TVNowPlayingSection: View {
         HStack {
             if !status.isMultiview {
                 control("Back 10 seconds", "gobackward.10") { model.skip(by: -10) }
-                    .disabled(status.duration == nil)
+                    .disabled(duration == nil)
                 Spacer()
             }
             if !status.isMultiview && phase == .ended {
@@ -117,7 +120,7 @@ struct TVNowPlayingSection: View {
             if !status.isMultiview {
                 Spacer()
                 control("Forward 30 seconds", "goforward.30") { model.skip(by: 30) }
-                    .disabled(status.duration == nil)
+                    .disabled(duration == nil)
                 Spacer()
                 control("Next", "forward.end.fill") { model.send(.next) }
                     .disabled(!hasNext)

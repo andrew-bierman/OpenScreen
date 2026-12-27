@@ -611,7 +611,17 @@ final class NativeReceiverModelTests: XCTestCase {
         model.skip(by: 30)
         model.send(.pause)
         try await waitUntil { recorded.contains(.pause) }
-        XCTAssertEqual(recorded.filter { $0 != .status }, [.play, .seek(100), .seek(45), .pause],
+
+        // A slider cannot be drawn for a length below zero, and trying to would end the app.
+        duration = -5
+        model.send(.next)
+        try await waitUntil { model.status?.duration == -5 }
+        window.layoutIfNeeded()
+        XCTAssertNil(firstView(UISlider.self, in: window))
+        model.skip(by: 30)
+        model.send(.play)
+        try await waitUntil { recorded.last { $0 != .status } == .play }
+        XCTAssertEqual(recorded.filter { $0 != .status }, [.play, .seek(100), .seek(45), .pause, .next, .play],
                        "The drag ends with its slider, and a live stream cannot be skipped")
     }
 

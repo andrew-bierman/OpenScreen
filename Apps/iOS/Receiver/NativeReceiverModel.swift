@@ -443,7 +443,7 @@ final class NativeReceiverModel {
     }
 
     func skip(by seconds: Double) {
-        guard let duration = status?.duration else { return }
+        guard let duration = SeekBounds.range(duration: status?.duration)?.upperBound else { return }
         send(.seek(seek.skip(by: seconds, duration: duration, at: Date())))
     }
 
