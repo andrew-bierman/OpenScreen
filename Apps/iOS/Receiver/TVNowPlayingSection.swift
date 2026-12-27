@@ -6,7 +6,6 @@ struct TVNowPlayingSection: View {
     let model: NativeReceiverModel
     let status: ReceiverStatus
     @State private var confirmStop = false
-    @State private var isDragging = false
     @ScaledMetric(relativeTo: .title2) private var playIconSize: CGFloat = 40
 
     private var phase: ReceiverPhase? { ReceiverPhase(rawValue: status.phase) }
@@ -78,16 +77,9 @@ struct TVNowPlayingSection: View {
         let position = min(model.seek.displayedPosition, duration)
         return VStack(spacing: 4) {
             Slider(
-                value: Binding(get: { position }, set: { target in
-                    model.dragSeek(to: target)
-                    // VoiceOver may change the value without a drag, and then nothing else would send it.
-                    if !isDragging { model.endSeek() }
-                }),
+                value: Binding(get: { position }, set: { model.changeSeek(to: $0) }),
                 in: 0...duration,
-                onEditingChanged: { isEditing in
-                    isDragging = isEditing
-                    if !isEditing { model.endSeek() }
-                }
+                onEditingChanged: { model.seekDragChanged(isDragging: $0) }
             )
             .accessibilityLabel("Position")
             .accessibilityValue("\(Self.spoken(position)) of \(Self.spoken(duration))")

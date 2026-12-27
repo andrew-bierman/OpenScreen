@@ -19,6 +19,7 @@ final class NativeReceiverModel {
     private(set) var hasControllerConflict = false
     var status: ReceiverStatus?
     private(set) var seek = RemoteSeekState()
+    @ObservationIgnored private var isDraggingSeek = false
     private let mode: Mode
     private let identityNamespace: String
     private let trustNamespace: String
@@ -422,9 +423,18 @@ final class NativeReceiverModel {
         send(build(kept), isPrivate: candidate.isPrivate)
     }
 
-    func dragSeek(to position: Double) { seek.drag(to: position) }
+    /// A drag sends one seek, when it ends. VoiceOver may change the value without a drag, and that is sent at once.
+    func changeSeek(to position: Double) {
+        seek.drag(to: position)
+        if !isDraggingSeek { releaseSeek() }
+    }
 
-    func endSeek() {
+    func seekDragChanged(isDragging: Bool) {
+        isDraggingSeek = isDragging
+        if !isDragging { releaseSeek() }
+    }
+
+    private func releaseSeek() {
         if let target = seek.release(at: Date()) { send(.seek(target)) }
     }
 
@@ -552,6 +562,7 @@ final class NativeReceiverModel {
         code = ""
         status = nil
         seek = RemoteSeekState()
+        isDraggingSeek = false
         hasPrivateSources = false
         hasControllerConflict = false
     }

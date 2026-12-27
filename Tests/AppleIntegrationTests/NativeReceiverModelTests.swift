@@ -534,12 +534,20 @@ final class NativeReceiverModelTests: XCTestCase {
         try await waitUntil { recorded.contains(.seek(60)) && model.status?.position == 60 }
         XCTAssertTrue(recorded.contains(.seek(30)))
 
-        model.dragSeek(to: 15)
-        XCTAssertFalse(recorded.contains(.seek(15)), "A drag is sent only when it ends")
-        model.endSeek()
+        let sentBefore = recorded.count
+        model.seekDragChanged(isDragging: true)
+        for position in [25.0, 20, 15] { model.changeSeek(to: position) }
+        XCTAssertEqual(model.seek.displayedPosition, 15)
+        model.seekDragChanged(isDragging: false)
         try await waitUntil { model.status?.position == 15 }
+        XCTAssertEqual(recorded.dropFirst(sentBefore).filter { $0 != .status }, [.seek(15)], "A drag is sent once, when it ends")
 
-        model.dragSeek(to: 100)
+        // VoiceOver changes the value with no drag around it.
+        model.changeSeek(to: 45)
+        try await waitUntil { model.status?.position == 45 }
+
+        model.seekDragChanged(isDragging: true)
+        model.changeSeek(to: 100)
         model.send(.playItem(ids[2]))
         try await waitUntil { model.status?.currentID == ids[2] }
         XCTAssertEqual(model.seek.displayedPosition, model.status?.position, "A drag belongs to the video it was made on")
@@ -567,13 +575,11 @@ final class NativeReceiverModelTests: XCTestCase {
         XCTAssertTrue(model.connected)
     }
 
-    /// VoiceOver and a keyboard change a slider's value without touching it, so no drag begins or ends.
-    /// A live stream has no length, so it has no clock to move.
-    func testASliderChangeWithoutADragReachesTheTVOnceAndALiveStreamHasNoClock() async throws {
+    func testALiveStreamHasNoClockAndCannotBeSkipped() async throws {
         var duration: Double? = 120
         var authority = try authorityWithThreeVideos()
         var recorded: [ReceiverCommand] = []
-        let fixture = try await startRemote(tag: "slider", reportsQueue: true, duration: { duration }, authority: { authority },
+        let fixture = try await startRemote(tag: "live", reportsQueue: true, duration: { duration }, authority: { authority },
                                             update: { authority = $0 }, record: { recorded.append($0) })
         let model = fixture.model
         defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
@@ -586,17 +592,6 @@ final class NativeReceiverModelTests: XCTestCase {
         window.isHidden = false
         defer { window.isHidden = true }
         try await waitUntil { self.firstView(UISlider.self, in: window) != nil }
-        let slider = try XCTUnwrap(firstView(UISlider.self, in: window))
-        slider.value = (slider.minimumValue + slider.maximumValue) / 2
-        slider.sendActions(for: .valueChanged)
-
-        let seeks = { recorded.compactMap { command -> Double? in
-            if case .seek(let position) = command { return position }
-            return nil
-        } }
-        try await waitUntil { !seeks().isEmpty && model.status?.position == 60 }
-        try await Task.sleep(for: .milliseconds(500))
-        XCTAssertEqual(seeks(), [60])
 
         duration = nil
         model.send(.play)
@@ -606,7 +601,7 @@ final class NativeReceiverModelTests: XCTestCase {
         model.skip(by: 30)
         model.send(.pause)
         try await waitUntil { recorded.contains(.pause) }
-        XCTAssertEqual(seeks(), [60], "A live stream cannot be skipped")
+        XCTAssertEqual(recorded.filter { $0 != .status }, [.play, .pause], "A live stream cannot be skipped")
     }
 
     /// Attaches pictures of the whole remote, for review of the layouts no other test shows.
