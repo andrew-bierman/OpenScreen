@@ -2,7 +2,7 @@
 
 ## Candidate
 
-Use a clean checkout of the approved main commit. Record its SHA, Xcode version, build numbers and OS versions with each receipt. [Project configuration](../project.yml) defines 1.0.0 (1) for both apps and leaves the development team empty.
+Use a clean checkout of the approved version tag (`vX.Y.Z`), never of `main`: a merge to `main` tags the next version, and only the tag holds the number. Record its SHA, Xcode version, build numbers and OS versions with each receipt. [Project configuration](../project.yml) reads 0.0.0 (1) for both apps on `main` and leaves the development team empty.
 
 | Scheme | Destination | Bundle identifier |
 | --- | --- | --- |
