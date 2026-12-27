@@ -20,6 +20,7 @@ final class NativeReceiverModel {
     var status: ReceiverStatus?
     private(set) var seek = RemoteSeekState()
     @ObservationIgnored private var isDraggingSeek = false
+    @ObservationIgnored private var draggedItemID: UUID?
     private let mode: Mode
     private let identityNamespace: String
     private let trustNamespace: String
@@ -424,13 +425,16 @@ final class NativeReceiverModel {
     }
 
     /// A drag sends one seek, when it ends. VoiceOver may change the value without a drag, and that is sent at once.
+    /// The TV can move on under the finger. The rest of that drag must not seek the next video.
     func changeSeek(to position: Double) {
+        if isDraggingSeek, draggedItemID != status?.currentID { return }
         seek.drag(to: position)
         if !isDraggingSeek { releaseSeek() }
     }
 
     func seekDragChanged(isDragging: Bool) {
         isDraggingSeek = isDragging
+        if isDragging { draggedItemID = status?.currentID }
         if !isDragging { releaseSeek() }
     }
 

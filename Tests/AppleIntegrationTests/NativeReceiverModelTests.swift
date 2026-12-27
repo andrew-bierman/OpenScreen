@@ -553,6 +553,8 @@ final class NativeReceiverModelTests: XCTestCase {
         XCTAssertEqual(model.seek.displayedPosition, model.status?.position, "A drag belongs to the video it was made on")
 
         let sentBeforeRelease = recorded.count
+        model.changeSeek(to: 110)
+        XCTAssertEqual(model.seek.displayedPosition, model.status?.position, "The finger is still down from the last video")
         model.seekDragChanged(isDragging: false)
         model.send(.removeItem(ids[0]))
         try await waitUntil { model.status?.queueCount == 2 }
@@ -597,15 +599,20 @@ final class NativeReceiverModelTests: XCTestCase {
         defer { window.isHidden = true }
         try await waitUntil { self.firstView(UISlider.self, in: window) != nil }
 
+        model.seekDragChanged(isDragging: true)
+        model.changeSeek(to: 100)
         duration = nil
         model.send(.play)
         try await waitUntil { model.status?.duration == nil && self.firstView(UISlider.self, in: window) == nil }
         XCTAssertTrue(model.connected)
         XCTAssertNotNil(firstView(UIScrollView.self, in: window), "Only the clock goes away")
+        try await waitUntil { recorded.contains(.seek(100)) }
+        model.changeSeek(to: 45)
         model.skip(by: 30)
         model.send(.pause)
         try await waitUntil { recorded.contains(.pause) }
-        XCTAssertEqual(recorded.filter { $0 != .status }, [.play, .pause], "A live stream cannot be skipped")
+        XCTAssertEqual(recorded.filter { $0 != .status }, [.play, .seek(100), .seek(45), .pause],
+                       "The drag ends with its slider, and a live stream cannot be skipped")
     }
 
     /// Attaches pictures of the whole remote, for review of the layouts no other test shows.
