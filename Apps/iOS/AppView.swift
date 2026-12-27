@@ -108,6 +108,7 @@ struct AppView: View {
                 }
             }
             .presentationDetents([.medium, .large])
+            .presentationSizing(.form)
         }
         .task { cast.start() }
         .adaptivePanel(isPresented: activePanel != nil, onDismiss: { activePanel = nil }) {
@@ -121,7 +122,7 @@ struct AppView: View {
             }
             .presentationSizing(.page)
         }
-        .sheet(isPresented: $showSimulatedTV) { SimulatedReceiverView() }
+        .sheet(isPresented: $showSimulatedTV) { SimulatedReceiverView().presentationSizing(.form) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 playback.closePrivatePlayback()
