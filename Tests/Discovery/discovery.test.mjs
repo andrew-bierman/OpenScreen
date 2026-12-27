@@ -245,3 +245,27 @@ test('persisted pageshow restores discovery via rescan without duplicating non-p
   assert.equal(b.messages.length, 2);
   assert.equal(b.messages[1].url, 'https://fixture.test/path/cached.mp4');
 });
+
+test('stream segments fetched by a player are not sources and cannot exhaust the report budget', async () => {
+  const b = browser();
+  for (let i = 0; i < 300; i++) {
+    await b.window.fetch({url: `https://fixture.test/live/seg-${i}.ts?sig=${i}`, status: 200, headers: {get: () => 'video/mp2t'}});
+    await b.window.fetch({url: `https://fixture.test/live/frag-${i}.m4s`, status: 200, headers: {get: () => 'video/mp4'}});
+    await b.window.fetch({url: `https://fixture.test/live/chunk-${i}`, status: 200, headers: {get: () => 'video/MP2T'}});
+    b.xhr(`https://fixture.test/live/xhr-${i}.ts`, 'video/mp2t');
+  }
+  assert.equal(b.messages.length, 0);
+  // The playlist that arrives after the segments, and an extensionless progressive file, are still found.
+  await b.window.fetch({url: 'https://fixture.test/live/next/master.m3u8', status: 200, headers: {get: () => 'application/vnd.apple.mpegurl'}});
+  await b.window.fetch({url: 'https://fixture.test/stream/extensionless?token=x', status: 200, headers: {get: () => 'video/mp4'}});
+  assert.deepEqual(b.messages.map(m => m.url), [
+    'https://fixture.test/live/next/master.m3u8',
+    'https://fixture.test/stream/extensionless?token=x'
+  ]);
+});
+
+test('a failing report never changes what the page receives from its own fetch', async () => {
+  const b = browser([], {receive: () => { throw new Error('message handler is gone'); }});
+  const response = {url: 'https://fixture.test/stream.m3u8', status: 200, headers: {get: () => 'application/vnd.apple.mpegurl'}};
+  assert.equal(await b.window.fetch(response), response);
+});

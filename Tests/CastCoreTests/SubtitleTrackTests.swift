@@ -274,3 +274,37 @@ func literalCueTextSurvivesConversionAndParsing(text: String) throws {
     let cues = try SubtitleConverter.cues(from: "00:00:01,000 --> 00:00:02,000\n\(text)", format: .srt)
     #expect(cues.map(\.text) == [text])
 }
+
+@Test func webVTTCueIdentifiersThatStartLikeBlockKeywordsStillYieldCues() {
+    let vtt = """
+    WEBVTT - made by a tool
+
+    NOTE a comment
+    that spans lines
+
+    STYLE
+    ::cue { color: red }
+
+    REGION
+    id:r1
+
+    NOTE1
+    00:00:01.000 --> 00:00:02.000
+    first
+
+    Region-2
+    00:00:03.000 --> 00:00:04.000
+    second
+
+    WEBVTT-cue
+    00:00:05.000 --> 00:00:06.000
+    third
+
+    STYLED
+    00:00:07.000 --> 00:00:08.000
+    fourth
+    """
+    let cues = SubtitleConverter.parseWebVTTCues(vtt)
+    #expect(cues.map(\.text) == ["first", "second", "third", "fourth"])
+    #expect(cues.map(\.startSeconds) == [1, 3, 5, 7])
+}

@@ -158,9 +158,7 @@ public enum SubtitleConverter {
         var cues: [SubtitleCue] = []
         for block in blocks {
             guard let first = block.first else { continue }
-            if first.hasPrefix("WEBVTT") || first.hasPrefix("NOTE") || first.hasPrefix("STYLE") || first.hasPrefix("REGION") {
-                continue
-            }
+            if isNonCueBlockStart(first) { continue }
             var cursor = 0
             if !block[cursor].contains("-->") {
                 cursor += 1
@@ -175,6 +173,16 @@ public enum SubtitleConverter {
             cues.append(SubtitleCue(startSeconds: startSeconds, endSeconds: endSeconds, text: payloadLines.joined(separator: "\n")))
         }
         return cues
+    }
+
+    /// The header, comment, style and region blocks. The keyword must stand alone or be followed by
+    /// a space or tab, so a cue whose identifier merely starts with one ("NOTE1") is still a cue.
+    private static func isNonCueBlockStart(_ line: Substring) -> Bool {
+        for keyword in ["WEBVTT", "NOTE", "STYLE", "REGION"] where line.hasPrefix(keyword) {
+            guard let next = line.dropFirst(keyword.count).first else { return true }
+            return next.isASCIIWhitespace
+        }
+        return false
     }
 
     private static func parseWebVTTTimingLine(_ line: Substring) -> (Double, Double)? {
