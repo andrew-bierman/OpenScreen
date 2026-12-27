@@ -552,9 +552,13 @@ final class NativeReceiverModelTests: XCTestCase {
         try await waitUntil { model.status?.currentID == ids[2] }
         XCTAssertEqual(model.seek.displayedPosition, model.status?.position, "A drag belongs to the video it was made on")
 
+        let sentBeforeRelease = recorded.count
+        model.seekDragChanged(isDragging: false)
         model.send(.removeItem(ids[0]))
         try await waitUntil { model.status?.queueCount == 2 }
         XCTAssertEqual(model.status?.currentID, ids[2])
+        XCTAssertEqual(recorded.dropFirst(sentBeforeRelease).filter { $0 != .status }, [.removeItem(ids[0])],
+                       "A drag that began on another video sends nothing")
     }
 
     func testATVWithoutAQueueListNeverReceivesTheNewCommands() async throws {

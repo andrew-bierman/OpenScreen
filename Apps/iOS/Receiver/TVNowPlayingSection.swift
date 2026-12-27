@@ -81,6 +81,8 @@ struct TVNowPlayingSection: View {
                 in: 0...duration,
                 onEditingChanged: { model.seekDragChanged(isDragging: $0) }
             )
+            // The panel can close under a finger, and then the slider may not report the end of the drag.
+            .onDisappear { model.seekDragChanged(isDragging: false) }
             .accessibilityLabel("Position")
             .accessibilityValue("\(Self.spoken(position)) of \(Self.spoken(duration))")
             HStack {
