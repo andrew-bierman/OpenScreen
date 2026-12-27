@@ -10,7 +10,7 @@ Listing and evidence review dated 2026-12-15 against source `997f53f`. The quest
 | Subtitle | Browse and play web video |
 | Keywords | browser,video,player,tabs,bookmarks,playback |
 | App record | iOS/iPadOS, `com.biermancollective.openscreen.app`, proposed SKU `openscreen-ios`, English (U.S.) |
-| Configured version/build | 1.0.0 / 1, iOS and iPadOS 18.0 minimum |
+| Configured version/build | set by the version tag / App Store Connect's highest + 1, iOS and iPadOS 18.0 minimum |
 | App display name | OpenScreen |
 | Support and privacy | Support: `https://github.com/andrew-bierman/OpenScreen/issues` · Privacy: `https://biermancollective.com/privacy-policy` ([Page dispositions](#openscreen-page-dispositions)) |
 
@@ -30,7 +30,7 @@ Playback depends on the website and media format. Use video you have permission 
 | Subtitle | Play video from OpenScreen |
 | Keywords | receiver,video,playback,companion |
 | App record | tvOS (`TV_OS 1.0`) on the universal record, Bundle ID `com.biermancollective.openscreen.app` (ASC App ID `6849687990`), English (U.S.) |
-| Configured version/build | 1.0.0 / 1, tvOS 18.0 minimum |
+| Configured version/build | set by the version tag / App Store Connect's highest + 1, tvOS 18.0 minimum |
 | App display name | OpenScreen TV |
 | Support and privacy | Support: `https://github.com/andrew-bierman/OpenScreen/issues` · Privacy: `https://biermancollective.com/privacy-policy` ([Page dispositions](#openscreen-page-dispositions)) |
 

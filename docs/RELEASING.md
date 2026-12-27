@@ -2,7 +2,7 @@
 
 ## Candidate
 
-Use a clean checkout of the approved main commit. Record its SHA, Xcode version, build numbers and OS versions with each receipt. [Project configuration](../project.yml) defines 1.0.0 (1) for both apps and leaves the development team empty.
+Use a clean checkout of the approved version tag (`vX.Y.Z`), never of `main`: a merge to `main` tags the next version, and only the tag holds the number. Record its SHA, Xcode version, build numbers and OS versions with each receipt. [Project configuration](../project.yml) reads 0.0.0 (1) for both apps on `main` and leaves the development team empty.
 
 | Scheme | Destination | Bundle identifier |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ On 2026-12-15 the configured App Store Connect API account returned HTTP 200 wit
 ## Before signing
 
 1. In Certificates, Identifiers & Profiles → Identifiers, Andrew or the account owner checks both exact IDs under Bierman Collective LLC. In App Store Connect → Apps, check all statuses and match by identifier. Reuse existing records. Obtain approval for each missing registration and separate record, SKU, name, territories and signing route before creating anything. Stop if new credentials or access changes are required.
-2. Run `python3 scripts/generate-project.py` and `swift test -j 3`. In Actions → Native validation → Run workflow, select main after hosted capacity is restored. Record the SHA and verify both Apple suites actually ran. Download native-test-evidence. A green run for another revision cannot qualify this one.
+2. Run `python3 scripts/generate-project.py` and `swift test -j 3`. In Actions → Native validation → Run workflow, select the version tag (`gh workflow run ci.yml --ref vX.Y.Z`). Record the SHA and verify both Apple suites actually ran. Download native-test-evidence. A green run for another revision cannot qualify this one.
 3. Follow the [qualification policy](release/APPROVAL-AND-HARDWARE.md) (automated simulator/E2E tests or shipping blind; no manual physical iPad + Apple TV LAN hardware QA pass is required).
 4. In Xcode select each scheme and its generic device destination, then Product → Archive. Use only the approved team and signing configuration. Inspect the identifiers, version and unique build numbers in Organizer. Generate each privacy report if needed and retain archives/reports privately.
 5. Privacy ("Data Not Collected" / all Nos — no user data stored or sold), export-compliance, and canonical Support ([https://github.com/andrew-bierman/OpenScreen/issues](https://github.com/andrew-bierman/OpenScreen/issues)) / Privacy Policy ([https://biermancollective.com/privacy-policy](https://biermancollective.com/privacy-policy)) URLs are cleared. Only confirming Universal Bundle ID `com.biermancollective.openscreen.app` (single ASC listing `6849687990` for both `IOS 1.0` and `TV_OS 1.0`) and completing the ASC submission questionnaires remain on Andrew.

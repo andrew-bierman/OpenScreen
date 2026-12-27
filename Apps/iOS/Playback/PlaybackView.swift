@@ -8,6 +8,7 @@ struct PlaybackView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var containerWidth: CGFloat = 0
 
     var body: some View {
         NavigationStack {
@@ -19,8 +20,9 @@ struct PlaybackView: View {
                     .background(Color.black, ignoresSafeAreaEdges: [.horizontal, .bottom])
                 if isRegular { Divider() }
                 controlsAndQueueList
-                    .frame(minWidth: isRegular ? 320 : nil, idealWidth: isRegular ? 380 : nil, maxWidth: isRegular ? 420 : .infinity)
+                    .frame(minWidth: isRegular ? AdaptiveLayout.minimumSideColumnWidth : nil, idealWidth: isRegular ? AdaptiveLayout.sideColumnWidth(containerWidth: containerWidth) : nil, maxWidth: isRegular ? AdaptiveLayout.maximumSideColumnWidth : .infinity)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
             .navigationTitle("Now Playing")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -62,7 +64,10 @@ struct PlaybackView: View {
         .accessibilityHint("Seeks to the live edge of the stream")
     }
 
-    private var isRegular: Bool { horizontalSizeClass == .regular }
+    /// Side by side needs room for both columns, so a narrow regular-width window stacks like a phone.
+    private var isRegular: Bool {
+        AdaptiveLayout.usesSideBySide(containerWidth: containerWidth, isRegularWidth: horizontalSizeClass == .regular)
+    }
     private var layout: AnyLayout {
         isRegular ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
     }
