@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import plistlib
 import sys
+from xml.parsers.expat import ExpatError
 
 
 DEFAULT_IOS_BUNDLE_ID = 'com.biermancollective.openscreen.app'
@@ -26,7 +27,8 @@ def validate_plist_file(path: Path, label: str) -> tuple[dict | None, str | None
     try:
         with path.open('rb') as handle:
             data = plistlib.load(handle)
-    except (plistlib.InvalidFileException, OSError, ValueError) as exc:
+    # Malformed XML raises ExpatError, which is not a ValueError.
+    except (plistlib.InvalidFileException, ExpatError, OSError, ValueError) as exc:
         return None, f'invalid {label} at {path}: {exc}'
     if not isinstance(data, dict):
         return None, f'unexpected {label} root type at {path}'

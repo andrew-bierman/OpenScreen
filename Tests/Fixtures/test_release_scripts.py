@@ -84,6 +84,23 @@ class VerifyReleaseArchiveTests(unittest.TestCase):
             (ios_app / 'PrivacyInfo.xcprivacy').unlink()
             self.assertEqual(verify_release.main(['--ios-app', str(ios_app)]), 1)
 
+    def test_malformed_plists_are_reported_not_raised(self):
+        for payload in (b'<?xml version="1.0"?><plist><dict><key>', b'bplist00garbage', b'not a plist'):
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as tmp:
+                ios_app = create_valid_bundle(
+                    Path(tmp),
+                    name='OpenScreen',
+                    bundle_id=verify_release.DEFAULT_IOS_BUNDLE_ID,
+                    license_dir='Licenses',
+                )
+                (ios_app / 'Info.plist').write_bytes(payload)
+                (ios_app / 'PrivacyInfo.xcprivacy').write_bytes(payload)
+                errors = verify_release.verify_app_bundle(
+                    ios_app, verify_release.BundleSpec('OpenScreen', verify_release.DEFAULT_IOS_BUNDLE_ID, ('Licenses',)))
+                self.assertTrue(any('invalid Info.plist' in e for e in errors), errors)
+                self.assertTrue(any('invalid PrivacyInfo.xcprivacy' in e for e in errors), errors)
+                self.assertEqual(verify_release.main(['--ios-app', str(ios_app)]), 1)
+
     def test_missing_license_or_assets_car_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
