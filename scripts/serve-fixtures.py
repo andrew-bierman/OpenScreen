@@ -94,6 +94,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/broken.mp4': self.send_bytes(200,b'not media','video/mp4',body); return
         if path in ['/advertising/banner.js', '/vendor/doubleclick.min.js']: self.send_bytes(200,b'window.fixtureAdvertisementLoaded = true','text/javascript',body); return
         if path == '/popup': self.send_bytes(200,b'<title>Unwanted window</title><h1>Pop-up fixture</h1>','text/html',body); return
+        if path == '/unfinished-redirect':
+            self.send_response(302); self.send_header('Location', '/unfinished'); self.end_headers(); return
+        if path == '/unfinished': self.send_unfinished_page(body); return
         if path == '/': data=PAGE
         elif path == '/discovery': data=b"""<!doctype html><title>Authorized fixture</title><video src='/media/sample.mp4?token=one'></video><video src='/media/sample.mp4?token=one'></video><video src='/media/sample.mp4?token=two'></video><iframe srcdoc="<video src='/media/master.m3u8'></video>"></iframe><script>setTimeout(()=>{let v=document.createElement('video');v.src='/media/sample.mp4?dynamic=1';document.body.append(v)},100)</script>"""
         elif path == '/multiview': data=('<!doctype html><meta name="viewport" content="width=device-width"><title>Multiview fixtures</title><h1>Four original live streams</h1>' + ''.join(f'<p>Fixture stream {n+1}</p><video controls playsinline preload="none" style="width:100%;max-width:320px" src="/media/live.m3u8?view={n}"></video>' for n in range(4))).encode()
@@ -186,6 +189,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_bytes(200,file.read_bytes(),mime,body);return
         else: self.send_bytes(404,b'Not found','text/plain',body);return
         self.send_bytes(200,data,'text/html; charset=utf-8',body)
+    def send_unfinished_page(self,body):
+        """A page that shows its text and then never finishes loading."""
+        data=b'<!doctype html><meta name="viewport" content="width=device-width"><title>Unfinished page</title><h1>Unfinished page</h1>'+b'<p>This page never finishes loading.</p>'*50
+        self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Cache-Control','no-store')
+        self.send_header('Content-Length',str(len(data)+1));self.end_headers()
+        if not body: return
+        try:self.wfile.write(data);self.wfile.flush()
+        except (BrokenPipeError,ConnectionResetError):return
+        time.sleep(600)
     def send_bytes(self,status,data,mime,body):
         match=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers.get('Range',''))
         total=len(data);start=0;end=total-1
