@@ -22,3 +22,19 @@ public enum AdaptiveLayout {
         return min(max(proposed, minimumSideColumnWidth), maximumSideColumnWidth)
     }
 }
+
+extension AdaptiveLayout {
+    /// Width of the companion panel column shown beside the browser.
+    public static let sidePanelWidth: Double = 360
+    /// Narrowest content the browser stays usable at beside the panel column.
+    public static let minimumContentWidthBesidePanel: Double = 360
+
+    /// Whether a companion panel should sit beside the content. A narrow regular-width window, such as
+    /// a small Stage Manager window or a split screen, has no room for a 360-point column next to the
+    /// page, so the panel opens as a sheet there. A width not yet measured follows the size class.
+    public static func usesSidePanel(containerWidth: Double?, isRegularWidth: Bool) -> Bool {
+        guard isRegularWidth else { return false }
+        guard let containerWidth, containerWidth > 0 else { return true }
+        return containerWidth >= sidePanelWidth + minimumContentWidthBesidePanel
+    }
+}

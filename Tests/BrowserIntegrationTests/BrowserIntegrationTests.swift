@@ -325,6 +325,12 @@ final class BrowserIntegrationTests: XCTestCase {
         XCTAssertTrue(tab.candidates.contains { $0.url.query == "dynamic=1" })
     }
 
+    func testReplacedNavigationIsNotReportedAsAPageFailure() {
+        XCTAssertTrue(BrowserTab.isCancellation(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)))
+        XCTAssertFalse(BrowserTab.isCancellation(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)))
+        XCTAssertFalse(BrowserTab.isCancellation(NSError(domain: "WKErrorDomain", code: NSURLErrorCancelled)))
+    }
+
     func testFailedNavigationKeepsSurvivingDocumentDiscovery() async throws {
         let tab = BrowserTab(isPrivate: true)
         defer { tab.close() }

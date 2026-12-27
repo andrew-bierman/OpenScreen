@@ -26,4 +26,20 @@ final class AdaptiveLayoutTests: XCTestCase {
         let width = AdaptiveLayout.sideColumnWidth(containerWidth: AdaptiveLayout.minimumSideBySideWidth)
         XCTAssertLessThanOrEqual(width, AdaptiveLayout.minimumSideBySideWidth / 2)
     }
+
+    func testPanelNeverSitsBesideContentInCompactWidth() {
+        XCTAssertFalse(AdaptiveLayout.usesSidePanel(containerWidth: 1_200, isRegularWidth: false))
+    }
+
+    func testNarrowRegularWindowOpensPanelAsSheet() {
+        // 360 for the panel plus 360 for the page.
+        XCTAssertFalse(AdaptiveLayout.usesSidePanel(containerWidth: 719, isRegularWidth: true))
+        XCTAssertTrue(AdaptiveLayout.usesSidePanel(containerWidth: 720, isRegularWidth: true))
+    }
+
+    func testUnmeasuredWidthFollowsSizeClass() {
+        XCTAssertTrue(AdaptiveLayout.usesSidePanel(containerWidth: nil, isRegularWidth: true))
+        XCTAssertTrue(AdaptiveLayout.usesSidePanel(containerWidth: 0, isRegularWidth: true))
+        XCTAssertFalse(AdaptiveLayout.usesSidePanel(containerWidth: nil, isRegularWidth: false))
+    }
 }

@@ -101,14 +101,14 @@ struct SimulatedReceiverView: View {
                 Button("Play") { receiver.send(.play) }
                 Button("Pause") { receiver.send(.pause) }
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    if let duration = receiver.status.duration {
-                        Slider(value: $seekPosition, in: 0...duration)
+                    if let range = SeekBounds.range(duration: receiver.status.duration) {
+                        Slider(value: $seekPosition, in: range)
                             .accessibilityLabel("Seek position in seconds")
                     } else {
                         Text("Loading…").foregroundStyle(.secondary)
                     }
                 }
-                Button("Seek") { receiver.send(.seek(seekPosition)) }
+                Button("Seek") { receiver.send(.seek(SeekBounds.clamped(seekPosition, duration: receiver.status.duration))) }
                 Button("Stop playback", role: .destructive) { receiver.send(.stop) }
             }
         }
