@@ -1,0 +1,43 @@
+{
+  "kind": "app",
+  "start": "1.0.1",
+  "files": [
+    {
+      "file": "project.yml",
+      "match": "^ +CFBundleShortVersionString: '([^']+)'"
+    },
+    {
+      "file": "Apps/iOS/Info.plist",
+      "match": "<key>CFBundleShortVersionString</key>\\s*<string>([^<]+)</string>"
+    },
+    {
+      "file": "Apps/tvOS/Info.plist",
+      "match": "<key>CFBundleShortVersionString</key>\\s*<string>([^<]+)</string>"
+    }
+  ],
+  "ships": [
+    "Apps/**",
+    "Assets/**",
+    "Sources/**",
+    "Dependencies/**",
+    "Package.swift",
+    "project.yml",
+    "scripts/**",
+    ".github/workflows/testflight.yml"
+  ],
+  "dispatch": [
+    {
+      "workflow": "testflight.yml",
+      "paths": [
+        "Apps/**",
+        "Assets/**",
+        "Sources/**",
+        "Dependencies/**",
+        "Package.swift",
+        "project.yml",
+        "scripts/**",
+        ".github/workflows/testflight.yml"
+      ]
+    }
+  ]
+}
