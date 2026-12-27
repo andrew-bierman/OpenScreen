@@ -51,14 +51,14 @@ The four live URLs share the same 320×180 source content and loop finite segmen
 2. Browse the fixture home page on the phone. Open Media: N to show Detected Media, select Play, then OpenScreen TV receiver.
 3. Select the receiver under Nearby TVs. Expect Waiting for TV approval. Media must not start just from selecting the TV.
 4. Confirm Decline has initial TV focus, then deliberately select Allow with the remote. Expect connected receiver status on the phone.
-5. Select Play selected source (replace TV queue). Confirm moving video/audio, then Pause, Play and Seek.
-6. Add another source to the TV queue and check Next queued source. The MP4 is eight seconds long; pause while inspecting state.
+5. Select Play selected source (replace TV queue). Confirm moving video/audio, then Pause, Play, the position slider and the skip buttons.
+6. Add another source to the TV queue. Check Next, choosing a video in the queue, and swiping one to remove it. The MP4 is eight seconds long; pause while inspecting state.
 7. Pause, disconnect and reconnect. Expect the same paused item and queue without another approval or autoplay. Record app relaunch separately: restarting the TV app is not the same as reconnecting a sender, and queue persistence across TV-process termination is not established.
 8. Open `/multiview`. Play the first detected live source, then Continue browsing and add the remaining sources with Add selected source to Multiview.
 9. Confirm four visible moving tiles. Check Listen, Fullscreen, Return to grid, Retry stream and Remove stream. Exit Multiview and inspect the queue player.
 10. Use Forget this TV on the phone or Paired phones on TV; reconnect and require fresh approval.
 11. Repeat first connection with Decline, and separately allow a request to expire. Controls must remain unavailable until approval.
-12. Exit Multiview, pause playback, then stop the fixture server when finished. The manual receiver UI exposes Pause; the automated hardware test sends Stop.
+12. Exit Multiview, pause playback, then stop the fixture server when finished. Stop playback on the phone asks first, then clears the TV queue.
 
 For selective revocation, approve two separately identified senders, start playback and revoke one on TV. That sender must lose control while the other sender and TV-owned playback continue. Record the actual result; this remains a qualification gate.
 

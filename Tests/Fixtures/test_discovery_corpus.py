@@ -90,6 +90,15 @@ class DiscoveryCorpusTests(unittest.TestCase):
         self.assertIn(b'<video controls playsinline preload="none" style="width:100%" src="/media/long.m3u8"',
                       self.request('/captioned-frame?same')[2])
 
+    def test_remote_page_has_three_long_videos(self):
+        self.assertEqual(self.request('/remote')[2].count(b'<iframe '), 3)
+        for number, tracks in ((1, 2), (2, 0), (3, 0)):
+            page = self.request(f'/remote?video={number}')[2]
+            self.assertIn(f'<title>Remote video {number}</title>'.encode(), page)
+            self.assertEqual((page.count(b'<video '), page.count(b'<track ')), (1, tracks))
+        for query, segments in (('', 60), ('?loops=150&video=2', 600), ('?loops=9999', 600), ('?loops=x', 60)):
+            self.assertEqual(self.request('/media/long.m3u8' + query)[2].count(b'#EXTINF'), segments, query)
+
     def test_corpus_html_pages_include_extensionless_and_multi_embed_patterns(self):
         status, headers, body = self.request('/extensionless')
         self.assertEqual(status, 200)

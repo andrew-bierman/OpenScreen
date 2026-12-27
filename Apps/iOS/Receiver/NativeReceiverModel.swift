@@ -18,7 +18,9 @@ final class NativeReceiverModel {
     private(set) var hasPrivateSources = false
     private(set) var hasControllerConflict = false
     var status: ReceiverStatus?
-    var seekPosition = 0.0
+    private(set) var seek = RemoteSeekState()
+    @ObservationIgnored private var isDraggingSeek = false
+    @ObservationIgnored private var draggedItemID: UUID?
     private let mode: Mode
     private let identityNamespace: String
     private let trustNamespace: String
@@ -275,6 +277,8 @@ final class NativeReceiverModel {
         approvalDeadline?.cancel()
         awaitingApproval = false
         connected = true
+        if status.currentID != self.status?.currentID { seek = RemoteSeekState() }
+        seek.receive(position: status.position, at: Date())
         self.status = status
         message = pendingDropNotice ?? status.message ?? "Connected to \(selected.map(Self.name) ?? "TV")"
         if let sessionWire = packet.sessionResponse {
@@ -420,6 +424,29 @@ final class NativeReceiverModel {
         send(build(kept), isPrivate: candidate.isPrivate)
     }
 
+    /// A drag sends one seek, when it ends. VoiceOver may change the value without a drag, and that is sent at once.
+    /// The TV can move on under the finger. The rest of that drag must not seek the next video.
+    func changeSeek(to position: Double) {
+        if isDraggingSeek, draggedItemID != status?.currentID { return }
+        seek.drag(to: position)
+        if !isDraggingSeek { releaseSeek() }
+    }
+
+    func seekDragChanged(isDragging: Bool) {
+        isDraggingSeek = isDragging
+        if isDragging { draggedItemID = status?.currentID }
+        if !isDragging { releaseSeek() }
+    }
+
+    private func releaseSeek() {
+        if let target = seek.release(at: Date()) { send(.seek(target)) }
+    }
+
+    func skip(by seconds: Double) {
+        guard let duration = SeekBounds.range(duration: status?.duration)?.upperBound else { return }
+        send(.seek(seek.skip(by: seconds, duration: duration, at: Date())))
+    }
+
     func sendWithTakeover(_ command: ReceiverCommand, isPrivate: Bool = false) {
         send(command, isPrivate: isPrivate, takeover: true)
     }
@@ -432,6 +459,8 @@ final class NativeReceiverModel {
         guard connected, let channel else { return }
         pendingDropNotice = nil
         switch command {
+        case .playItem, .removeItem, .selectSubtitle:
+            guard status?.supportsItemCommands == true else { return }
         case .load: hasPrivateSources = isPrivate
         case .addView, .enqueue: hasPrivateSources = hasPrivateSources || isPrivate
         default: break
@@ -536,7 +565,8 @@ final class NativeReceiverModel {
         awaitingApproval = false
         code = ""
         status = nil
-        seekPosition = 0
+        seek = RemoteSeekState()
+        isDraggingSeek = false
         hasPrivateSources = false
         hasControllerConflict = false
     }

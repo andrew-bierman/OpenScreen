@@ -94,7 +94,7 @@ class DeviceChoiceTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_stacked_pull_requests_run_every_lane(self):
+    def test_no_base_branch_is_excluded_and_every_lane_has_a_job(self):
         pull_request = re.search(r'^  pull_request:\n((?:    .*\n)*)', WORKFLOW, re.M)
         assert pull_request is not None
         self.assertNotRegex(pull_request[1], r'(?m)^    branches')
@@ -104,10 +104,11 @@ class WorkflowTests(unittest.TestCase):
 
     def test_both_lanes_start_under_one_rule_and_wait_for_no_missing_job(self):
         # GitHub rejects the whole workflow when a job waits for one that does not exist.
-        jobs = dict(re.findall(r'^  (\w+):\n((?:    .*\n|\n)+)', WORKFLOW[WORKFLOW.index('\njobs:\n'):], re.M))
+        jobs = dict(re.findall(r'^  ([\w-]+):\n((?:    .*\n|\n)+)', WORKFLOW[WORKFLOW.index('\njobs:\n'):], re.M))
         self.assertEqual(set(jobs), {'e2e', 'layouts'})
         rules = {re.search(r'^    if: >-\n((?:      .*\n)+)', body, re.M)[1] for body in jobs.values()}
         self.assertEqual(len(rules), 1)
+        self.assertIn("github.event_name != 'pull_request'", rules.pop())
         for body in jobs.values():
             self.assertNotRegex(body, r'(?m)^    needs:')
 

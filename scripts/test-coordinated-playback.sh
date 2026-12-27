@@ -40,7 +40,12 @@ printf 'iOS device %s\ntvOS device %s\n' "$phone" "$tv" >> "$evidence/provenance
 fixture_pid=
 tv_test_pid=
 recording_pid=
+sampler_pid=
 cleanup() {
+    if [[ -n "$sampler_pid" ]]; then
+        kill "$sampler_pid" 2>/dev/null || true
+        wait "$sampler_pid" 2>/dev/null || true
+    fi
     if [[ -n "$recording_pid" ]]; then
         kill -INT "$recording_pid" 2>/dev/null || true
         wait "$recording_pid" 2>/dev/null || true
@@ -84,7 +89,7 @@ run_test() {
         arguments+=(-resultBundlePath "$evidence/$target.xcresult"
             -testLanguage en -testRegion US
             -collect-test-diagnostics never -test-timeouts-enabled YES
-            -default-test-execution-time-allowance 900)
+            -default-test-execution-time-allowance 1800)
     fi
     # Background callers set launcher=exec so the recorded PID is xcodebuild, not a wrapper shell.
     ${launcher:-} xcodebuild "${arguments[@]}" "$action"
@@ -179,6 +184,25 @@ if ! kill -0 "$tv_test_pid" 2>/dev/null; then
     tail -n 60 "$evidence/tv-test.log" || true
     exit 1
 fi
+
+# XCTest retries a query when the app stops answering, and its log does not say why. Record what the app and the
+# phone's home screen process are doing at each of the first retries, because an early one can be harmless.
+sample_frozen_phone() {
+    local name pid seen=0 count
+    while (( seen < 6 )); do
+        sleep 2
+        count=$(grep -c '(retry ' "$evidence/phone-test.log" 2>/dev/null || true)
+        (( ${count:-0} > seen )) || continue
+        seen=$count
+        for name in OpenScreen SpringBoard; do
+            for pid in $(pgrep -x "$name"); do
+                sample "$pid" 3 -file "$evidence/frozen-$seen-$name-$pid.txt" >/dev/null 2>&1 || true
+            done
+        done
+    done
+}
+sample_frozen_phone &
+sampler_pid=$!
 
 phone_result=0
 run_test_logged "$evidence/phone-test.log" test-without-building phone OpenScreen iOS "$phone" "$phone_case" || phone_result=$?

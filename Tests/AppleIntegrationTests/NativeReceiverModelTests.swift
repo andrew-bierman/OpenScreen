@@ -1,5 +1,6 @@
 import XCTest
 import Network
+import SwiftUI
 import CastCore
 @testable import OpenScreen
 
@@ -476,6 +477,219 @@ final class NativeReceiverModelTests: XCTestCase {
         model.cancelPairing()
         XCTAssertFalse(model.connected)
         XCTAssertFalse(model.hasControllerConflict)
+    }
+
+    /// A TV with a real session authority. `reportsQueue` false stands for a version from before item commands.
+    private func startRemote(tag: String, reportsQueue: Bool, duration: @escaping () -> Double? = { 120 },
+                             authority: @escaping () -> ReceiverSessionAuthority,
+                             update: @escaping (ReceiverSessionAuthority) -> Void, record: @escaping (ReceiverCommand) -> Void)
+    async throws -> (model: NativeReceiverModel, server: ReceiverApprovalServer, name: String) {
+        try await startConnectedConflictModel(tag: tag) { command, controllerID, metadata in
+            record(command)
+            var state = authority()
+            let response = metadata.map {
+                state.apply(SessionCommandEnvelope(sessionID: $0.sessionID, expectedRevision: $0.expectedRevision,
+                                                   operationID: $0.operationID, controllerID: controllerID, command: command))
+            } ?? SessionResponse(snapshot: state.snapshot(), acknowledgedOperationID: nil, outcome: .applied)
+            update(state)
+            var status = ReceiverStatus(phase: "Playing", position: state.positionSeconds, duration: duration(),
+                                        queueCount: state.queue.items.count, currentID: state.currentItemID)
+            if reportsQueue {
+                status.queue = ReceiverQueueWindow(firstIndex: 0, items: state.queue.items.indices.compactMap { index in
+                    state.itemID(at: index).map { ReceiverQueueEntry(id: $0, title: state.queue.items[index].title) }
+                })
+            }
+            return (status, SessionResponseWire(from: response))
+        }
+    }
+
+    private func authorityWithThreeVideos() throws -> ReceiverSessionAuthority {
+        var queue = PlaybackQueue()
+        for name in ["a", "b", "c"] {
+            let url = try XCTUnwrap(URL(string: "https://example.org/\(name).mp4"))
+            queue.enqueue(try MediaCandidate(url: url, pageURL: url, title: name))
+        }
+        return ReceiverSessionAuthority(queue: queue)
+    }
+
+    func testQuickJumpsAndSkipsReachTheTVInOrder() async throws {
+        var authority = try authorityWithThreeVideos()
+        var recorded: [ReceiverCommand] = []
+        let fixture = try await startRemote(tag: "remote", reportsQueue: true, authority: { authority },
+                                            update: { authority = $0 }, record: { recorded.append($0) })
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+        try await waitUntil { model.status?.supportsItemCommands == true && model.reconciler.authoritativeSnapshot != nil }
+        let ids = try XCTUnwrap(model.status?.queue).items.map(\.id)
+        XCTAssertEqual(ids.count, 3)
+
+        model.send(.playItem(ids[2]))
+        model.send(.playItem(ids[1]))
+        try await waitUntil { model.status?.currentID == ids[1] }
+        XCTAssertEqual(recorded.filter { $0 != .status }, [.playItem(ids[2]), .playItem(ids[1])])
+
+        model.skip(by: 30)
+        model.skip(by: 30)
+        XCTAssertEqual(model.seek.displayedPosition, 60)
+        try await waitUntil { recorded.contains(.seek(60)) && model.status?.position == 60 }
+        XCTAssertTrue(recorded.contains(.seek(30)))
+
+        let sentBefore = recorded.count
+        model.seekDragChanged(isDragging: true)
+        for position in [25.0, 20, 15] { model.changeSeek(to: position) }
+        XCTAssertEqual(model.seek.displayedPosition, 15)
+        model.seekDragChanged(isDragging: false)
+        try await waitUntil { model.status?.position == 15 }
+        XCTAssertEqual(recorded.dropFirst(sentBefore).filter { $0 != .status }, [.seek(15)], "A drag is sent once, when it ends")
+
+        // VoiceOver changes the value with no drag around it.
+        model.changeSeek(to: 45)
+        try await waitUntil { model.status?.position == 45 }
+
+        model.seekDragChanged(isDragging: true)
+        model.changeSeek(to: 100)
+        model.send(.playItem(ids[2]))
+        try await waitUntil { model.status?.currentID == ids[2] }
+        XCTAssertEqual(model.seek.displayedPosition, model.status?.position, "A drag belongs to the video it was made on")
+
+        let sentBeforeRelease = recorded.count
+        model.changeSeek(to: 110)
+        XCTAssertEqual(model.seek.displayedPosition, model.status?.position, "The finger is still down from the last video")
+        model.seekDragChanged(isDragging: false)
+        model.send(.removeItem(ids[0]))
+        try await waitUntil { model.status?.queueCount == 2 }
+        XCTAssertEqual(model.status?.currentID, ids[2])
+        XCTAssertEqual(recorded.dropFirst(sentBeforeRelease).filter { $0 != .status }, [.removeItem(ids[0])],
+                       "A drag that began on another video sends nothing")
+    }
+
+    func testATVWithoutAQueueListNeverReceivesTheNewCommands() async throws {
+        var authority = try authorityWithThreeVideos()
+        var recorded: [ReceiverCommand] = []
+        let fixture = try await startRemote(tag: "older-tv", reportsQueue: false, authority: { authority },
+                                            update: { authority = $0 }, record: { recorded.append($0) })
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+        try await waitUntil { model.status != nil && model.reconciler.authoritativeSnapshot != nil }
+        XCTAssertEqual(model.status?.supportsItemCommands, false)
+
+        let id = try XCTUnwrap(authority.itemID(at: 1))
+        for command in [ReceiverCommand.playItem(id), .removeItem(id), .selectSubtitle(0, itemID: id)] { model.send(command) }
+        model.send(.next)
+        try await waitUntil { recorded.contains(.next) }
+        XCTAssertEqual(recorded.filter { $0 != .status }, [.next])
+        XCTAssertTrue(model.connected)
+    }
+
+    func testALiveStreamHasNoClockAndCannotBeSkipped() async throws {
+        var duration: Double? = 120
+        var authority = try authorityWithThreeVideos()
+        var recorded: [ReceiverCommand] = []
+        let fixture = try await startRemote(tag: "live", reportsQueue: true, duration: { duration }, authority: { authority },
+                                            update: { authority = $0 }, record: { recorded.append($0) })
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+        try await waitUntil { model.status?.duration == 120 && model.reconciler.authoritativeSnapshot != nil }
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 375, height: 1_900)
+        window.rootViewController = UIHostingController(rootView: NativeReceiverView(candidate: nil, model: model, onClose: {}))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await waitUntil { self.firstView(UISlider.self, in: window) != nil }
+
+        model.seekDragChanged(isDragging: true)
+        model.changeSeek(to: 100)
+        duration = nil
+        model.send(.play)
+        try await waitUntil { model.status?.duration == nil && self.firstView(UISlider.self, in: window) == nil }
+        XCTAssertTrue(model.connected)
+        XCTAssertNotNil(firstView(UIScrollView.self, in: window), "Only the clock goes away")
+        try await waitUntil { recorded.contains(.seek(100)) }
+        model.changeSeek(to: 45)
+        model.skip(by: 30)
+        model.send(.pause)
+        try await waitUntil { recorded.contains(.pause) }
+
+        // A slider cannot be drawn for a length below zero, and trying to would end the app.
+        duration = -5
+        model.send(.next)
+        try await waitUntil { model.status?.duration == -5 }
+        window.layoutIfNeeded()
+        XCTAssertNil(firstView(UISlider.self, in: window))
+        model.skip(by: 30)
+        model.send(.play)
+        try await waitUntil { recorded.last { $0 != .status } == .play }
+        XCTAssertEqual(recorded.filter { $0 != .status }, [.play, .seek(100), .seek(45), .pause, .next, .play],
+                       "The drag ends with its slider, and a live stream cannot be skipped")
+    }
+
+    /// Attaches pictures of the whole remote, for review of the layouts no other test shows.
+    func testRemoteLayoutsAtTheLargestTextInDarkModeAndInTheColumn() async throws {
+        let long = "A very long title that must wrap without pushing any control off the row or hiding the clock"
+        let entries = ["🎬🍿 Émoji title", long, "عنوان طويل من اليمين إلى اليسار"].map { ReceiverQueueEntry(id: UUID(), title: $0) }
+        var status = ReceiverStatus(phase: "Playing", position: 1_325, duration: 5_400, queueCount: 40,
+                                    currentTitle: long, currentID: entries[1].id)
+        status.queue = ReceiverQueueWindow(firstIndex: 12, items: entries)
+        status.subtitles = [ReceiverSubtitleLabel(label: "English", language: "en"), ReceiverSubtitleLabel(label: "Spanish", language: "es")]
+        status.selectedSubtitle = 1
+        let authority = ReceiverSessionAuthority()
+        let fixture = try await startConnectedConflictModel(tag: "layouts") { [status] _, _, _ in
+            (status, SessionResponseWire(from: SessionResponse(snapshot: authority.snapshot(), acknowledgedOperationID: nil, outcome: .applied)))
+        }
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+        try await waitUntil { model.status?.queue?.items.count == 3 }
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let url = try XCTUnwrap(URL(string: "https://example.org/selected.mp4"))
+        let candidate = try MediaCandidate(url: url, pageURL: url, title: "Selected video")
+        for (name, width, height, style, text) in [
+            ("375 pt, light", 375.0, 1_900.0, UIUserInterfaceStyle.light, DynamicTypeSize.large),
+            ("375 pt, dark", 375, 1_900, .dark, .large),
+            ("375 pt, largest text", 375, 1_900, .light, .accessibility5),
+            ("360 pt iPad column", 360, 1_900, .light, .large),
+            ("375 pt, older TV", 375, 1_900, .light, .large)
+        ] {
+            if name.hasSuffix("older TV") {
+                model.status?.queue = nil
+                model.status?.subtitles = nil
+            }
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: width, height: height)
+            window.overrideUserInterfaceStyle = style
+            window.rootViewController = UIHostingController(
+                rootView: NativeReceiverView(candidate: candidate, model: model, onClose: {}).dynamicTypeSize(text))
+            window.isHidden = false
+            try await Task.sleep(for: .seconds(1))
+            window.layoutIfNeeded()
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 2
+            let list = try XCTUnwrap(firstView(UIScrollView.self, in: window))
+            // The largest text needs more than one page. A taller window would not draw.
+            for page in 1...6 {
+                let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                    XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true), name)
+                }
+                let attachment = XCTAttachment(image: image)
+                attachment.name = "TV remote, \(name), page \(page)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                let end = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+                if list.contentOffset.y >= end - 1 { break }
+                XCTAssertLessThan(page, 6, "\(name): the pictures must reach the end of the remote")
+                list.contentOffset.y = min(end, list.contentOffset.y + list.bounds.height * 0.8)
+                try await Task.sleep(for: .milliseconds(500))
+            }
+            window.isHidden = true
+        }
+    }
+
+    /// Skips hidden views, because a list keeps the cells of removed rows for reuse.
+    private func firstView<Found: UIView>(_ type: Found.Type, in view: UIView) -> Found? {
+        if view.isHidden { return nil }
+        return (view as? Found) ?? view.subviews.lazy.compactMap { self.firstView(type, in: $0) }.first
     }
 
     private func startConnectedConflictModel(
