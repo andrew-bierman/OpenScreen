@@ -94,6 +94,15 @@ class WorkflowTests(unittest.TestCase):
         for lane in e2e.LANES:
             self.assertIn(f'scripts/e2e --lane {lane}', WORKFLOW)
 
+    def test_both_lanes_start_under_one_rule_and_wait_for_no_missing_job(self):
+        # GitHub rejects the whole workflow when a job waits for one that does not exist.
+        jobs = dict(re.findall(r'^  (\w+):\n((?:    .*\n|\n)+)', WORKFLOW[WORKFLOW.index('\njobs:\n'):], re.M))
+        self.assertEqual(set(jobs), {'e2e', 'layouts'})
+        rules = {re.search(r'^    if: >-\n((?:      .*\n)+)', body, re.M)[1] for body in jobs.values()}
+        self.assertEqual(len(rules), 1)
+        for body in jobs.values():
+            self.assertNotRegex(body, r'(?m)^    needs:')
+
 
 if __name__ == '__main__':
     unittest.main()
