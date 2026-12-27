@@ -217,9 +217,18 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         onTitleChange?(self)
     }
 
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { errorMessage = "The page could not load. Check your connection and reload." }
+    /// A navigation the person or the page replaced, such as a new tap while loading, is not a failure.
+    nonisolated static func isCancellation(_ error: Error) -> Bool {
+        let error = error as NSError
+        return error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard !Self.isCancellation(error) else { return }
+        errorMessage = "The page could not load. Check your connection and reload."
+    }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        guard (error as NSError).code != NSURLErrorCancelled else { return }
+        guard !Self.isCancellation(error) else { return }
         pendingScope = nil
         reconcileDiscoveryDocument()
         installScript()
