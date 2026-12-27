@@ -4,6 +4,7 @@ import AVKit
 @main
 struct OpenScreenTVApp: App {
     @State private var host = ReceiverHost()
+    @State private var forgetQuestion: TVQuestion?
 
     var body: some Scene {
         WindowGroup {
@@ -55,12 +56,9 @@ struct OpenScreenTVApp: App {
             .preferredColorScheme(.dark)
             .task { host.start() }
             .background {
-                TVApprovalPresenter(
-                    request: host.approvalServer?.pending,
-                    onAllow: { host.approvalServer?.approvePending(requestID: $0) },
-                    onDecline: { host.approvalServer?.declinePending(requestID: $0) }
-                )
-                .frame(width: 0, height: 0)
+                // Outside the Menu, which closes and would take the question with it.
+                TVQuestionPresenter(question: forgetQuestion ?? approvalQuestion)
+                    .frame(width: 0, height: 0)
             }
         }
     }
@@ -201,14 +199,41 @@ struct OpenScreenTVApp: App {
         .background(Color.white.opacity(0.08), in: Capsule())
     }
 
+    private var approvalQuestion: TVQuestion? {
+        host.approvalServer?.pending.map { request in
+            TVQuestion(
+                id: request.id,
+                title: "Allow this phone?",
+                message: "Allow \(request.name) to control playback on this TV? Only approve a request you just started.",
+                safe: .init(title: "Decline") { host.approvalServer?.declinePending(requestID: request.id) },
+                other: .init(title: "Allow") { host.approvalServer?.approvePending(requestID: request.id) }
+            )
+        }
+    }
+
+    private func askToForget(_ phones: [TrustedDevice]) {
+        let names = phones.map(\.name).formatted(.list(type: .and))
+        let isOne = phones.count == 1
+        forgetQuestion = TVQuestion(
+            id: UUID(),
+            title: isOne ? "Forget this phone?" : "Forget all phones?",
+            message: "\(names) will disconnect and must be approved again on this TV.",
+            safe: .init(title: "Cancel") { forgetQuestion = nil },
+            other: .init(title: isOne ? "Forget Phone" : "Forget All", isDestructive: true) {
+                forgetQuestion = nil
+                if isOne { host.forgetPhone(phones[0].fingerprint) } else { host.forgetAllPhones() }
+            }
+        )
+    }
+
     private var pairedPhonesMenu: some View {
         Menu("Paired phones") {
             ForEach(host.pairedDevices) { phone in
                 Button("Forget \(phone.name) (\(phone.fingerprint.prefix(6).uppercased()))", role: .destructive) {
-                    host.forgetPhone(phone.fingerprint)
+                    askToForget([phone])
                 }
             }
-            Button("Forget all phones", role: .destructive) { host.forgetAllPhones() }
+            Button("Forget all phones", role: .destructive) { askToForget(host.pairedDevices) }
         }
     }
 }

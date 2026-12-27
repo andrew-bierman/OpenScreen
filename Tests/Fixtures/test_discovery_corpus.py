@@ -4,6 +4,7 @@ from http.server import ThreadingHTTPServer
 import threading
 import time
 import unittest
+import unittest.mock
 from test_live_playlist import server
 
 
@@ -65,6 +66,29 @@ class DiscoveryCorpusTests(unittest.TestCase):
         status, headers, body = self.request(f'/expiring.mp4?exp={now + 120}')
         self.assertEqual((status, headers['Content-Type']), (200, 'video/mp4'))
         self.assertEqual(body, (server.ROOT / 'media/sample.mp4').read_bytes())
+
+    def test_slow_page_arrives_late_with_two_videos(self):
+        with unittest.mock.patch.object(server.time, 'sleep') as sleep:
+            status, _, body = self.request('/slow')
+        sleep.assert_called_once_with(15)
+        self.assertEqual((status, body.count(b'<video ')), (200, 2))
+
+    def test_caption_pages_and_tracks(self):
+        for code, text in (('en', 'English fixture caption'), ('es', 'Subtítulo de prueba')):
+            status, headers, body = self.request(f'/media/captions-{code}.vtt')
+            self.assertEqual((status, headers['Content-Type']), (200, 'text/vtt; charset=utf-8'))
+            self.assertTrue(body.startswith(b'WEBVTT'))
+            self.assertIn(text, body.decode())
+        for query, has_source, has_tracks in (('', True, True), ('?late=tracks', True, False), ('?late=source', False, True)):
+            markup = self.request('/captioned' + query)[2].split(b'</video>')[0]
+            self.assertEqual((b' src="/media/long.m3u8"' in markup, markup.count(b'<track ')),
+                             (has_source, 2 if has_tracks else 0), query)
+        page = self.request('/captioned-frame')[2]
+        self.assertIn(b'src="/media/long.m3u8?plain=1"', page)
+        self.assertIn(b'<iframe src="/captioned"', page)
+        self.assertNotIn(b'<track', page)
+        self.assertIn(b'<video controls playsinline preload="none" style="width:100%" src="/media/long.m3u8"',
+                      self.request('/captioned-frame?same')[2])
 
     def test_corpus_html_pages_include_extensionless_and_multi_embed_patterns(self):
         status, headers, body = self.request('/extensionless')

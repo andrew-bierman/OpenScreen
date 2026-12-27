@@ -5,6 +5,8 @@ struct BrowserMediaView: View {
     let tab: BrowserTab
     let onPlay: (MediaCandidate) -> Void
     let onEnqueue: (MediaCandidate) -> Void
+    /// Asks the one player queue, so this list never keeps its own idea of what is queued.
+    let isQueued: (MediaCandidate) -> Bool
     let onClose: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var badgeIconSize: CGFloat = 34
@@ -134,12 +136,17 @@ struct BrowserMediaView: View {
     }
 
     private func enqueueButton(for candidate: MediaCandidate, title: String) -> some View {
-        Button("Add to Queue", systemImage: "text.badge.plus") { onEnqueue(candidate) }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
-            .accessibilityIdentifier("Add to Queue")
-            .accessibilityLabel("Add \(title) to Queue")
-            .accessibilityHint("Adds this video to the playback queue")
+        let queued = isQueued(candidate)
+        return Button(queued ? "In Queue" : "Add to Queue", systemImage: queued ? "checkmark" : "text.badge.plus") {
+            onEnqueue(candidate)
+            AccessibilityNotification.Announcement("\(title) is in the queue").post()
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
+        .disabled(queued)
+        .accessibilityIdentifier(queued ? "In Queue" : "Add to Queue")
+        .accessibilityLabel(queued ? "\(title), In Queue" : "Add \(title) to Queue")
+        .accessibilityHint(queued ? "" : "Adds this video to the playback queue")
     }
 
     private func candidateSummaryLabel(for candidate: MediaCandidate, title: String) -> String {

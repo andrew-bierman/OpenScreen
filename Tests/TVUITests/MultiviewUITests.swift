@@ -138,7 +138,7 @@ final class MultiviewUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         channel.send(ReceiverPacket(command: .exitMultiview))
-        try await waitUntil(attempts: 600, stage: "Exit Multiview to single playback", detail: { "phase=\(state.status?.phase ?? "nil") tiles=[\(tileSummary(state.status))]" }) { state.status?.tiles == nil && state.status?.phase == "Playing" }
+        try await waitUntil(attempts: 600, stage: "Exit Multiview to single playback", detail: { "connected=\(state.connected) phase=\(state.status?.phase ?? "nil") tiles=[\(tileSummary(state.status))]" }) { state.status?.tiles == nil && state.status?.phase == "Playing" }
         let pairedPhones = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Paired phones")).firstMatch
         XCTAssertTrue(pairedPhones.waitForExistence(timeout: 5))
         try select(pairedPhones, moving: .down)
@@ -146,6 +146,49 @@ final class MultiviewUITests: XCTestCase {
         let forget = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", rowLabel)).firstMatch
         XCTAssertTrue(forget.waitForExistence(timeout: 5))
         try select(forget, moving: .down)
+        let confirm = app.buttons["Forget Phone"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        let question = XCTAttachment(screenshot: app.screenshot())
+        question.name = "Forget phone question"
+        question.lifetime = .keepAlways
+        add(question)
+        let cancel = app.buttons["Cancel"].firstMatch
+        try await waitUntil(stage: "Cancel has the first focus") {
+            guard let focused = self.appFocusedButton(app) else { return false }
+            return focused.label == "Cancel" || cancel.frame.contains(CGPoint(x: focused.frame.midX, y: focused.frame.midY))
+        }
+        // Another phone asks while this question is open. Its approval waits its turn and is not lost.
+        let otherRequestID = UUID()
+        let other = TVPeerState()
+        let otherParameters = SecureReceiverChannel.approvalParameters(identity: try ephemeralSenderIdentity())
+        let otherChannel = SecureReceiverChannel(connection: NWConnection(host: "127.0.0.1", port: 48765, using: otherParameters))
+        otherChannel.onState = { value in
+            guard value == "Connected" else { return }
+            otherChannel.send(ReceiverPacket(hello: PairingHello(requestID: otherRequestID, displayName: "Second phone", requiresApproval: true)))
+        }
+        otherChannel.onPacket = { packet in if let approval = packet.approval { other.approval = approval } }
+        let asked = ContinuousClock.now
+        otherChannel.start()
+        defer { otherChannel.cancel() }
+        try await waitUntil(stage: "Second phone waiting") { other.approval?.decision == .waiting }
+        XCTAssertTrue(confirm.exists, "A new request must not replace the open question")
+        XCTAssertFalse(allow.exists)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(allow.waitForExistence(timeout: 10), "The waiting approval did not appear after the question closed")
+        try await verifySafeApprovalFocus(app)
+        XCUIRemote.shared.press(.select)
+        try await waitUntil(stage: "Second phone declined") { other.approval?.decision == .declined }
+        XCTAssertLessThan(ContinuousClock.now - asked, .seconds(30), "The request may have expired, which also reports declined")
+        XCTAssertTrue(allow.waitForNonExistence(timeout: 10))
+        let keptRevision = state.statusRevision
+        try await waitUntil(stage: "Phone still connected after Cancel") { state.statusRevision > keptRevision + 1 }
+        XCTAssertTrue(state.connected)
+        try select(pairedPhones, moving: .down)
+        XCTAssertTrue(forget.waitForExistence(timeout: 5))
+        try select(forget, moving: .down)
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        try select(confirm, moving: .up)
         try await waitUntil(stage: "Revoked sender disconnect") { !state.connected }
         XCTAssertFalse(app.otherElements["receiverReadyScreen"].exists, "Revoking this phone must retain TV-owned playback")
         XCTAssertFalse(app.staticTexts["Ready to connect"].exists, "Revoking this phone must not reset the player")
@@ -183,9 +226,18 @@ final class MultiviewUITests: XCTestCase {
     }
 
     private func verifySafeApprovalFocus(_ app: XCUIApplication) async throws {
-        try await waitUntil(stage: "Initial approval focus") { self.appFocusedButton(app) != nil }
-        let focused = try XCTUnwrap(appFocusedButton(app))
         let decline = app.buttons.matching(identifier: "Decline").firstMatch
+        // The control behind the alert can keep focus for a moment while the alert appears.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while ContinuousClock.now < deadline {
+            if let focused = appFocusedButton(app) {
+                if focused.label == "Decline" { break }
+                let frame = focused.frame
+                if decline.exists, decline.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) { break }
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let focused = try XCTUnwrap(appFocusedButton(app), "Nothing had focus")
         let declineExists = decline.exists
         let declineFrame = declineExists ? decline.frame : .null
         let focusedFrame = focused.frame

@@ -45,6 +45,7 @@ final class ReceiverHost {
     private var endedItem: AVPlayerItem?
     /// Set when the queue moved on while Multiview hid its player, so the next item loads once the grid closes.
     private var queueLoadDeferred = false
+    private var resumeTask: Task<Void, Never>?
     private let recovery = StalledLoadRecovery()
     private var endObserver: NSObjectProtocol?
     private var subtitleCues: [SubtitleCue] = []
@@ -67,7 +68,9 @@ final class ReceiverHost {
         executeLocal(.next)
     }
     private func exitMultiview() {
+        let wasPaused = multiview.isUserPaused
         multiview.exit(preservingQueuePlayer: true)
+        defer { if !wasPaused { keepPlayingAfterGridCloses() } }
         if queueLoadDeferred { loadCurrent(); return }
         // Retrying the queue's tile hands its recovery to the tile, which is now gone.
         if player.currentItem?.status == .unknown { recoverCurrentIfStalled() }
@@ -75,6 +78,30 @@ final class ReceiverHost {
            item.duration.seconds.isFinite, player.currentTime().seconds >= item.duration.seconds {
             finishQueueItem(item)
         }
+    }
+    /// The video moves to another view when the grid closes, and tvOS can pause it then or shortly after.
+    private func keepPlayingAfterGridCloses() {
+        resumeTask?.cancel()
+        guard let item = player.currentItem else { return }
+        let checks = multiview.resumeChecks
+        resumeTask = Task { [weak self] in
+            for delay in checks {
+                try? await Task.sleep(for: delay)
+                guard let self, self.isStillPlayingAlone(item) else { return }
+                guard MultiviewPlayback.resumeIfPaused(self.player) else { continue }
+                // The Siri Remote pauses the player directly, which looks the same as a pause by tvOS.
+                // Once the restart has worked, any later pause is taken as the viewer's own.
+                repeat {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    guard self.isStillPlayingAlone(item) else { return }
+                } while self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                if self.player.timeControlStatus == .playing { return }
+            }
+        }
+    }
+    /// False once the resume above was cancelled, or something else took over the player.
+    private func isStillPlayingAlone(_ item: AVPlayerItem) -> Bool {
+        !Task.isCancelled && !multiview.isActive && player.currentItem === item
     }
     private func itemID(for candidate: MediaCandidate) -> UUID {
         if let existing = queueItemIDs[candidate.id] { return existing }
@@ -132,7 +159,7 @@ final class ReceiverHost {
             }
         }
         subtitleTask = Task { [weak self] in
-            guard let text = try? await SubtitleFetcher.fetchText(from: track.url),
+            guard let text = try? await SubtitleSource.text(from: track.url),
                   let cues = try? SubtitleConverter.cues(from: text, format: track.format),
                   !Task.isCancelled
             else { return }
@@ -435,14 +462,16 @@ final class ReceiverHost {
         case .expandView(let id): multiview.expand(id)
         case .restoreGrid: multiview.restoreGrid()
         case .retryView(let id): multiview.retry(id)
-        case .exitMultiview: exitMultiview()
+        case .exitMultiview: if multiview.isActive { exitMultiview() } // A repeated exit must not forget a pause.
         case .next:
             if sessionAuthority.playbackIndex != indexBefore { loadCurrent() }
         case .retryCurrent: loadCurrent()
         case .removeCurrent:
             loadCurrent()
         case .play: if multiview.isActive { multiview.play() } else { player.play() }
-        case .pause: if multiview.isActive { multiview.pause() } else { player.pause() }
+        case .pause:
+            resumeTask?.cancel()
+            if multiview.isActive { multiview.pause() } else { player.pause() }
         case .stop:
             queueLoadDeferred = false
             recovery.cancel()

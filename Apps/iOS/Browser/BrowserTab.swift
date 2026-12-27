@@ -10,12 +10,15 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     let webView: WKWebView
     var title = "New Tab"
     var address = ""
+    /// While true, a page that finishes loading leaves `address` alone.
+    var isEditingAddress = false
+    /// A page finished during the edit, so `address` does not name it yet.
+    @ObservationIgnored private var addressIsOutdated = false
     var isLoading = false
     var estimatedProgress: Double = 0
     var canGoBack = false
     var canGoForward = false
     var candidates: [MediaCandidate] = []
-    private(set) var subtitles: [SubtitleTrack] = []
     var limitation: String?
     var errorMessage: String?
     var blockedPopups = 0
@@ -24,6 +27,9 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     var protectionError: String?
     var onVisit: ((BrowserTab) -> Void)?
     var onTitleChange: ((BrowserTab) -> Void)?
+    /// Which frames each source was seen in, and the subtitles found in each frame.
+    @ObservationIgnored private var sourceFrames: [MediaCandidate.ID: [DiscoveryFrame]] = [:]
+    @ObservationIgnored private var frameSubtitles: [DiscoveryFrame: [SubtitleTrack]] = [:]
     private var kvoObservations: [NSKeyValueObservation] = []
     private var disabledHosts: Set<String> = []
     private var popupHosts: Set<String> = []
@@ -72,7 +78,14 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     }
 
     func loadAddress() {
+        addressIsOutdated = false
         let input = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        // URL would encode the spaces of a search into a host name that cannot exist.
+        let host = (input.range(of: "://").map { input[$0.upperBound...] } ?? input[...]).prefix { !"/?#".contains($0) }
+        guard !host.contains(where: \.isWhitespace) else {
+            errorMessage = "Enter a website address, such as example.com."
+            return
+        }
         guard let url = URL(string: input.contains("://") ? input : "https://" + input), SafeURL.isNetworkMedia(url) else {
             errorMessage = "Enter a valid HTTP or HTTPS address."
             return
@@ -90,8 +103,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     /// Drops the current sources at once, so an expired link cannot be picked while the page reloads.
     /// A failed reload rescans the page that is still showing.
     func reloadForDiscovery() {
-        candidates = []
-        subtitles = []
+        clearDiscoveredMedia()
         webView.reload()
     }
 
@@ -122,8 +134,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         webView.configuration.userContentController.removeAllUserScripts()
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
-        candidates = []
-        subtitles = []
+        clearDiscoveredMedia()
         onVisit = nil
         onTitleChange = nil
     }
@@ -194,16 +205,23 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         pendingScope = nil
         visitedURL = nil
         title = pageTitle ?? webView.url?.host ?? "New Tab"
-        candidates = []
-        subtitles = []
+        clearDiscoveredMedia()
         limitation = nil
         errorMessage = nil
+    }
+
+    /// Shows the page's own address again if one arrived during an edit that was not submitted.
+    func endAddressEditing() {
+        isEditingAddress = false
+        guard addressIsOutdated else { return }
+        addressIsOutdated = false
+        address = webView.url?.absoluteString ?? ""
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         reconcileDiscoveryDocument()
         title = String((pageTitle ?? webView.url?.host ?? "Page").prefix(256))
-        address = webView.url?.absoluteString ?? ""
+        if isEditingAddress { addressIsOutdated = true } else { address = webView.url?.absoluteString ?? "" }
         visitedURL = webView.url
         onVisit?(self)
     }
@@ -267,8 +285,9 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let payload = message.body as? [String: Any], payload["scope"] as? String == scope else { return }
         if let note = payload["limitation"] as? String { limitation = String(note.prefix(256)); return }
+        let frame = DiscoveryFrame(message.frameInfo)
         if let sub = payload["subtitle"] as? [String: Any],
-           subtitles.count < 32,
+           frameSubtitles.values.reduce(0, { $0 + $1.count }) < 32,
            let urlString = sub["url"] as? String, urlString.utf8.count <= 8192,
            let subURL = URL(string: urlString),
            let track = try? SubtitleTrack(
@@ -276,26 +295,59 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
                language: sub["language"] as? String ?? "en",
                label: sub["label"] as? String ?? "Subtitles"
            ),
-           !subtitles.contains(where: { $0.id == track.id }) {
-            subtitles.append(track)
-            candidates = candidates.compactMap { existing in
-                try? MediaCandidate(
-                    url: existing.url,
-                    pageURL: existing.pageURL,
-                    title: existing.title,
-                    kind: existing.kind,
-                    source: existing.source,
-                    height: existing.height,
-                    isPrivate: existing.isPrivate,
-                    subtitles: subtitles
-                )
-            }
+           frameSubtitles[frame]?.contains(where: { $0.id == track.id }) != true {
+            frameSubtitles[frame, default: []].append(track)
+            for (id, frames) in sourceFrames where frames.contains(frame) { updateSubtitles(of: id) }
             return
         }
-        guard candidates.count < 160, let value = payload["url"] as? String, value.utf8.count <= 8192, let url = URL(string: value), let pageURL = webView.url, SafeURL.isNetworkMedia(pageURL) else { return }
+        guard let value = payload["url"] as? String, value.utf8.count <= 8192, let url = URL(string: value), let pageURL = webView.url, SafeURL.isNetworkMedia(pageURL) else { return }
         let type = payload["type"] as? String ?? ""
         let kind: MediaKind? = type.localizedCaseInsensitiveContains("mpegurl") ? .hls : type.localizedCaseInsensitiveContains("dash") ? .dash : nil
-        guard let candidate = try? MediaCandidate(url: url, pageURL: pageURL, title: String((payload["title"] as? String ?? "Video").prefix(512)), kind: kind, source: String((payload["source"] as? String ?? "Page hint").prefix(128)), height: payload["height"] as? Int, isPrivate: isPrivate, subtitles: subtitles), !candidates.contains(where: { $0.id == candidate.id }) else { return }
-        candidates.append(candidate)
+        guard let candidate = try? MediaCandidate(url: url, pageURL: pageURL, title: String((payload["title"] as? String ?? "Video").prefix(512)), kind: kind, source: String((payload["source"] as? String ?? "Page hint").prefix(128)), height: payload["height"] as? Int, isPrivate: isPrivate) else { return }
+        if !candidates.contains(where: { $0.id == candidate.id }) {
+            guard candidates.count < 160 else { return }
+            candidates.append(candidate)
+        }
+        let frames = sourceFrames[candidate.id] ?? []
+        guard frames.count < 32, !frames.contains(frame) else { return }
+        sourceFrames[candidate.id] = frames + [frame]
+        updateSubtitles(of: candidate.id)
+    }
+
+    /// Gives a source the subtitles of every frame it was seen in, whichever was reported first.
+    private func updateSubtitles(of id: MediaCandidate.ID) {
+        guard let index = candidates.firstIndex(where: { $0.id == id }) else { return }
+        var tracks: [SubtitleTrack] = []
+        for track in (sourceFrames[id] ?? []).flatMap({ frameSubtitles[$0] ?? [] })
+        where !tracks.contains(where: { $0.id == track.id }) {
+            tracks.append(track)
+        }
+        let existing = candidates[index]
+        guard existing.subtitles != tracks, let updated = try? MediaCandidate(
+            url: existing.url, pageURL: existing.pageURL, title: existing.title, kind: existing.kind,
+            source: existing.source, height: existing.height, isPrivate: existing.isPrivate, subtitles: tracks
+        ) else { return }
+        candidates[index] = updated
+    }
+
+    private func clearDiscoveredMedia() {
+        candidates = []
+        sourceFrames = [:]
+        frameSubtitles = [:]
+    }
+}
+
+/// The frame a discovery message came from, as WebKit reports it. The page cannot choose it.
+private struct DiscoveryFrame: Hashable {
+    let isMain: Bool
+    let origin: String
+    /// Nil for the main frame, whose address can change without a new document.
+    let url: URL?
+
+    @MainActor init(_ info: WKFrameInfo) {
+        let security = info.securityOrigin
+        isMain = info.isMainFrame
+        origin = "\(security.protocol)://\(security.host):\(security.port)"
+        url = info.isMainFrame ? nil : info.request.url
     }
 }

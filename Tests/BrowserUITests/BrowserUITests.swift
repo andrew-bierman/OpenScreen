@@ -54,6 +54,13 @@ import XCTest
         }
     }
 
+    private func attachScreenshot(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private func chooseRoute(_ route: String, in app: XCUIApplication) {
         openMedia(app)
         tap(app.buttons["Play"].firstMatch)
@@ -119,7 +126,49 @@ import XCTest
         chooseRoute("This device or AirPlay", in: app)
         XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 10))
         assertPlaybackAdvances(app)
+        let current = app.descendants(matching: .any)["queueRow"].firstMatch
+        XCTAssertTrue(current.isSelected)
+        XCTAssertTrue(current.label.hasPrefix("Now playing"), current.label)
         let playback = XCTAttachment(screenshot: app.screenshot()); playback.name = "Native playback"; playback.lifetime = .keepAlways; add(playback)
+    }
+
+    func testCaptionsShowOnDeviceAndTurnOff() {
+        let app = launchWithVideo(["--fixture-subtitles"], page: "captioned")
+        chooseRoute("This device or AirPlay", in: app)
+        assertPlaybackAdvances(app)
+        let overlay = app.staticTexts["localSubtitleOverlay"]
+        XCTAssertTrue(overlay.waitForExistence(timeout: 30))
+        XCTAssertEqual(overlay.label, "English fixture caption")
+        attachScreenshot(app, "Captions on this device")
+        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subtitle track'")).firstMatch
+        for _ in 0..<4 where !(picker.exists && picker.isHittable) { app.swipeUp() }
+        tap(picker)
+        tap(app.buttons["Off"])
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 10))
+    }
+
+    func testFramedCaptionsStayOffThePageVideo() {
+        let app = launchWithVideo(["--fixture-subtitles"], page: "captioned-frame")
+        XCTAssertTrue(app.buttons["Media: 2"].waitForExistence(timeout: 60))
+        let overlay = app.staticTexts["localSubtitleOverlay"]
+        play("Plain fixture", in: app)
+        assertPlaybackAdvances(app)
+        XCTAssertFalse(overlay.exists)
+        tap(app.navigationBars["Now Playing"].buttons["Stop"])
+        XCTAssertTrue(app.navigationBars["Now Playing"].waitForNonExistence(timeout: 10))
+        play("Captioned fixture", in: app)
+        XCTAssertTrue(overlay.waitForExistence(timeout: 90))
+        XCTAssertEqual(overlay.label, "English fixture caption")
+    }
+
+    private func play(_ title: String, in app: XCUIApplication) {
+        openMedia(app)
+        let button = app.buttons.matching(NSPredicate(format: "label == %@", "Play \(title)")).firstMatch
+        _ = button.waitForExistence(timeout: 10)
+        if !button.isHittable { app.swipeUp() }
+        tap(button)
+        tap(app.buttons["This device or AirPlay"])
+        XCTAssertTrue(app.navigationBars["Now Playing"].waitForExistence(timeout: 10))
     }
 
     func testLeavingTheAppEndsPrivatePlaybackAndKeepsTabs() {
@@ -170,9 +219,13 @@ import XCTest
     func testQueueDeduplicatesAndStopClearsPlayer() {
         let app = launchWithVideo()
         openMedia(app)
-        let enqueue = app.buttons["Add to Queue"].firstMatch
-        tap(enqueue)
-        tap(enqueue)
+        tap(app.buttons["Add to Queue"].firstMatch)
+        let queued = app.buttons["In Queue"].firstMatch
+        XCTAssertTrue(queued.waitForExistence(timeout: 10))
+        // The same video cannot be added twice.
+        XCTAssertFalse(queued.isEnabled)
+        XCTAssertFalse(app.buttons["Add to Queue"].exists)
+        attachScreenshot(app, "Queued video in Detected Media")
         tap(app.buttons["Done"])
         let queue = app.buttons["Now Playing · 1 queued"]
         let player = app.navigationBars["Now Playing"]
@@ -190,6 +243,42 @@ import XCTest
         XCTAssertTrue(player.waitForNonExistence(timeout: 10))
         XCTAssertFalse(queue.exists)
         openMedia(app)
+        XCTAssertTrue(app.buttons["Add to Queue"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["In Queue"].exists)
+    }
+
+    func testFinishedVideoCanBeQueuedAgain() {
+        let app = launchWithVideo()
+        openMedia(app)
+        tap(app.buttons["Add to Queue"].firstMatch)
+        tap(app.buttons["Done"])
+        tap(app.buttons["Now Playing · 1 queued"])
+        tap(app.buttons["Play queue"])
+        // The fixture is eight seconds long and leaves the queue when it ends.
+        XCTAssertTrue(app.staticTexts["No videos queued"].waitForExistence(timeout: 90))
+        tap(app.navigationBars["Now Playing"].buttons["Done"])
+        openMedia(app)
+        XCTAssertTrue(app.buttons["Add to Queue"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func testQueueMarksTheCurrentVideoAndRemovingOneBringsAddBack() {
+        let app = launchWithExpiredQueue()
+        tap(app.buttons["Now Playing · 2 queued"])
+        let rows = app.descendants(matching: .any).matching(identifier: "queueRow")
+        XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 10))
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertTrue(rows.element(boundBy: 0).isSelected)
+        XCTAssertTrue(rows.element(boundBy: 0).label.hasPrefix("Up next"))
+        XCTAssertFalse(rows.element(boundBy: 1).isSelected)
+        attachScreenshot(app, "Queue with its first video marked")
+        rows.element(boundBy: 1).swipeLeft()
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove'")).firstMatch)
+        XCTAssertTrue(rows.element(boundBy: 1).waitForNonExistence(timeout: 10))
+        tap(app.navigationBars["Now Playing"].buttons["Done"])
+        openMedia(app)
+        XCTAssertTrue(app.buttons["Add to Queue"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons.matching(identifier: "Add to Queue").count, 1)
+        XCTAssertEqual(app.buttons.matching(identifier: "In Queue").count, 1)
     }
 
     /// Queues an expired signed link followed by a working video. Each launch needs its own run ID,
@@ -198,9 +287,12 @@ import XCTest
         let app = launchWithVideo(page: "signed?run=\(UUID().uuidString)")
         XCTAssertTrue(app.buttons["Media: 2"].waitForExistence(timeout: 30))
         openMedia(app)
-        let enqueue = app.buttons.matching(identifier: "Add to Queue")
-        tap(enqueue.element(boundBy: 0))
-        tap(enqueue.element(boundBy: 1))
+        // Each tap renames its button, so the next one to add is always the first.
+        let queued = app.buttons.matching(identifier: "In Queue")
+        for index in 0..<2 {
+            tap(app.buttons.matching(identifier: "Add to Queue").firstMatch)
+            XCTAssertTrue(queued.element(boundBy: index).waitForExistence(timeout: 10))
+        }
         tap(app.buttons["Done"])
         let nowPlaying = app.buttons["Now Playing · 2 queued"]
         XCTAssertTrue(nowPlaying.waitForExistence(timeout: 10))
@@ -375,6 +467,55 @@ import XCTest
         assertAddressBarIsInNavigationBar(app, "landscape")
     }
 
+    func testAddressFieldHasRoomForAnAddress() {
+        let app = launchWithVideo()
+        assertAddressFieldHasRoom(app, "normal tab")
+        tap(app.buttons["Tabs"])
+        tap(app.buttons["New Private Tab"])
+        XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 10))
+        openAddress("http://127.0.0.1:8765/dynamic", in: app)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'"))
+            .firstMatch.waitForExistence(timeout: 150))
+        assertAddressFieldHasRoom(app, "private tab")
+    }
+
+    private func assertAddressFieldHasRoom(_ app: XCUIApplication, _ tab: String) {
+        let bar = app.descendants(matching: .any)["addressBar"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), tab)
+        let reload = bar.buttons["Reload"]
+        XCTAssertTrue(reload.waitForExistence(timeout: 30), tab)
+        let widths = "\(tab): screen \(app.frame.width), field \(bar.frame.width), text \(bar.textFields["Website address"].frame.width)"
+        let measured = XCTAttachment(string: widths)
+        measured.name = "Address field widths"
+        measured.lifetime = .keepAlways
+        add(measured)
+        attachScreenshot(app, "Address field, \(tab)")
+        XCTAssertGreaterThanOrEqual(bar.frame.width, 200, widths)
+        XCTAssertGreaterThanOrEqual(bar.textFields["Website address"].frame.width, 100, widths)
+        XCTAssertTrue(app.frame.contains(bar.frame), widths)
+    }
+
+    func testTypingAnAddressSurvivesAPageThatFinishesLoading() {
+        let app = launchWithVideo()
+        let field = app.textFields["Website address"]
+        openAddressReplacingText("http://127.0.0.1:8765/slow", in: app)
+        tap(field)
+        tap(app.buttons["Clear address"])
+        field.typeText("example.org")
+        let slowPage = app.buttons["Media: 2"]
+        XCTAssertFalse(slowPage.exists, "The slow page arrived before the address was typed")
+        XCTAssertTrue(slowPage.waitForExistence(timeout: 60))
+        // The page reports its videos just before it finishes.
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        XCTAssertEqual(field.value as? String, "example.org")
+    }
+
+    private func openAddressReplacingText(_ address: String, in app: XCUIApplication) {
+        tap(app.textFields["Website address"])
+        tap(app.buttons["Clear address"])
+        app.textFields["Website address"].typeText(address + "\n")
+    }
+
     func testURLBarValidationNavigationAndProtectionToggle() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -383,6 +524,13 @@ import XCTest
 
         let addressField = app.textFields["Website address"]
         XCTAssertTrue(addressField.waitForExistence(timeout: 10))
+        addressField.tap()
+        addressField.typeText("cat videos\n")
+        XCTAssertTrue(app.staticTexts["Enter a website address, such as example.com."].waitForExistence(timeout: 5))
+        XCTAssertEqual(addressField.value as? String, "cat videos")
+
+        addressField.tap()
+        tap(app.buttons["Clear address"])
         addressField.tap()
         addressField.typeText("javascript:alert(1)\n")
         XCTAssertTrue(app.staticTexts["Enter a valid HTTP or HTTPS address."].waitForExistence(timeout: 5))
@@ -500,7 +648,19 @@ import XCTest
             clearHistory.waitForExistence(timeout: 10),
             libraryDiagnostics(app, step: "wait for 'Clear History' button")
         )
+        let savedRows = matchingEntries.count
         clearHistory.tap()
+        let confirm = app.buttons["Delete History"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), libraryDiagnostics(app, step: "wait for the clear history question"))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Your bookmarks stay'")).firstMatch.exists)
+        attachScreenshot(app, "Clear history question")
+        // Newer systems show the question beside its list, where a tap outside is the way to cancel.
+        let cancel = app.buttons["Cancel"]
+        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap() }
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(matchingEntries.count, savedRows, libraryDiagnostics(app, step: "verify Cancel keeps every history row"))
+        tap(clearHistory)
+        tap(confirm)
 
         XCTAssertTrue(
             app.staticTexts["No recent history"].waitForExistence(timeout: 5),
