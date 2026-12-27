@@ -53,3 +53,17 @@ private struct AdaptivePanel<Panel: View>: ViewModifier {
         }
     }
 }
+
+/// Supplies both a title and symbol on iOS 26+ so adaptive bars (including iPhone Duo's vertical
+/// bar on iOS 27.1+) can place the action, while keeping the text-only button on earlier systems.
+struct DoneToolbarButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        if #available(iOS 26, *) {
+            Button("Done", systemImage: "checkmark", action: action)
+        } else {
+            Button("Done", action: action).bold()
+        }
+    }
+}

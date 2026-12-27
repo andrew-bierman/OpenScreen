@@ -12,23 +12,46 @@ struct PlaybackView: View {
 
     var body: some View {
         NavigationStack {
-            // One player identity in both layouts, so rotation does not rebuild it mid-video.
-            layout {
-                videoPlayer
-                    .frame(maxWidth: .infinity, maxHeight: isRegular ? .infinity : nil)
-                    // Black must not reach under the navigation bar, where it hides the title in light mode.
-                    .background(Color.black, ignoresSafeAreaEdges: [.horizontal, .bottom])
-                if isRegular { Divider() }
-                controlsAndQueueList
-                    .frame(minWidth: isRegular ? AdaptiveLayout.minimumSideColumnWidth : nil, idealWidth: isRegular ? AdaptiveLayout.sideColumnWidth(containerWidth: containerWidth) : nil, maxWidth: isRegular ? AdaptiveLayout.maximumSideColumnWidth : .infinity)
+            // One player identity in both layouts, so rotation or folding does not rebuild it mid-video.
+            Group {
+                if #available(iOS 27.1, *) {
+                    ArrangementView {
+                        videoPlayer
+                            .frame(maxWidth: .infinity, maxHeight: isRegular ? .infinity : nil)
+                            // Black must not reach under the navigation bar, where it hides the title in light mode.
+                            .background(Color.black, ignoresSafeAreaEdges: [.horizontal, .bottom])
+                            .splitArrangementFixedLayoutSize(horizontal: false, vertical: !isRegular)
+                    } secondary: {
+                        controlsAndQueueList
+                            // Leave maxWidth uncapped so a fold-aligned split on iPhone Duo can align to the hinge.
+                            .splitArrangementLayoutSize(
+                                minWidth: AdaptiveLayout.minimumSideColumnWidth,
+                                idealWidth: AdaptiveLayout.sideColumnWidth(containerWidth: containerWidth),
+                                maxWidth: nil,
+                                minHeight: nil,
+                                idealHeight: nil,
+                                maxHeight: nil
+                            )
+                    }
+                    .arrangementViewStyle(isRegular ? .split : .split.axes(.vertical))
+                } else {
+                    layout {
+                        videoPlayer
+                            .frame(maxWidth: .infinity, maxHeight: isRegular ? .infinity : nil)
+                            // Black must not reach under the navigation bar, where it hides the title in light mode.
+                            .background(Color.black, ignoresSafeAreaEdges: [.horizontal, .bottom])
+                        if isRegular { Divider() }
+                        controlsAndQueueList
+                            .frame(minWidth: isRegular ? AdaptiveLayout.minimumSideColumnWidth : nil, idealWidth: isRegular ? AdaptiveLayout.sideColumnWidth(containerWidth: containerWidth) : nil, maxWidth: isRegular ? AdaptiveLayout.maximumSideColumnWidth : .infinity)
+                    }
+                }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
             .navigationTitle("Now Playing")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .bold()
+                    DoneToolbarButton { dismiss() }
                         .accessibilityHint("Closes Now Playing")
                 }
                 // Opposite Done, so the two are not mistaken for each other.
