@@ -75,8 +75,7 @@ struct BrowserLibraryView: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { onClose() }
-                        .bold()
+                    DoneToolbarButton { onClose() }
                         .accessibilityHint("Closes Library")
                 }
             }

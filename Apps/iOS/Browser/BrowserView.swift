@@ -8,7 +8,21 @@ struct BrowserPageRequest: Equatable {
     let isPrivate: Bool
 }
 
-struct BrowserView<Accessory: View>: View {
+/// An active playback or receiver action surfaced by the browser shell. Moves into the vertical
+/// toolbar on iOS 27.1+ when the system supports one; stays in the compact bottom bar otherwise.
+struct BrowserSessionAction: Identifiable {
+    let id: String
+    let title: String
+    let horizontalTitle: String
+    let systemImage: String
+    let badgeCount: Int?
+    let isProminent: Bool
+    let fillsHorizontalBar: Bool
+    let accessibilityLabel: String?
+    let action: @MainActor () -> Void
+}
+
+struct BrowserView<MiniControls: View>: View {
     let onPlay: (MediaCandidate) -> Void
     let onEnqueue: (MediaCandidate) -> Void
     let isQueued: (MediaCandidate) -> Bool
@@ -19,10 +33,12 @@ struct BrowserView<Accessory: View>: View {
     let onPanelOpened: () -> Void
     let onPlaySample: () -> Void
     let onTrySimulatedTV: () -> Void
-    /// Playback controls shown between the page and the bottom toolbar.
-    let accessory: Accessory
+    let sessionActions: [BrowserSessionAction]
+    let hasMiniControls: Bool
+    /// Horizontal mini-player controls shown between the page and the bottom toolbar.
+    let miniControls: MiniControls
 
-    init(onPlay: @escaping (MediaCandidate) -> Void, onEnqueue: @escaping (MediaCandidate) -> Void, isQueued: @escaping (MediaCandidate) -> Bool, onPrivateSessionEnded: @escaping () -> Void = {}, pageRequest: BrowserPageRequest? = nil, isCompanionPanelOpen: Bool = false, onPanelOpened: @escaping () -> Void = {}, onPlaySample: @escaping () -> Void = {}, onTrySimulatedTV: @escaping () -> Void = {}, @ViewBuilder accessory: () -> Accessory) {
+    init(onPlay: @escaping (MediaCandidate) -> Void, onEnqueue: @escaping (MediaCandidate) -> Void, isQueued: @escaping (MediaCandidate) -> Bool, onPrivateSessionEnded: @escaping () -> Void = {}, pageRequest: BrowserPageRequest? = nil, isCompanionPanelOpen: Bool = false, onPanelOpened: @escaping () -> Void = {}, onPlaySample: @escaping () -> Void = {}, onTrySimulatedTV: @escaping () -> Void = {}, sessionActions: [BrowserSessionAction] = [], hasMiniControls: Bool = false, @ViewBuilder miniControls: () -> MiniControls) {
         self.onPlay = onPlay
         self.onEnqueue = onEnqueue
         self.isQueued = isQueued
@@ -32,7 +48,9 @@ struct BrowserView<Accessory: View>: View {
         self.onPanelOpened = onPanelOpened
         self.onPlaySample = onPlaySample
         self.onTrySimulatedTV = onTrySimulatedTV
-        self.accessory = accessory()
+        self.sessionActions = sessionActions
+        self.hasMiniControls = hasMiniControls
+        self.miniControls = miniControls()
     }
     private enum BrowserPanel: String, Identifiable {
         case tabs, library, media
@@ -44,40 +62,15 @@ struct BrowserView<Accessory: View>: View {
     @State private var selectedID: UUID?
     @State private var activePanel: BrowserPanel?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     private var selected: BrowserTab { tabs.first(where: { $0.id == selectedID }) ?? tabs[0] }
+    private var isCompactHeight: Bool { verticalSizeClass == .compact }
 
     var body: some View {
         NavigationStack {
-            BrowserPageView(tab: selected, onPlaySample: onPlaySample, onTrySimulatedTV: onTrySimulatedTV)
-                // Inside the stack: an inset outside it is drawn over the bottom toolbar and takes its taps.
-                .safeAreaInset(edge: .bottom, spacing: 0) { accessory }
+            browserPage
                 .navigationTitle(selected.isPrivate ? "Private Browser" : "OpenScreen")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItemGroup(placement: .bottomBar) {
-                        Button("Back", systemImage: "chevron.backward") { selected.webView.goBack() }
-                            .disabled(!selected.canGoBack)
-                        Button("Forward", systemImage: "chevron.forward") { selected.webView.goForward() }
-                            .disabled(!selected.canGoForward)
-                        Spacer()
-                        Button("Library", systemImage: "book") { activePanel = .library }
-                        Button("Tabs", systemImage: "square.on.square") { activePanel = .tabs }
-                        Button {
-                            activePanel = .media
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: selected.candidates.isEmpty ? "play.rectangle" : "play.rectangle.fill")
-                                if !selected.candidates.isEmpty {
-                                    Text("\(selected.candidates.count)")
-                                        .font(.caption.bold())
-                                        .monospacedDigit()
-                                }
-                            }
-                            .foregroundStyle(selected.candidates.isEmpty ? Color.primary : Color.accentColor)
-                        }
-                        .accessibilityLabel("Media: \(selected.candidates.count)")
-                    }
-                }
         }
         // Outside the stack, so it also hides the address in the navigation bar from the app switcher.
         .overlay {
@@ -195,11 +188,270 @@ struct BrowserView<Accessory: View>: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { activePanel = nil }.bold()
+                    DoneToolbarButton { activePanel = nil }
                 }
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    @ViewBuilder
+    private var browserPage: some View {
+        let page = BrowserPageView(tab: selected, onPlaySample: onPlaySample, onTrySimulatedTV: onTrySimulatedTV)
+        if #available(iOS 27.1, *) {
+            // Inside the stack so toolbarVerticalEdge reflects the NavigationStack's bar axis and
+            // all bottom-bar items share one deterministic toolbar declaration.
+            page.modifier(
+                VerticalBarBrowserChrome(
+                    tab: selected,
+                    onOpenPanel: { activePanel = $0 },
+                    sessionActions: sessionActions,
+                    hasMiniControls: hasMiniControls,
+                    miniControls: miniControls,
+                    isCompactHeight: isCompactHeight
+                )
+            )
+        } else if #available(iOS 27, *) {
+            page
+                .safeAreaBar(edge: .bottom, spacing: 0) {
+                    horizontalSessionBar(includeActions: true)
+                }
+                .toolbar {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        navigationButtons
+                    }
+                    .visibilityPriority(.high)
+                    ToolbarSpacer(.flexible, placement: .bottomBar)
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        panelButtons
+                    }
+                    ToolbarItem(placement: .bottomBar) {
+                        mediaButton
+                    }
+                    .visibilityPriority(.high)
+                }
+        } else if #available(iOS 26, *) {
+            page
+                .safeAreaBar(edge: .bottom, spacing: 0) {
+                    horizontalSessionBar(includeActions: true)
+                }
+                .toolbar {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        navigationButtons
+                    }
+                    ToolbarSpacer(.flexible, placement: .bottomBar)
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        panelButtons
+                        mediaButton
+                    }
+                }
+        } else {
+            page
+                // Inside the stack: an inset outside it is drawn over the bottom toolbar and takes its taps.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    horizontalSessionBar(includeActions: true)
+                        // Not extended into the bottom safe area, which belongs to the toolbar.
+                        .background(.bar, ignoresSafeAreaEdges: .horizontal)
+                }
+                .toolbar {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        navigationButtons
+                        Spacer()
+                        panelButtons
+                        mediaButton
+                    }
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var navigationButtons: some View {
+        Button("Back", systemImage: "chevron.backward") { selected.webView.goBack() }
+            .disabled(!selected.canGoBack)
+        Button("Forward", systemImage: "chevron.forward") { selected.webView.goForward() }
+            .disabled(!selected.canGoForward)
+    }
+
+    @ViewBuilder
+    private var panelButtons: some View {
+        Button("Library", systemImage: "book") { activePanel = .library }
+        Button("Tabs", systemImage: "square.on.square") { activePanel = .tabs }
+    }
+
+    @ViewBuilder
+    private var mediaButton: some View {
+        if #available(iOS 26, *) {
+            Button("Media", systemImage: selected.candidates.isEmpty ? "play.rectangle" : "play.rectangle.fill") {
+                activePanel = .media
+            }
+            .foregroundStyle(selected.candidates.isEmpty ? Color.primary : Color.accentColor)
+            .badge(selected.candidates.count)
+            .accessibilityLabel("Media: \(selected.candidates.count)")
+        } else {
+            Button {
+                activePanel = .media
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: selected.candidates.isEmpty ? "play.rectangle" : "play.rectangle.fill")
+                    if !selected.candidates.isEmpty {
+                        Text("\(selected.candidates.count)")
+                            .font(.caption.bold())
+                            .monospacedDigit()
+                    }
+                }
+                .foregroundStyle(selected.candidates.isEmpty ? Color.primary : Color.accentColor)
+            }
+            .accessibilityLabel("Media: \(selected.candidates.count)")
+        }
+    }
+
+    @ViewBuilder
+    private func horizontalSessionBar(includeActions: Bool) -> some View {
+        let showActions = includeActions && !sessionActions.isEmpty
+        if hasMiniControls || showActions {
+            BrowserSessionBarContent(
+                sessionActions: showActions ? sessionActions : [],
+                hasMiniControls: hasMiniControls,
+                miniControls: miniControls,
+                isCompactHeight: isCompactHeight
+            )
+        }
+    }
+
+    @available(iOS 27.1, *)
+    private struct VerticalBarBrowserChrome: ViewModifier {
+        @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
+        @Bindable var tab: BrowserTab
+        let onOpenPanel: (BrowserPanel) -> Void
+        let sessionActions: [BrowserSessionAction]
+        let hasMiniControls: Bool
+        let miniControls: MiniControls
+        let isCompactHeight: Bool
+
+        private var usesVerticalBar: Bool { toolbarVerticalEdge != nil }
+
+        func body(content: Content) -> some View {
+            content
+                .safeAreaBar(edge: .bottom, spacing: 0) {
+                    let showActions = !usesVerticalBar && !sessionActions.isEmpty
+                    if hasMiniControls || showActions {
+                        BrowserSessionBarContent(
+                            sessionActions: showActions ? sessionActions : [],
+                            hasMiniControls: hasMiniControls,
+                            miniControls: miniControls,
+                            isCompactHeight: isCompactHeight
+                        )
+                    }
+                }
+                .toolbar {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Button("Back", systemImage: "chevron.backward") { tab.webView.goBack() }
+                            .disabled(!tab.canGoBack)
+                        Button("Forward", systemImage: "chevron.forward") { tab.webView.goForward() }
+                            .disabled(!tab.canGoForward)
+                    }
+                    .visibilityPriority(.high)
+                    ToolbarSpacer(.flexible, placement: .bottomBar)
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Button("Library", systemImage: "book") { onOpenPanel(.library) }
+                        Button("Tabs", systemImage: "square.on.square") { onOpenPanel(.tabs) }
+                    }
+                    ToolbarItem(placement: .bottomBar) {
+                        Button("Media", systemImage: tab.candidates.isEmpty ? "play.rectangle" : "play.rectangle.fill") {
+                            onOpenPanel(.media)
+                        }
+                        .foregroundStyle(tab.candidates.isEmpty ? Color.primary : Color.accentColor)
+                        .badge(tab.candidates.count)
+                        .accessibilityLabel("Media: \(tab.candidates.count)")
+                    }
+                    .visibilityPriority(.high)
+                    if usesVerticalBar && !sessionActions.isEmpty {
+                        ToolbarSpacer(.fixed, placement: .bottomBar)
+                        ForEach(sessionActions) { item in
+                            ToolbarItem(placement: .bottomBar) {
+                                sessionToolbarButton(item)
+                            }
+                            .visibilityPriority(item.isProminent ? .high : .automatic)
+                        }
+                    }
+                }
+        }
+
+        @ViewBuilder
+        private func sessionToolbarButton(_ item: BrowserSessionAction) -> some View {
+            if let accessibilityLabel = item.accessibilityLabel {
+                Button(item.title, systemImage: item.systemImage, action: item.action)
+                    .foregroundStyle(item.isProminent ? Color.accentColor : Color.primary)
+                    .badge(item.badgeCount ?? 0)
+                    .accessibilityLabel(accessibilityLabel)
+            } else {
+                Button(item.title, systemImage: item.systemImage, action: item.action)
+                    .foregroundStyle(item.isProminent ? Color.accentColor : Color.primary)
+                    .badge(item.badgeCount ?? 0)
+            }
+        }
+    }
+
+    private struct BrowserSessionBarContent<Controls: View>: View {
+        let sessionActions: [BrowserSessionAction]
+        let hasMiniControls: Bool
+        let miniControls: Controls
+        let isCompactHeight: Bool
+
+        var body: some View {
+            VStack(spacing: 8) {
+                if hasMiniControls {
+                    miniControls
+                }
+                if !sessionActions.isEmpty {
+                    if isCompactHeight {
+                        // One row saves height in landscape. Large text falls back to a stack.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { actionButtons }
+                            VStack(spacing: 8) { actionButtons }
+                        }
+                    } else {
+                        VStack(spacing: 8) { actionButtons }
+                    }
+                }
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .padding(.horizontal)
+            .padding(.vertical, isCompactHeight ? 4 : 8)
+            .frame(maxWidth: .infinity)
+        }
+
+        private var actionButtons: some View {
+            ForEach(sessionActions) { item in
+                horizontalButton(item)
+            }
+        }
+
+        @ViewBuilder
+        private func horizontalButton(_ item: BrowserSessionAction) -> some View {
+            if let accessibilityLabel = item.accessibilityLabel {
+                Button(action: item.action) {
+                    horizontalLabel(item)
+                }
+                .accessibilityLabel(accessibilityLabel)
+            } else {
+                Button(action: item.action) {
+                    horizontalLabel(item)
+                }
+            }
+        }
+
+        @ViewBuilder
+        private func horizontalLabel(_ item: BrowserSessionAction) -> some View {
+            if item.fillsHorizontalBar {
+                Label(item.horizontalTitle, systemImage: item.systemImage)
+                    .frame(maxWidth: .infinity)
+            } else {
+                Label(item.horizontalTitle, systemImage: item.systemImage)
+            }
+        }
     }
 
     #if DEBUG && targetEnvironment(simulator)

@@ -140,7 +140,7 @@ struct NativeReceiverView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { onClose() }.bold()
+                    DoneToolbarButton { onClose() }
                 }
             }
             .task { if !model.connected { model.search() } }

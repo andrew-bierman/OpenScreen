@@ -73,9 +73,14 @@ struct AppView: View {
             onTrySimulatedTV: {
                 playback.player.pause()
                 showSimulatedTV = true
-            }
+            },
+            sessionActions: sessionActions,
+            hasMiniControls: showsCastMiniControls
         ) {
-            bottomAccessory
+            if showsCastMiniControls {
+                GoogleCastMiniControls()
+                    .frame(height: isCompactHeight ? 52 : 72)
+            }
         }
         .sheet(item: $pendingSource, onDismiss: presentSelectedDestination) { source in
             NavigationStack {
@@ -107,7 +112,11 @@ struct AppView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { pendingSource = nil }
+                        if #available(iOS 26, *) {
+                            Button("Cancel", systemImage: "xmark") { pendingSource = nil }
+                        } else {
+                            Button("Cancel") { pendingSource = nil }
+                        }
                     }
                 }
             }
@@ -174,51 +183,56 @@ struct AppView: View {
 
     private var showsNowPlaying: Bool { playback.queue.current != nil && !showPlayer }
 
-    @ViewBuilder
-    private var bottomAccessory: some View {
-        if cast.connected || receiver.connected || showsNowPlaying {
-            VStack(spacing: 8) {
-                if showsCastMiniControls {
-                    GoogleCastMiniControls()
-                        .frame(height: isCompactHeight ? 52 : 72)
-                }
-                if isCompactHeight {
-                    // One row saves height in landscape. Large text falls back to a stack.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { accessoryButtons }
-                        VStack(spacing: 8) { accessoryButtons }
-                    }
-                } else {
-                    VStack(spacing: 8) { accessoryButtons }
-                }
-            }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            .padding(.horizontal)
-            .padding(.vertical, isCompactHeight ? 4 : 8)
-            .frame(maxWidth: .infinity)
-            // Not extended into the bottom safe area, which belongs to the toolbar.
-            .background(.bar, ignoresSafeAreaEdges: .horizontal)
-        }
-    }
-
-    @ViewBuilder
-    private var accessoryButtons: some View {
+    private var sessionActions: [BrowserSessionAction] {
+        var actions: [BrowserSessionAction] = []
         if cast.connected {
-            Button("Cast controls", systemImage: "tv.and.mediabox") { activePanel = .cast(nil) }
+            actions.append(
+                BrowserSessionAction(
+                    id: "cast",
+                    title: "Cast controls",
+                    horizontalTitle: "Cast controls",
+                    systemImage: "tv.and.mediabox",
+                    badgeCount: nil,
+                    isProminent: false,
+                    fillsHorizontalBar: false,
+                    accessibilityLabel: nil,
+                    action: { activePanel = .cast(nil) }
+                )
+            )
         }
         if receiver.connected {
-            Button("TV controls", systemImage: "tv") { activePanel = .receiver(nil) }
+            actions.append(
+                BrowserSessionAction(
+                    id: "receiver",
+                    title: "TV controls",
+                    horizontalTitle: "TV controls",
+                    systemImage: "tv",
+                    badgeCount: nil,
+                    isProminent: false,
+                    fillsHorizontalBar: false,
+                    accessibilityLabel: nil,
+                    action: { activePanel = .receiver(nil) }
+                )
+            )
         }
         if showsNowPlaying {
-            Button {
-                showPlayer = true
-            } label: {
-                Label("Now Playing · \(playback.queue.items.count) queued", systemImage: "play.fill")
-                    .frame(maxWidth: .infinity)
-            }
+            let count = playback.queue.items.count
+            let fullTitle = "Now Playing · \(count) queued"
+            actions.append(
+                BrowserSessionAction(
+                    id: "now-playing",
+                    title: "Now Playing",
+                    horizontalTitle: fullTitle,
+                    systemImage: "play.fill",
+                    badgeCount: count,
+                    isProminent: true,
+                    fillsHorizontalBar: true,
+                    accessibilityLabel: fullTitle,
+                    action: { showPlayer = true }
+                )
+            )
         }
+        return actions
     }
 
     private func destinationRow(title: String, subtitle: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {

@@ -28,11 +28,29 @@ struct BrowserPageView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { siteMenu }
-            ToolbarItem(placement: .principal) {
-                BrowserAddressField(tab: tab).id(tab.id)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                GoogleCastButton().frame(width: 44, height: 44)
+            if #available(iOS 27.1, *) {
+                ToolbarItem(placement: .principal) {
+                    BrowserAddressField(tab: tab).id(tab.id)
+                }
+                .axisBehavior(.horizontalOnly)
+                ToolbarItem(placement: .topBarPinnedTrailing) {
+                    GoogleCastButton().frame(width: 44, height: 44)
+                }
+                .axisBehavior(.verticalPreferred)
+            } else if #available(iOS 27, *) {
+                ToolbarItem(placement: .principal) {
+                    BrowserAddressField(tab: tab).id(tab.id)
+                }
+                ToolbarItem(placement: .topBarPinnedTrailing) {
+                    GoogleCastButton().frame(width: 44, height: 44)
+                }
+            } else {
+                ToolbarItem(placement: .principal) {
+                    BrowserAddressField(tab: tab).id(tab.id)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    GoogleCastButton().frame(width: 44, height: 44)
+                }
             }
         }
         // FocusState did not report focus for a field in the navigation bar on iOS 26.5, so follow the

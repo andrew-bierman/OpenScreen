@@ -48,7 +48,7 @@ struct SimulatedReceiverView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.bold()
+                    DoneToolbarButton { dismiss() }
                 }
             }
         }
