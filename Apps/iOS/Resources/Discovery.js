@@ -58,18 +58,27 @@
       if (trackSrc) emitSubtitle(trackSrc, track.srclang || track.getAttribute('srclang') || 'en', track.label || track.getAttribute('label') || 'Subtitles');
     }
   };
+  const segmentPath = /\.(ts|m4s|m4f|cmfv|cmfa)$/i;
   const hint = (url, type = '', source = 'Network hint') => {
     const trimmed = typeof url === 'string' ? url.trim() : '';
     if (!trimmed) return;
-    let path; try { path = new URL(trimmed, document.baseURI).pathname; } catch { return; }
+    let parsed; try { parsed = new URL(trimmed, document.baseURI); } catch { return; }
+    const path = parsed.pathname;
+    // A player fetches one segment after another, each with a video MIME type. They are pieces of a
+    // stream the page already plays, not sources: reporting each would fill the report budget and
+    // bury the playlist that matters. A browser-local blob still reports its limitation below.
+    if (parsed.protocol !== 'blob:' && (segmentPath.test(path) || /mp2t/i.test(type))) return;
     if (/\.(m3u8|mp4|m4v|mov|mpd)$/i.test(path) || /mpegurl|video\/|dash\+xml/i.test(type)) emit(trimmed, source, type);
   };
   const originalFetch = window.fetch;
   window.fetch = function(...args) {
     return originalFetch.apply(this, args).then(response => {
-      if (response && !(typeof response.status === 'number' && response.status >= 400)) {
-        hint(response.url, response.headers?.get?.('content-type') || '', 'Fetch response hint');
-      }
+      // Discovery only observes. Whatever it does here, the page must still receive its own response.
+      try {
+        if (response && !(typeof response.status === 'number' && response.status >= 400)) {
+          hint(response.url, response.headers?.get?.('content-type') || '', 'Fetch response hint');
+        }
+      } catch {}
       return response;
     });
   };
