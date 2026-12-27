@@ -20,6 +20,10 @@ struct ReceiverCommandTests {
             .next,
             .retryCurrent,
             .removeCurrent,
+            .playItem(id),
+            .removeItem(id),
+            .selectSubtitle(3, itemID: id),
+            .selectSubtitle(nil, itemID: id),
             .play,
             .pause,
             .seek(120.5),
@@ -93,12 +97,19 @@ struct ReceiverCommandTests {
         #expect(!ReceiverCommand.seek(.nan).isValid)
     }
 
+    @Test func subtitleIndexStaysWithinTheTracksOneCommandCanCarry() {
+        #expect(ReceiverCommand.selectSubtitle(0, itemID: UUID()).isValid)
+        #expect(ReceiverCommand.selectSubtitle(15, itemID: UUID()).isValid)
+        #expect(!ReceiverCommand.selectSubtitle(-1, itemID: UUID()).isValid)
+        #expect(!ReceiverCommand.selectSubtitle(16, itemID: UUID()).isValid)
+    }
+
     @Test func parameterlessAndViewCommandsAreAlwaysValid() {
         let id = UUID()
         let alwaysValid: [ReceiverCommand] = [
             .removeView(id), .focusAudio(id), .expandView(id), .retryView(id),
             .restoreGrid, .exitMultiview, .next, .retryCurrent, .removeCurrent,
-            .play, .pause, .stop, .status
+            .playItem(id), .removeItem(id), .selectSubtitle(nil, itemID: id), .play, .pause, .stop, .status
         ]
         for command in alwaysValid {
             #expect(command.isValid)

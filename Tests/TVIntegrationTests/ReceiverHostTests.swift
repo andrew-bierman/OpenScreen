@@ -206,6 +206,53 @@ final class ReceiverHostTests: XCTestCase {
         XCTAssertEqual(host.status().currentTitle, "Second")
         XCTAssertEqual(host.status().queueCount, 3)
     }
+    private func fixture(_ query: String) throws -> URL {
+        try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/sample.mp4?\(query)"))
+    }
+
+    private func wait(for stage: String, seconds: TimeInterval = 60, until condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition(), Date() < deadline { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(condition(), stage)
+    }
+
+    func testReplayedLastVideoContinuesWithOneAddedLater() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        host.observeEnd()
+        defer { host.revoke() }
+        host.execute(.load(try fixture("replayed"), title: "First"))
+        let first = try XCTUnwrap(host.player.currentItem)
+        try await wait(for: "First ended") { host.status().phase == "Ended" }
+
+        host.execute(.seek(0))
+        host.execute(.play)
+        try await wait(for: "First replays") { host.status().phase == "Playing" && host.player.currentTime().seconds < 6 }
+        host.execute(.enqueue(try fixture("added"), title: "Second"))
+        XCTAssertTrue(host.player.currentItem === first, "An addition must not skip a video that is still playing")
+        XCTAssertEqual(host.status().currentTitle, "First")
+
+        try await wait(for: "Second plays after the replay") {
+            host.status().currentTitle == "Second" && host.player.currentTime().seconds > 0.2 && host.status().phase == "Playing"
+        }
+        XCTAssertEqual(host.status().queueCount, 2)
+    }
+
+    func testVideoAddedAfterTheEndStartsAtOnce() async throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        host.observeEnd()
+        defer { host.revoke() }
+        let phone = ControllerID("phone")
+        host.executeSessionCommand(.load(try fixture("ended"), title: "First"), controllerID: phone, metadata: nil)
+        try await wait(for: "First ended") { host.status().phase == "Ended" }
+
+        let response = try XCTUnwrap(host.executeSessionCommand(
+            .enqueue(try fixture("late"), title: "Second"), controllerID: phone, metadata: nil))
+        XCTAssertEqual(host.status().currentTitle, "Second")
+        XCTAssertEqual(response.outcome, .applied)
+        XCTAssertEqual(response.snapshot.revision, host.sessionAuthority.revision, "The phone must learn the revision after the advance")
+        try await wait(for: "Second plays") { host.status().phase == "Playing" && host.player.currentTime().seconds > 0.2 }
+    }
+
     func testRetryPreservesIdentityAndRemovalChangesCurrentItem() throws {
         let host = ReceiverHost(legacyPairingForTests: true)
         defer { host.revoke() }
@@ -218,6 +265,146 @@ final class ReceiverHostTests: XCTestCase {
         host.execute(.removeCurrent)
         XCTAssertEqual(host.status().currentTitle, "Second")
         XCTAssertEqual(host.status().queueCount, 1)
+    }
+
+    func testJumpKeepsTheQueueAndRemovingAnotherItemKeepsTheVideo() throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        for (index, name) in ["A", "B", "C"].enumerated() {
+            host.execute(index == 0 ? .load(try source(name), title: name) : .enqueue(try source(name), title: name))
+        }
+        let ids = try (0..<3).map { try XCTUnwrap(host.sessionAuthority.itemID(at: $0)) }
+        host.execute(.playItem(ids[2]))
+        XCTAssertEqual(host.status().currentTitle, "C")
+        host.execute(.playItem(ids[0]))
+        XCTAssertEqual(host.status().currentTitle, "A")
+        XCTAssertEqual(host.status().queueCount, 3)
+        let playing = try XCTUnwrap(host.player.currentItem)
+        XCTAssertEqual((playing.asset as? AVURLAsset)?.url, try source("A"))
+
+        host.execute(.playItem(ids[0]))
+        XCTAssertTrue(host.player.currentItem === playing, "Jumping to the current video must not restart it")
+        host.execute(.removeItem(ids[1]))
+        XCTAssertTrue(host.player.currentItem === playing, "Removing another video must not interrupt this one")
+        XCTAssertEqual(host.status().queueCount, 2)
+
+        host.execute(.removeItem(ids[0]))
+        XCTAssertEqual(host.status().currentTitle, "C")
+        XCTAssertEqual((host.player.currentItem?.asset as? AVURLAsset)?.url, try source("C"))
+        host.execute(.enqueue(try source("D"), title: "D"))
+        let last = try XCTUnwrap(host.sessionAuthority.itemID(at: 1))
+        host.execute(.playItem(last))
+        let playingLast = try XCTUnwrap(host.player.currentItem)
+        host.execute(.removeItem(ids[2]))
+        XCTAssertTrue(host.player.currentItem === playingLast, "Removing an earlier video must not restart this one")
+        XCTAssertEqual(host.status().currentTitle, "D")
+        XCTAssertEqual(host.status().queueCount, 1)
+        host.execute(.removeItem(last))
+        XCTAssertNil(host.player.currentItem)
+        XCTAssertEqual(host.status().queueCount, 0)
+    }
+
+    func testChosenSubtitleShowsAndTheNextVideoStartsOnItsOwnDefault() async throws {
+        SubtitleSource.allowsLocalFixtures = true
+        defer { SubtitleSource.allowsLocalFixtures = false }
+        let host = ReceiverHost(legacyPairingForTests: true)
+        host.observeEnd()
+        defer { host.revoke() }
+        let tracks = try ["en", "es"].map {
+            ReceiverSubtitle(url: try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/captions-\($0).vtt")), language: $0, label: $0)
+        }
+        let long = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/long.m3u8"))
+        host.execute(.load(long, title: "First", subtitles: tracks))
+        host.execute(.enqueue(try fixture("second"), title: "Second", subtitles: tracks))
+        host.execute(.enqueue(try fixture("third"), title: "Third"))
+        try await wait(for: "First track shows") { host.activeSubtitleText == "English fixture caption" }
+        XCTAssertEqual(host.selectedSubtitleIndex, 0)
+        let first = try XCTUnwrap(host.sessionAuthority.currentItemID)
+
+        host.execute(.selectSubtitle(1, itemID: first))
+        XCTAssertEqual(host.selectedSubtitleIndex, 1)
+        try await wait(for: "Second track shows") { host.activeSubtitleText == "Subtítulo de prueba" }
+        host.execute(.selectSubtitle(nil, itemID: first))
+        XCTAssertNil(host.activeSubtitleText)
+        XCTAssertNil(host.selectedSubtitleIndex)
+
+        host.execute(.pause)
+        try await wait(for: "Paused") { host.player.timeControlStatus == .paused }
+        host.execute(.selectSubtitle(1, itemID: first))
+        try await wait(for: "A track chosen while paused shows at once") { host.activeSubtitleText == "Subtítulo de prueba" }
+        host.execute(.play)
+
+        host.execute(.next)
+        XCTAssertEqual(host.selectedSubtitleIndex, 0, "A choice belongs to one video")
+        host.execute(.selectSubtitle(1, itemID: first))
+        XCTAssertEqual(host.selectedSubtitleIndex, 0, "A late choice for the previous video must not change this one")
+        try await wait(for: "The next video shows its first track") { host.activeSubtitleText == "English fixture caption" }
+        host.execute(.next)
+        XCTAssertNil(host.selectedSubtitleIndex)
+        XCTAssertNil(host.activeSubtitleText)
+    }
+
+    func testLargestStatusFitsOneFrameAndTheQueueListFollowsTheCurrentVideo() throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        XCTAssertEqual(host.status().queue, ReceiverQueueWindow(firstIndex: 0, items: []), "An empty list still tells the phone it can use item commands")
+        let phone = ControllerID(String(repeating: "f", count: 64))
+        func send(_ command: ReceiverCommand) -> SessionResponse? {
+            host.executeSessionCommand(command, controllerID: phone, metadata: nil)
+        }
+        let tracks = try (0..<16).map {
+            ReceiverSubtitle(url: try XCTUnwrap(URL(string: "https://example.org/\($0).vtt")), language: "en", label: String(repeating: "l", count: 128))
+        }
+        func title(_ index: Int) -> String { "\(index) " + String(repeating: "t", count: 2_040) }
+        for index in 0..<100 {
+            let url = try source("item-\(index)")
+            let response = send(index == 0 ? .load(url, title: title(index), subtitles: tracks)
+                                : .enqueue(url, title: title(index), subtitles: tracks))
+            XCTAssertEqual(response?.outcome, .applied)
+        }
+
+        for (target, firstIndex) in [(0, 0), (50, 38), (99, 75)] {
+            _ = send(.playItem(try XCTUnwrap(host.sessionAuthority.itemID(at: target))))
+            let status = host.status(viewer: phone)
+            let queue = try XCTUnwrap(status.queue)
+            XCTAssertEqual(queue.firstIndex, firstIndex)
+            XCTAssertEqual(queue.items.count, 25)
+            XCTAssertEqual(queue.items[target - firstIndex].id, status.currentID)
+            XCTAssertTrue(queue.items.allSatisfy { $0.title.count == 80 })
+            XCTAssertEqual(status.queueCount, 100)
+        }
+        for index in 0..<3 { _ = send(.addView(try source("view-\(index)"), title: title(index))) }
+        let response = try XCTUnwrap(send(.pause))
+        let status = host.status(viewer: phone)
+        XCTAssertEqual(status.tiles?.count, 4)
+        let sent = try ReceiverWire.encode(ReceiverPacket(status: status, sessionResponse: SessionResponseWire(from: response)))
+        let received = try XCTUnwrap(JSONDecoder().decode(ReceiverPacket.self, from: sent.dropFirst(4)).status)
+        XCTAssertEqual(received.queueCount, 100)
+        XCTAssertEqual(received.subtitles?.count, 16)
+        XCTAssertEqual(received.tiles?.count, 4)
+        XCTAssertTrue(received.queue?.items.contains { $0.id == status.currentID } == true, "The current video is the last one to leave the list")
+    }
+
+    func testOnlyTheOwnerSeesPrivateQueueTitlesAndSubtitleLabels() throws {
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let owner = ControllerID("owner")
+        let track = ReceiverSubtitle(url: try XCTUnwrap(URL(string: "https://example.org/secret.vtt")), language: "en", label: "Secret label")
+        host.executeSessionCommand(.load(try source("private"), title: "Secret", isPrivate: true, subtitles: [track]), controllerID: owner, metadata: nil)
+        host.executeSessionCommand(.enqueue(try source("public"), title: "Public", subtitles: [track]), controllerID: owner, metadata: nil)
+
+        let mine = host.status(viewer: owner)
+        XCTAssertEqual(mine.queue?.items.map(\.title), ["Secret", "Public"])
+        XCTAssertEqual(mine.subtitles, [ReceiverSubtitleLabel(label: "Secret label", language: "en")])
+        XCTAssertEqual(mine.selectedSubtitle, 0)
+
+        let theirs = host.status(viewer: ControllerID("other"))
+        XCTAssertEqual(theirs.queue?.items.map(\.title), ["Private source", "Public"])
+        XCTAssertEqual(theirs.queue?.items.map(\.id), mine.queue?.items.map(\.id))
+        XCTAssertNil(theirs.subtitles)
+        XCTAssertNil(theirs.selectedSubtitle)
+        let wire = String(decoding: try JSONEncoder().encode(theirs), as: UTF8.self)
+        XCTAssertFalse(wire.contains("Secret"))
     }
 
     func testSessionAuthorityEnforcesControllerOwnershipAndPrivacy() throws {

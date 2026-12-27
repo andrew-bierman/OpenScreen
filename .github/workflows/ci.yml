@@ -85,7 +85,8 @@ jobs:
   apple:
     if: ${{ github.event_name != 'pull_request' && (toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) }}
     runs-on: macos-latest
-    timeout-minutes: 45
+    # Healthy runs take 44 to 48 minutes. A cut-off run is reported as cancelled, which hides any failed test.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: brew install xcodegen

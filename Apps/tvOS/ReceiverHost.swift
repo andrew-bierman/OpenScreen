@@ -41,8 +41,8 @@ final class ReceiverHost {
     private var secret: PairingSecret?
     private(set) var sessionAuthority = ReceiverSessionAuthority(maxQueueItems: 100)
     private(set) var activeSubtitleText: String?
-    private var queueItemIDs: [String: UUID] = [:]
-    private var endedItem: AVPlayerItem?
+    /// The chosen track of the current video. Each load starts on the first one.
+    private(set) var selectedSubtitleIndex: Int?
     /// Set when the queue moved on while Multiview hid its player, so the next item loads once the grid closes.
     private var queueLoadDeferred = false
     private var resumeTask: Task<Void, Never>?
@@ -63,9 +63,15 @@ final class ReceiverHost {
         }
     }
     private func finishQueueItem(_ item: AVPlayerItem) {
-        guard !multiview.isActive, item === player.currentItem, item !== endedItem else { return }
-        endedItem = item
+        // Loading the next video replaces the player item, so a second end for the old one is ignored here.
+        guard !multiview.isActive, item === player.currentItem else { return }
         executeLocal(.next)
+    }
+    /// Moves on from a video that already ended, when its end could not start another one.
+    private func continueIfCurrentEnded() {
+        guard let item = player.currentItem, item.status == .readyToPlay,
+              item.duration.seconds.isFinite, player.currentTime().seconds >= item.duration.seconds else { return }
+        finishQueueItem(item)
     }
     private func exitMultiview() {
         let wasPaused = multiview.isUserPaused
@@ -74,10 +80,7 @@ final class ReceiverHost {
         if queueLoadDeferred { loadCurrent(); return }
         // Retrying the queue's tile hands its recovery to the tile, which is now gone.
         if player.currentItem?.status == .unknown { recoverCurrentIfStalled() }
-        if let item = player.currentItem, item.status == .readyToPlay,
-           item.duration.seconds.isFinite, player.currentTime().seconds >= item.duration.seconds {
-            finishQueueItem(item)
-        }
+        continueIfCurrentEnded()
     }
     /// The video moves to another view when the grid closes, and tvOS can pause it then or shortly after.
     private func keepPlayingAfterGridCloses() {
@@ -103,36 +106,27 @@ final class ReceiverHost {
     private func isStillPlayingAlone(_ item: AVPlayerItem) -> Bool {
         !Task.isCancelled && !multiview.isActive && player.currentItem === item
     }
-    private func itemID(for candidate: MediaCandidate) -> UUID {
-        if let existing = queueItemIDs[candidate.id] { return existing }
-        let id = UUID()
-        queueItemIDs[candidate.id] = id
-        return id
+    private var currentCandidate: MediaCandidate? {
+        let items = sessionAuthority.queue.items
+        return items.indices.contains(sessionAuthority.playbackIndex) ? items[sessionAuthority.playbackIndex] : nil
     }
     private func loadCurrent() {
         queueLoadDeferred = false
-        let items = sessionAuthority.queue.items
-        let index = sessionAuthority.playbackIndex
-        guard items.indices.contains(index) else {
+        guard let candidate = currentCandidate else {
             clearSubtitles()
             player.replaceCurrentItem(with: nil)
             hasMedia = false
             return
         }
-        let candidate = items[index]
-        endedItem = nil
         player.isMuted = false
         player.replaceCurrentItem(with: AVPlayerItem(url: DemoMedia.playbackURL(for: candidate.url)))
         hasMedia = true
         player.play()
-        loadSubtitles(for: candidate.subtitles.first)
+        loadSubtitles(at: candidate.subtitles.isEmpty ? nil : 0, of: candidate)
         recoverCurrentIfStalled()
     }
     private func recoverCurrentIfStalled() {
-        let items = sessionAuthority.queue.items
-        let index = sessionAuthority.playbackIndex
-        guard items.indices.contains(index) else { return }
-        let url = items[index].url
+        guard let url = currentCandidate?.url else { return }
         recovery.watch(player) { [weak self] in
             self?.player.replaceCurrentItem(with: AVPlayerItem(url: DemoMedia.playbackURL(for: url))); self?.player.play()
         }
@@ -142,20 +136,22 @@ final class ReceiverHost {
         subtitleTask = nil
         subtitleCues = []
         activeSubtitleText = nil
+        selectedSubtitleIndex = nil
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
             self.timeObserver = nil
         }
     }
-    private func loadSubtitles(for track: SubtitleTrack?) {
+    private func loadSubtitles(at index: Int?, of candidate: MediaCandidate) {
         clearSubtitles()
-        guard let track else { return }
+        guard let index else { return }
+        selectedSubtitleIndex = index
+        let track = candidate.subtitles[index]
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             Task { @MainActor in
                 guard let self else { return }
-                let seconds = time.seconds
-                self.activeSubtitleText = self.subtitleCues.first { seconds >= $0.startSeconds && seconds <= $0.endSeconds }?.text
+                self.showSubtitle(at: time.seconds)
             }
         }
         subtitleTask = Task { [weak self] in
@@ -163,8 +159,14 @@ final class ReceiverHost {
                   let cues = try? SubtitleConverter.cues(from: text, format: track.format),
                   !Task.isCancelled
             else { return }
-            self?.subtitleCues = cues
+            guard let self else { return }
+            self.subtitleCues = cues
+            // A paused player reports no time, so a newly chosen track would stay hidden.
+            self.showSubtitle(at: self.player.currentTime().seconds)
         }
+    }
+    private func showSubtitle(at seconds: Double) {
+        activeSubtitleText = subtitleCues.first { seconds >= $0.startSeconds && seconds <= $0.endSeconds }?.text
     }
     func start() {
         revoke()
@@ -304,8 +306,7 @@ final class ReceiverHost {
         clearSubtitles()
         sessionAuthority.markDisconnected()
         sessionAuthority.releaseOwnership()
-        // The public queue survives a revoke for an explicit retry, so only private items lose their IDs.
-        for item in sessionAuthority.queue.items where item.isPrivate { queueItemIDs.removeValue(forKey: item.id) }
+        // The public queue survives a revoke for an explicit retry.
         sessionAuthority.removePrivateItems()
         queueLoadDeferred = false
         player.isMuted = false
@@ -324,10 +325,7 @@ final class ReceiverHost {
 
     private func removePrivateItemsAndStopIfNeeded() {
         let leaveMultiview = multiview.removePrivateTiles()
-        let items = sessionAuthority.queue.items
-        let index = sessionAuthority.playbackIndex
-        let currentWasPrivate = items.indices.contains(index) && items[index].isPrivate
-        for item in items where item.isPrivate { queueItemIDs.removeValue(forKey: item.id) }
+        let currentWasPrivate = currentCandidate?.isPrivate == true
         sessionAuthority.removePrivateItems()
         if currentWasPrivate {
             clearSubtitles()
@@ -415,7 +413,7 @@ final class ReceiverHost {
                 return takeoverResponse
             }
         }
-        let indexBefore = sessionAuthority.playbackIndex
+        let itemBefore = sessionAuthority.currentItemID
         let envelope = SessionCommandEnvelope(
             sessionID: targetSession,
             expectedRevision: isTakeover ? nil : metadata?.expectedRevision,
@@ -425,7 +423,7 @@ final class ReceiverHost {
         )
         if multiview.isActive {
             switch command {
-            case .next, .retryCurrent, .removeCurrent, .seek:
+            case .next, .retryCurrent, .removeCurrent, .seek, .playItem, .removeItem, .selectSubtitle:
                 // Queue navigation waits for Multiview to exit. Ownership and revision are still
                 // enforced, and the controller gets an explicit acknowledgement or rejection.
                 return sessionAuthority.acknowledgeWithoutApplying(envelope)
@@ -440,19 +438,18 @@ final class ReceiverHost {
         case .load:
             multiview.exit(preservingQueuePlayer: false)
             player.isMuted = false
-            queueItemIDs.removeAll()
             loadCurrent()
         case .enqueue:
             if player.currentItem == nil && !multiview.isActive, !sessionAuthority.queue.items.isEmpty {
                 sessionAuthority.selectPlaybackIndex(sessionAuthority.queue.items.count - 1)
                 loadCurrent()
-            }
+            } else { continueIfCurrentEnded() }
         case .addView(let url, let title, let isPrivate):
             let primary: MultiviewTile?
             let playingIndex = sessionAuthority.playbackIndex
-            if sessionAuthority.queue.items.indices.contains(playingIndex), player.currentItem != nil {
+            if let id = sessionAuthority.currentItemID, player.currentItem != nil {
                 let entry = sessionAuthority.queue.items[playingIndex]
-                primary = MultiviewTile(id: itemID(for: entry), url: entry.url, title: entry.title, player: player, usesQueuePlayer: true, isPrivate: entry.isPrivate)
+                primary = MultiviewTile(id: id, url: entry.url, title: entry.title, player: player, usesQueuePlayer: true, isPrivate: entry.isPrivate)
             } else { primary = nil }
             multiview.add(url: url, title: title, isPrivate: isPrivate, primary: primary)
         case .removeView(let id):
@@ -463,8 +460,12 @@ final class ReceiverHost {
         case .restoreGrid: multiview.restoreGrid()
         case .retryView(let id): multiview.retry(id)
         case .exitMultiview: if multiview.isActive { exitMultiview() } // A repeated exit must not forget a pause.
-        case .next:
-            if sessionAuthority.playbackIndex != indexBefore { loadCurrent() }
+        case .next, .playItem, .removeItem:
+            // Removing an earlier item moves the index, but the same video keeps playing.
+            if sessionAuthority.currentItemID != itemBefore { loadCurrent() }
+        case .selectSubtitle(let index, let itemID):
+            guard itemID == sessionAuthority.currentItemID, let candidate = currentCandidate else { break }
+            loadSubtitles(at: index, of: candidate)
         case .retryCurrent: loadCurrent()
         case .removeCurrent:
             loadCurrent()
@@ -477,7 +478,6 @@ final class ReceiverHost {
             recovery.cancel()
             multiview.exit(preservingQueuePlayer: false)
             clearSubtitles()
-            queueItemIDs.removeAll()
             player.isMuted = false
             player.pause()
             player.replaceCurrentItem(with: nil)
@@ -487,7 +487,13 @@ final class ReceiverHost {
         case .status: break
         }
         hasMedia = player.currentItem != nil
-        return response
+        // An addition can also start the next video. Report that revision, so the phone's next command is not stale.
+        guard sessionAuthority.revision != response.snapshot.revision else { return response }
+        return SessionResponse(
+            snapshot: sessionAuthority.snapshot(),
+            acknowledgedOperationID: response.acknowledgedOperationID,
+            outcome: response.outcome
+        )
     }
     /// Status as seen by `viewer`. Private titles are shown only to the session owner; a nil viewer is
     /// the local receiver UI.
@@ -510,11 +516,21 @@ final class ReceiverHost {
         if let notice = multiview.notice { result.message = notice }
         let items = sessionAuthority.queue.items
         result.queueCount = items.count
-        if items.indices.contains(sessionAuthority.playbackIndex) {
-            let current = items[sessionAuthority.playbackIndex]
+        if let current = currentCandidate {
             result.currentTitle = redact && current.isPrivate ? Self.redactedTitle : current.title
-            result.currentID = itemID(for: current)
+            result.currentID = sessionAuthority.currentItemID
+            if !current.subtitles.isEmpty, !(redact && current.isPrivate) {
+                result.subtitles = current.subtitles.map { ReceiverSubtitleLabel(label: $0.label, language: $0.language) }
+                result.selectedSubtitle = selectedSubtitleIndex
+            }
         }
+        let range = ReceiverQueueWindow.range(count: items.count, current: sessionAuthority.playbackIndex)
+        result.queue = ReceiverQueueWindow(firstIndex: range.lowerBound, items: range.compactMap { index in
+            sessionAuthority.itemID(at: index).map {
+                ReceiverQueueEntry(id: $0, title: redact && items[index].isPrivate
+                    ? Self.redactedTitle : ReceiverStatus.shortened(items[index].title))
+            }
+        })
         return result
     }
 }
