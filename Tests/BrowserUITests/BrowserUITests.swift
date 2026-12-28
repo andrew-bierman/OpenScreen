@@ -90,8 +90,22 @@ import XCTest
 
     private func openAddress(_ address: String, in app: XCUIApplication) {
         let field = app.textFields["Website address"]
-        tap(field)
-        field.typeText(address + "\n")
+        for attempt in 0..<2 {
+            let hittable = NSPredicate(format: "exists == true AND isHittable == true")
+            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hittable, object: field)], timeout: 10)
+            tap(field)
+            if attempt > 0, app.buttons["Clear address"].exists {
+                tap(app.buttons["Clear address"])
+                tap(field)
+            }
+            // Wait briefly for the keyboard/focus to settle after a sheet dismissal before typing.
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 2)
+            field.typeText(address + "\n")
+            let value = (field.value as? String) ?? ""
+            if value.hasPrefix(address) || app.buttons["Stop"].exists {
+                return
+            }
+        }
     }
 
     /// Plays a two-minute video from a private tab, next to one normal tab.
@@ -472,10 +486,13 @@ import XCTest
         assertAddressFieldHasRoom(app, "normal tab")
         tap(app.buttons["Tabs"])
         tap(app.buttons["New Private Tab"])
-        XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 10), "Private Browser nav bar did not appear")
         openAddress("http://127.0.0.1:8765/dynamic", in: app)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'"))
-            .firstMatch.waitForExistence(timeout: 150))
+        XCTAssertTrue(
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'"))
+                .firstMatch.waitForExistence(timeout: 150),
+            "Media not discovered on /dynamic in private tab; address=\(String(describing: app.textFields["Website address"].value))"
+        )
         assertAddressFieldHasRoom(app, "private tab")
     }
 
