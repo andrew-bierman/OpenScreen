@@ -7,8 +7,8 @@ Listing and evidence review dated 2026-12-15 against source `997f53f`. The quest
 | Field | Proposed value |
 | --- | --- |
 | Name | OpenScreen |
-| Subtitle | Browse and play web video |
-| Keywords | browser,video,player,tabs,bookmarks,playback |
+| Subtitle | Browse and watch web video |
+| Keywords | browser,video,player,tabs,bookmarks,playback,tv,streaming,private |
 | App record | iOS/iPadOS, `com.biermancollective.openscreen.app`, proposed SKU `openscreen-ios`, English (U.S.) |
 | Configured version/build | set by the version tag / App Store Connect's highest + 1, iOS and iPadOS 18.0 minimum |
 | App display name | OpenScreen |
@@ -16,11 +16,11 @@ Listing and evidence review dated 2026-12-15 against source `997f53f`. The quest
 
 ### Description draft
 
-Browse the web on iPhone and iPad with tabs and bookmarks. Find supported video on a page and play it on your device.
+OpenScreen is a clean, private web browser for iPhone and iPad built around watching web video effortlessly. Browse with tabs, bookmarks, and private mode, detect supported video on a page, and play it right on your device.
 
-To watch on Apple TV, open the OpenScreen TV app on the same local network. Allow Local Network access on your iPhone or iPad, choose the receiver under Nearby TVs, and approve the connection on Apple TV.
+Ready for the big screen? Open the companion OpenScreen TV app on your Apple TV on the same Wi-Fi network, allow Local Network access on your iPhone or iPad, pick your Apple TV under Nearby TVs, and approve the one-time connection prompt on your TV.
 
-Playback depends on the website and media format. Use video you have permission to access. Media that requires browser credentials or DRM may be unavailable through the receiver.
+Private by design: no accounts, no tracking, and no cloud servers. Playback depends on the website and media format; please watch only content you have permission to access. Media requiring browser sign-in or DRM may not play through the TV receiver.
 
 ## Apple TV platform (draft copy for the universal record)
 
@@ -36,11 +36,11 @@ Playback depends on the website and media format. Use video you have permission 
 
 ### Description draft
 
-OpenScreen TV receives compatible video selected in the OpenScreen app on iPhone or iPad. It requires that companion app on the same local network.
+OpenScreen TV turns your Apple TV into a private companion screen for web video sent from the OpenScreen app on your iPhone or iPad over your local Wi-Fi network.
 
-Open OpenScreen TV, then allow Local Network access for OpenScreen on your iPhone or iPad. Select the Apple TV under Nearby TVs and choose Allow on the Apple TV prompt to approve the connection. Use the TV remote to control playback.
+Open OpenScreen TV, allow Local Network access in OpenScreen on your iPhone or iPad, select your Apple TV under Nearby TVs, and choose Allow on your TV to approve the connection. Once connected, control playback right from your Apple TV remote.
 
-The Local Network permission belongs to the sender. The Allow prompt in OpenScreen TV authorizes pairing. Use video you have permission to access.
+No accounts, no cloud relay, and no tracking. Please play only video you have permission to access.
 
 ### Claims to check on the candidates
 
