@@ -23,7 +23,8 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         attach(app, "Approved without autoplay")
 
         press(app.buttons["Play selected source (replace TV queue)"], in: app)
-        let playing = try waitForStatus(status, "Explicit play") { $0.phase == "Playing" && $0.item != "-" && $0.milliseconds > 0 }
+        // Cold-loading the first AVPlayer item on a loaded dual-simulator runner can stay in "Loading 0.0" past 10 s.
+        let playing = try waitForStatus(status, "Explicit play", timeout: 60) { $0.phase == "Playing" && $0.item != "-" && $0.milliseconds > 0 }
         let first = playing.item
         try waitForProgress(status, "Advancing playback", item: first)
         // Offered in every state, because a video that never finishes loading reports no failure.
@@ -79,7 +80,7 @@ final class CoordinatedPlaybackUITests: XCTestCase {
             reveal(app.staticTexts["\(video) items in TV queue"], in: app)
         }
         press(queueRow(3, in: app), in: app)
-        let third = try waitForStatus(status, "Jump to the third video") { $0.phase == "Playing" && $0.item != first && $0.item != "-" }.item
+        let third = try waitForStatus(status, "Jump to the third video", timeout: 60) { $0.phase == "Playing" && $0.item != first && $0.item != "-" }.item
         reveal(queueRow(1, in: app), in: app)
         XCTAssertFalse(queueRow(1, in: app).isSelected)
         reveal(queueRow(3, in: app), in: app)
@@ -96,13 +97,13 @@ final class CoordinatedPlaybackUITests: XCTestCase {
 
         openReceiver(video: 2, in: app)
         press(app.buttons["Add selected source to Multiview"], in: app)
-        _ = try waitForStatus(status, "Multiview") { $0.phase == "Multiview" }
+        _ = try waitForStatus(status, "Multiview", timeout: 30) { $0.phase == "Multiview" }
         reveal(queueRow(1, in: app), in: app)
         XCTAssertFalse(queueRow(1, in: app).isEnabled)
         reveal(app.staticTexts["The queue waits until you exit Multiview."], in: app)
         attach(app, "Multiview remote")
         press(app.buttons["Exit Multiview"], in: app)
-        try waitForProgress(status, "The queue resumes after Multiview", item: third)
+        try waitForProgress(status, "The queue resumes after Multiview", item: third, timeout: 60)
 
         press(app.buttons["Stop playback"], in: app)
         let stop = app.buttons["Stop and Clear Queue"]
@@ -187,9 +188,9 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         element.tap()
     }
 
-    private func waitForProgress(_ element: XCUIElement, _ stage: String, item: String) throws {
-        let start = try waitForStatus(element, stage) { $0.phase == "Playing" && $0.item == item }
-        _ = try waitForStatus(element, stage) {
+    private func waitForProgress(_ element: XCUIElement, _ stage: String, item: String, timeout: TimeInterval = 10) throws {
+        let start = try waitForStatus(element, stage, timeout: timeout) { $0.phase == "Playing" && $0.item == item }
+        _ = try waitForStatus(element, stage, timeout: timeout) {
             $0.phase == "Playing" && $0.item == item && $0.milliseconds >= start.milliseconds + 250
         }
     }
