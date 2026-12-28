@@ -73,6 +73,158 @@ class VerifyReleaseArchiveTests(unittest.TestCase):
                 0,
             )
 
+    def test_nonexistent_app_bundle_directory_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / 'Missing.app'
+            spec = verify_release.BundleSpec(
+                'OpenScreen', verify_release.DEFAULT_IOS_BUNDLE_ID, ('Licenses',)
+            )
+            errors = verify_release.verify_app_bundle(missing, spec)
+            self.assertEqual(
+                errors,
+                [f'OpenScreen: bundle directory does not exist: {missing}'],
+            )
+            self.assertEqual(verify_release.main(['--ios-app', str(missing)]), 1)
+
+    def test_empty_plist_files_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ios_app = create_valid_bundle(
+                Path(tmp),
+                name='OpenScreen',
+                bundle_id=verify_release.DEFAULT_IOS_BUNDLE_ID,
+                license_dir='Licenses',
+            )
+            (ios_app / 'Info.plist').write_bytes(b'')
+            (ios_app / 'PrivacyInfo.xcprivacy').write_bytes(b'')
+            errors = verify_release.verify_app_bundle(
+                ios_app,
+                verify_release.BundleSpec(
+                    'OpenScreen', verify_release.DEFAULT_IOS_BUNDLE_ID, ('Licenses',)
+                ),
+            )
+            self.assertTrue(
+                any(e.startswith('OpenScreen: empty Info.plist at ') for e in errors),
+                errors,
+            )
+            self.assertTrue(
+                any(e.startswith('OpenScreen: empty PrivacyInfo.xcprivacy at ') for e in errors),
+                errors,
+            )
+            self.assertEqual(verify_release.main(['--ios-app', str(ios_app)]), 1)
+
+    def test_non_dict_plist_roots_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ios_app = create_valid_bundle(
+                Path(tmp),
+                name='OpenScreen',
+                bundle_id=verify_release.DEFAULT_IOS_BUNDLE_ID,
+                license_dir='Licenses',
+            )
+            for name in ('Info.plist', 'PrivacyInfo.xcprivacy'):
+                write_plist(ios_app / name, ['not', 'a', 'dict'])
+            errors = verify_release.verify_app_bundle(
+                ios_app,
+                verify_release.BundleSpec(
+                    'OpenScreen', verify_release.DEFAULT_IOS_BUNDLE_ID, ('Licenses',)
+                ),
+            )
+            self.assertIn(
+                f'OpenScreen: unexpected Info.plist root type at {ios_app / "Info.plist"}',
+                errors,
+            )
+            self.assertIn(
+                'OpenScreen: unexpected PrivacyInfo.xcprivacy root type at '
+                f'{ios_app / "PrivacyInfo.xcprivacy"}',
+                errors,
+            )
+            self.assertEqual(verify_release.main(['--ios-app', str(ios_app)]), 1)
+
+    def test_expected_version_mismatches_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ios_app = create_valid_bundle(
+                Path(tmp),
+                name='OpenScreen',
+                bundle_id=verify_release.DEFAULT_IOS_BUNDLE_ID,
+                license_dir='Licenses',
+            )
+            spec = verify_release.BundleSpec(
+                'OpenScreen', verify_release.DEFAULT_IOS_BUNDLE_ID, ('Licenses',)
+            )
+            short_errors = verify_release.verify_app_bundle(
+                ios_app,
+                spec,
+                expected_short_version='2.0.0',
+                expected_bundle_version='1',
+            )
+            self.assertEqual(
+                short_errors,
+                ["OpenScreen: expected CFBundleShortVersionString '2.0.0', got '1.0.0'"],
+            )
+            self.assertEqual(
+                verify_release.main([
+                    '--ios-app',
+                    str(ios_app),
+                    '--expected-short-version',
+                    '2.0.0',
+                    '--expected-bundle-version',
+                    '1',
+                ]),
+                1,
+            )
+
+            bundle_errors = verify_release.verify_app_bundle(
+                ios_app,
+                spec,
+                expected_short_version='1.0.0',
+                expected_bundle_version='2',
+            )
+            self.assertEqual(
+                bundle_errors,
+                ["OpenScreen: expected CFBundleVersion '2', got '1'"],
+            )
+            self.assertEqual(
+                verify_release.main([
+                    '--ios-app',
+                    str(ios_app),
+                    '--expected-short-version',
+                    '1.0.0',
+                    '--expected-bundle-version',
+                    '2',
+                ]),
+                1,
+            )
+
+    def test_missing_or_empty_license_notices_directory_fails(self):
+        spec = verify_release.BundleSpec(
+            'OpenScreen', verify_release.DEFAULT_IOS_BUNDLE_ID, ('Licenses',)
+        )
+        for mode in ('missing', 'empty-directory', 'empty-file'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                ios_app = create_valid_bundle(
+                    Path(tmp),
+                    name='OpenScreen',
+                    bundle_id=verify_release.DEFAULT_IOS_BUNDLE_ID,
+                    license_dir='Licenses',
+                )
+                notices = ios_app / 'Licenses'
+                notice = notices / 'NOTICE.txt'
+                if mode == 'missing':
+                    notice.unlink()
+                    notices.rmdir()
+                elif mode == 'empty-directory':
+                    notice.unlink()
+                else:
+                    notice.write_text('')
+                errors = verify_release.verify_app_bundle(ios_app, spec)
+                self.assertEqual(
+                    errors,
+                    ['OpenScreen: missing non-empty license notices directory (Licenses)'],
+                )
+                self.assertEqual(verify_release.main(['--ios-app', str(ios_app)]), 1)
+
+    def test_main_without_app_paths_returns_2(self):
+        self.assertEqual(verify_release.main([]), 2)
+
     def test_missing_privacy_manifest_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             ios_app = create_valid_bundle(
