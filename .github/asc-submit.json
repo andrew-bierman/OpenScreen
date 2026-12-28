@@ -12,6 +12,10 @@
     "demo_account_required": false
   },
   "metadata": {
+    "subtitle": {
+      "field": "Subtitle",
+      "within": "iPhone and iPad platform (draft copy for the universal record)"
+    },
     "copyright": "© 2026 Bierman Collective LLC",
     "privacy_url": "https://biermancollective.com/privacy-policy",
     "support_url": "https://github.com/andrew-bierman/OpenScreen/issues"
@@ -19,10 +23,6 @@
   "platforms": {
     "ios": {
       "metadata": {
-        "subtitle": {
-          "field": "Subtitle",
-          "within": "iPhone and iPad platform (draft copy for the universal record)"
-        },
         "keywords": {
           "field": "Keywords",
           "within": "iPhone and iPad platform (draft copy for the universal record)"
@@ -39,10 +39,6 @@
     },
     "tvos": {
       "metadata": {
-        "subtitle": {
-          "field": "Subtitle",
-          "within": "Apple TV platform (draft copy for the universal record)"
-        },
         "keywords": {
           "field": "Keywords",
           "within": "Apple TV platform (draft copy for the universal record)"
