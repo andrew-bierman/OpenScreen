@@ -14,6 +14,7 @@ struct PlaybackView: View {
         NavigationStack {
             // One player identity in both layouts, so rotation or folding does not rebuild it mid-video.
             Group {
+                #if os(iOS) && compiler(>=6.4)
                 if #available(iOS 27.1, *) {
                     ArrangementView {
                         videoPlayer
@@ -35,16 +36,11 @@ struct PlaybackView: View {
                     }
                     .arrangementViewStyle(isRegular ? .split : .split.axes(.vertical))
                 } else {
-                    layout {
-                        videoPlayer
-                            .frame(maxWidth: .infinity, maxHeight: isRegular ? .infinity : nil)
-                            // Black must not reach under the navigation bar, where it hides the title in light mode.
-                            .background(Color.black, ignoresSafeAreaEdges: [.horizontal, .bottom])
-                        if isRegular { Divider() }
-                        controlsAndQueueList
-                            .frame(minWidth: isRegular ? AdaptiveLayout.minimumSideColumnWidth : nil, idealWidth: isRegular ? AdaptiveLayout.sideColumnWidth(containerWidth: containerWidth) : nil, maxWidth: isRegular ? AdaptiveLayout.maximumSideColumnWidth : .infinity)
-                    }
+                    fallbackLayout
                 }
+                #else
+                fallbackLayout
+                #endif
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
             .navigationTitle("Now Playing")
@@ -93,6 +89,18 @@ struct PlaybackView: View {
     }
     private var layout: AnyLayout {
         isRegular ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+    }
+
+    private var fallbackLayout: some View {
+        layout {
+            videoPlayer
+                .frame(maxWidth: .infinity, maxHeight: isRegular ? .infinity : nil)
+                // Black must not reach under the navigation bar, where it hides the title in light mode.
+                .background(Color.black, ignoresSafeAreaEdges: [.horizontal, .bottom])
+            if isRegular { Divider() }
+            controlsAndQueueList
+                .frame(minWidth: isRegular ? AdaptiveLayout.minimumSideColumnWidth : nil, idealWidth: isRegular ? AdaptiveLayout.sideColumnWidth(containerWidth: containerWidth) : nil, maxWidth: isRegular ? AdaptiveLayout.maximumSideColumnWidth : .infinity)
+        }
     }
 
     private var videoPlayer: some View {

@@ -28,6 +28,7 @@ struct BrowserPageView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { siteMenu }
+            #if os(iOS) && compiler(>=6.4)
             if #available(iOS 27.1, *) {
                 ToolbarItem(placement: .principal) {
                     BrowserAddressField(tab: tab).id(tab.id)
@@ -52,6 +53,14 @@ struct BrowserPageView: View {
                     GoogleCastButton().frame(width: 44, height: 44)
                 }
             }
+            #else
+            ToolbarItem(placement: .principal) {
+                BrowserAddressField(tab: tab).id(tab.id)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                GoogleCastButton().frame(width: 44, height: 44)
+            }
+            #endif
         }
         // FocusState did not report focus for a field in the navigation bar on iOS 26.5, so follow the
         // system's editing notifications. The address is the only native text field in the app.
