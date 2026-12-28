@@ -16,7 +16,7 @@
       "field": "Subtitle",
       "within": "iPhone and iPad platform (draft copy for the universal record)"
     },
-    "copyright": "© 2026 Bierman Collective LLC",
+    "copyright": "\u00a9 2026 Bierman Collective LLC",
     "privacy_url": "https://biermancollective.com/privacy-policy",
     "support_url": "https://github.com/andrew-bierman/OpenScreen/issues"
   },
@@ -52,5 +52,6 @@
         "tvos": "APP_APPLE_TV"
       }
     }
-  }
+  },
+  "content_rights": "DOES_NOT_USE_THIRD_PARTY_CONTENT"
 }
