@@ -167,4 +167,13 @@ struct HLSManifestTests {
         #expect(variants.map(\.url.lastPathComponent) == ["360.m3u8"])
         #expect(variants.first?.height == 360)
     }
+
+    @Test func averageBandwidthDoesNotShadowBandwidthAndCRLFParsesCleanly() {
+        let text = "#EXTM3U\r\n#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=900000,BANDWIDTH=1500000,RESOLUTION=1280x720\r\n720.m3u8\r\n#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=500000\r\n500.m3u8\r\n"
+        let variants = HLSManifest.variants(in: text, relativeTo: baseURL)
+        #expect(variants.count == 2)
+        #expect(variants[0].bandwidth == 1_500_000)
+        #expect(variants[0].height == 720)
+        #expect(variants[1].bandwidth == nil)
+    }
 }

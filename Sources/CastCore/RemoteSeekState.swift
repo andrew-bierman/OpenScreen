@@ -27,13 +27,17 @@ public struct RemoteSeekState: Equatable, Sendable {
     }
 
     public mutating func receive(position: Double, at now: Date) {
-        self.position = position
-        if case .waiting(let target, let deadline) = hold, abs(position - target) <= Self.tolerance || now >= deadline {
+        let safe = position.isFinite && position > 0 ? position : 0
+        self.position = safe
+        if case .waiting(let target, let deadline) = hold, abs(safe - target) <= Self.tolerance || now >= deadline {
             hold = .none
         }
     }
 
-    public mutating func drag(to target: Double) { hold = .dragging(target) }
+    public mutating func drag(to target: Double) {
+        let safe = target.isFinite && target > 0 ? target : 0
+        hold = .dragging(safe)
+    }
 
     /// Ends a drag. Returns the position to send, or nil when there was no drag.
     public mutating func release(at now: Date) -> Double? {
@@ -44,7 +48,9 @@ public struct RemoteSeekState: Equatable, Sendable {
 
     /// Moves from the displayed position, so quick repeated skips add up. Returns the position to send.
     public mutating func skip(by seconds: Double, duration: Double, at now: Date) -> Double {
-        let target = min(max(displayedPosition + seconds, 0), max(duration, 0))
+        let safeDelta = seconds.isFinite ? seconds : 0
+        let upper = duration.isFinite ? max(duration, 0) : 0
+        let target = min(max(displayedPosition + safeDelta, 0), upper)
         hold = .waiting(target, until: now.addingTimeInterval(Self.timeout))
         return target
     }
