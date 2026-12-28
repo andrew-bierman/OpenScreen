@@ -27,11 +27,28 @@ import XCTest
         element.tap()
     }
 
+    private func openPanel(buttonPrefix: String, title: String, in app: XCUIApplication) -> XCUIElement {
+        let button = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", buttonPrefix)).firstMatch
+        let bar = app.navigationBars[title]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), buttonPrefix)
+        for attempt in 0..<3 {
+            // iOS 26 floating bottom-bar toolbar items can drop a synthetic tap or report
+            // an invalid XCTest activation point even when visible.
+            if attempt == 0 && button.isHittable {
+                button.tap()
+            } else {
+                button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
+            if bar.waitForExistence(timeout: 10) {
+                return bar
+            }
+        }
+        XCTFail("Panel \(title) did not open after tapping \(buttonPrefix)")
+        return bar
+    }
+
     private func openReceiver(_ app: XCUIApplication) {
-        // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
-        let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:'")).firstMatch
-        XCTAssertTrue(media.waitForExistence(timeout: 10))
-        media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        _ = openPanel(buttonPrefix: "Media:", title: "Detected Media", in: app)
         tap(app.buttons["Play"].firstMatch)
         tap(app.buttons["OpenScreen TV receiver"])
         XCTAssertTrue(app.navigationBars["Native Apple TV"].waitForExistence(timeout: 10))
@@ -40,9 +57,7 @@ import XCTest
     func testEveryInspectorClosesWithDone() throws {
         let app = try launch()
         for (button, title) in [("Library", "Library"), ("Tabs", "Tabs"), ("Media:", "Detected Media")] {
-            tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", button)).firstMatch)
-            let bar = app.navigationBars[title]
-            XCTAssertTrue(bar.waitForExistence(timeout: 10), title)
+            let bar = openPanel(buttonPrefix: button, title: title, in: app)
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = "\(title) inspector"
             attachment.lifetime = .keepAlways
@@ -63,8 +78,7 @@ import XCTest
         attachment.name = "Receiver inspector"
         attachment.lifetime = .keepAlways
         add(attachment)
-        tap(app.buttons["Library"])
-        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
+        _ = openPanel(buttonPrefix: "Library", title: "Library", in: app)
         XCTAssertTrue(app.navigationBars["Native Apple TV"].waitForNonExistence(timeout: 10))
     }
 }
