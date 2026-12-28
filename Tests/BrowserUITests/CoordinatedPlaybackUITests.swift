@@ -65,12 +65,19 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         try waitForProgress(status, "Resume", item: first)
 
         let subtitles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subtitles on TV'")).firstMatch
-        press(subtitles, in: app)
         let spanish = app.buttons["Spanish (es)"]
-        XCTAssertTrue(spanish.waitForExistence(timeout: 10))
-        spanish.tap()
         let chosen = app.buttons.matching(NSPredicate(
             format: "label BEGINSWITH 'Subtitles on TV' AND (label CONTAINS 'Spanish' OR value CONTAINS 'Spanish')")).firstMatch
+        for _ in 0..<3 where !chosen.exists {
+            press(subtitles, in: app)
+            guard spanish.waitForExistence(timeout: 10) else { continue }
+            let hittable = NSPredicate(format: "exists == true AND isHittable == true")
+            let ready = XCTNSPredicateExpectation(predicate: hittable, object: spanish)
+            if XCTWaiter.wait(for: [ready], timeout: 5) == .completed, spanish.isHittable {
+                spanish.tap()
+                if waitForExistence(chosen, timeout: 10) { break }
+            }
+        }
         XCTAssertTrue(waitForExistence(chosen, timeout: 20), "The TV did not confirm the chosen subtitles")
         attach(app, "Spanish subtitles chosen")
 
