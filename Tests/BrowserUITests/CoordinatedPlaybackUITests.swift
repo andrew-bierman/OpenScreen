@@ -68,7 +68,8 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         press(subtitles, in: app)
         let spanish = app.buttons["Spanish (es)"]
         XCTAssertTrue(spanish.waitForExistence(timeout: 10))
-        spanish.tap()
+        // Longer than the second between two TV updates: one that rebuilds the open menu drops the touch.
+        spanish.press(forDuration: 1.2)
         let chosen = app.buttons.matching(NSPredicate(
             format: "label BEGINSWITH 'Subtitles on TV' AND (label CONTAINS 'Spanish' OR value CONTAINS 'Spanish')")).firstMatch
         XCTAssertTrue(waitForExistence(chosen, timeout: 20), "The TV did not confirm the chosen subtitles")

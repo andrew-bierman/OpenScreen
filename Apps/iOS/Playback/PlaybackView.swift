@@ -122,6 +122,20 @@ struct PlaybackView: View {
         }
     }
 
+    private var qualityOptions: [SteadyPicker<HLSQualityPreference>.Option] {
+        [.init(label: "Auto", value: .auto)] + playback.orderedVariants.map { variant -> SteadyPicker<HLSQualityPreference>.Option in
+            let preference = HLSQualityPreference.exact(variantID: variant.id)
+            let label = HLSQualitySelection(variant: variant, preference: preference, isFallback: false).label
+            return .init(label: label, value: preference)
+        }
+    }
+
+    private var subtitleOptions: [SteadyPicker<String>.Option] {
+        [.init(label: "Off", value: "")] + playback.availableSubtitles.map { track -> SteadyPicker<String>.Option in
+            .init(label: "\(track.label) (\(track.language))", value: track.id)
+        }
+    }
+
     private var controlsAndQueueList: some View {
         List {
             Section {
@@ -167,16 +181,13 @@ struct PlaybackView: View {
             }
             if !playback.orderedVariants.isEmpty {
                 Section("Video Quality") {
-                    Picker("Quality", selection: Binding(
-                        get: { playback.qualityPreference },
-                        set: { playback.selectQuality($0) }
-                    )) {
-                        Text("Auto").tag(HLSQualityPreference.auto)
-                        ForEach(playback.orderedVariants) { variant in
-                            Text(HLSQualitySelection(variant: variant, preference: .exact(variantID: variant.id), isFallback: false).label)
-                                .tag(HLSQualityPreference.exact(variantID: variant.id))
-                        }
-                    }
+                    SteadyPicker(
+                        title: "Quality",
+                        options: qualityOptions,
+                        selection: playback.qualityPreference,
+                        onSelect: { [playback] in playback.selectQuality($0) }
+                    )
+                    .equatable()
                     .accessibilityIdentifier("hlsQualityPicker")
                     .accessibilityLabel("Video quality")
                     .accessibilityHint("Selects the HLS stream resolution or adaptive quality")
@@ -184,15 +195,13 @@ struct PlaybackView: View {
             }
             if !playback.availableSubtitles.isEmpty {
                 Section("Subtitles") {
-                    Picker("Subtitle track", selection: Binding(
-                        get: { playback.selectedSubtitleID ?? "" },
-                        set: { playback.selectSubtitle($0.isEmpty ? nil : $0) }
-                    )) {
-                        Text("Off").tag("")
-                        ForEach(playback.availableSubtitles) { track in
-                            Text("\(track.label) (\(track.language))").tag(track.id)
-                        }
-                    }
+                    SteadyPicker(
+                        title: "Subtitle track",
+                        options: subtitleOptions,
+                        selection: playback.selectedSubtitleID ?? "",
+                        onSelect: { [playback] in playback.selectSubtitle($0.isEmpty ? nil : $0) }
+                    )
+                    .equatable()
                 }
             }
             if let message = playback.message {

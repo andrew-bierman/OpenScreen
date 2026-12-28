@@ -142,17 +142,20 @@ struct TVNowPlayingSection: View {
     }
 
     private func subtitlePicker(_ tracks: [ReceiverSubtitleLabel]) -> some View {
-        Picker("Subtitles on TV", selection: Binding(
-            get: { status.selectedSubtitle },
-            set: { index in
-                if let id = status.currentID { model.send(.selectSubtitle(index, itemID: id)) }
-            }
-        )) {
-            Text("Off").tag(Int?.none)
-            ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
-                Text("\(track.label) (\(track.language))").tag(Int?.some(index))
-            }
+        let options = tracks.enumerated().map { index, track -> SteadyPicker<Int?>.Option in
+            .init(label: "\(track.label) (\(track.language))", value: index)
         }
+        let currentID = status.currentID
+        return SteadyPicker<Int?>(
+            title: "Subtitles on TV",
+            options: [.init(label: "Off", value: nil)] + options,
+            selection: status.selectedSubtitle,
+            onSelect: { [model] index in
+                if let currentID { model.send(.selectSubtitle(index, itemID: currentID)) }
+            }
+        )
+        .equatable()
+        .id(currentID)
     }
 
     static func clock(_ seconds: Double) -> String {
