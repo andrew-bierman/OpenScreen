@@ -87,10 +87,13 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         XCTAssertTrue(queueRow(3, in: app).isSelected)
         attach(app, "Third video from the queue")
 
-        reveal(queueRow(2, in: app), in: app)
-        queueRow(2, in: app).swipeLeft()
         let remove = app.buttons["Remove Remote video 2 from TV queue"]
-        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        for _ in 0..<3 where !remove.exists {
+            reveal(queueRow(2, in: app), in: app)
+            queueRow(2, in: app).swipeLeft()
+            if waitForExistence(remove, timeout: 10) { break }
+        }
+        XCTAssertTrue(remove.exists, "Swiping queue row 2 did not reveal Remove button")
         remove.tap()
         reveal(app.staticTexts["2 items in TV queue"], in: app)
         try waitForProgress(status, "The third video keeps playing after a removal", item: third)
@@ -229,10 +232,10 @@ final class CoordinatedPlaybackUITests: XCTestCase {
 
     // Existence waits used around approval/discovery share the status poll's stall tolerance:
     // a slow accessibility query extends the deadline (beyond a 1 s allowance) instead of
-    // consuming the whole wait, with a 120 s overall cap.
+    // consuming the whole wait, with at least a 60 s stall-recovery headroom over `timeout`.
     private func waitForExistence(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
         var deadline = Date().addingTimeInterval(timeout)
-        let overallDeadline = Date().addingTimeInterval(120)
+        let overallDeadline = Date().addingTimeInterval(max(120, timeout + 60))
         repeat {
             let readStarted = Date()
             if element.exists { return true }
