@@ -14,6 +14,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  qa-lint:
+    if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Validate shell scripts, ASC config, AppIcon catalog, and ExportOptions
+        run: |
+          for s in scripts/*.sh ci_scripts/*.sh; do bash -n "$s"; done
+          python3 -m unittest discover -s scripts -p 'test_*.py' -v
+          python3 scripts/validate-release-config.py
   # `core` is a required status check. A job skipped by `if` satisfies it.
   core:
     if: ${{ github.event_name != 'pull_request' && (toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) }}
@@ -89,7 +100,7 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: brew install xcodegen
+      - run: command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
       - run: python3 scripts/generate-project.py
       - name: Start owned fixtures
         id: fixtures
