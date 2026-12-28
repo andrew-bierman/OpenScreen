@@ -18,7 +18,8 @@
     },
     "copyright": "\u00a9 2026 Bierman Collective LLC",
     "privacy_url": "https://biermancollective.com/privacy-policy",
-    "support_url": "https://github.com/andrew-bierman/OpenScreen/issues"
+    "support_url": "https://github.com/andrew-bierman/OpenScreen/issues",
+    "privacy_policy_text": "OpenScreen does not collect, store, or share personal data. Full privacy policy: https://biermancollective.com/privacy-policy"
   },
   "platforms": {
     "ios": {
