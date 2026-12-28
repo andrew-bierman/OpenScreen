@@ -59,6 +59,29 @@ import CastCore
         center.post(name: UIScene.didActivateNotification, object: scene)
         XCTAssertTrue(coverWindow.isHidden)
     }
+    func testBlockedSubtitleTrackClearsSelectionAndSurfacesError() async throws {
+        let model = PlaybackController()
+        defer { model.stop() }
+        let page = try XCTUnwrap(URL(string: "https://example.org"))
+        let unsafeSubURL = try XCTUnwrap(URL(string: "http://127.0.0.1/blocked.vtt"))
+        let track = try SubtitleTrack(url: unsafeSubURL, language: "en", label: "English", format: .vtt)
+        let source = try MediaCandidate(
+            url: XCTUnwrap(URL(string: "https://example.org/video.mp4")),
+            pageURL: page,
+            title: "Video",
+            subtitles: [track]
+        )
+        model.play(source)
+        for _ in 0..<50 {
+            if model.subtitleError != nil { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertNil(model.selectedSubtitleID)
+        XCTAssertNotNil(model.subtitleError)
+
+        model.selectSubtitle(nil)
+        XCTAssertNil(model.subtitleError)
+    }
 }
 
 @MainActor final class MediaFixturePlaybackTests: XCTestCase {
@@ -298,6 +321,7 @@ import CastCore
         }
         XCTAssertEqual((model.player.currentItem?.asset as? AVURLAsset)?.url, variant.url)
         XCTAssertEqual(model.player.timeControlStatus, .paused, "Paused state should be preserved across quality switch")
+        XCTAssertEqual(model.queue.phase, .paused, "Queue phase should stay paused across quality switch while paused")
         XCTAssertGreaterThanOrEqual(model.player.currentTime().seconds, 2.0)
 
         model.player.play()
