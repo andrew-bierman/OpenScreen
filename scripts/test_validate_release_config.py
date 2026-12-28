@@ -81,6 +81,114 @@ class ValidateReleaseConfigTests(unittest.TestCase):
             problems = validator.validate_export_options(root)
             self.assertTrue(any("app-store-connect" in p for p in problems), problems)
 
+    def test_missing_asc_submit_json_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            problems = validator.validate_asc_submit(Path(tmp))
+            self.assertEqual(problems, ["Missing .github/asc-submit.json"])
+
+    def test_malformed_asc_submit_json_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".github").mkdir()
+            (root / ".github/asc-submit.json").write_text("{not valid json", encoding="utf-8")
+            problems = validator.validate_asc_submit(root)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertTrue(problems[0].startswith("Invalid JSON in .github/asc-submit.json:"), problems)
+
+    def test_asc_submit_missing_bundle_id_and_age_rating_preset_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".github").mkdir()
+            asc = {
+                "content_rights": "owned",
+                "age_rating": {},
+                "platforms": {"ios": {}, "tvos": {}},
+            }
+            (root / ".github/asc-submit.json").write_text(json.dumps(asc), encoding="utf-8")
+            problems = validator.validate_asc_submit(root)
+            self.assertIn("asc-submit.json: missing bundle_id", problems)
+            self.assertIn("asc-submit.json: missing age_rating.preset", problems)
+
+    def test_missing_and_malformed_appicon_contents_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            iconset = root / "Apps/iOS/Assets.xcassets/AppIcon.appiconset"
+            iconset.mkdir(parents=True)
+            self.assertEqual(
+                validator.validate_app_icons(root),
+                ["Missing Apps/iOS/Assets.xcassets/AppIcon.appiconset/Contents.json"],
+            )
+            (iconset / "Contents.json").write_text("{not valid json", encoding="utf-8")
+            problems = validator.validate_app_icons(root)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertTrue(problems[0].startswith("Invalid JSON in AppIcon Contents.json:"), problems)
+
+    def test_appicon_missing_filename_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            iconset = root / "Apps/iOS/Assets.xcassets/AppIcon.appiconset"
+            iconset.mkdir(parents=True)
+            contents = {
+                "images": [
+                    {"idiom": "universal", "platform": "ios", "size": "1024x1024", "scale": "1x"}
+                ],
+                "info": {"author": "xcode", "version": 1},
+            }
+            (iconset / "Contents.json").write_text(json.dumps(contents), encoding="utf-8")
+            problems = validator.validate_app_icons(root)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertTrue(problems[0].startswith("AppIcon entry missing filename:"), problems)
+
+    def test_missing_and_non_png_icon_files_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            iconset = root / "Apps/iOS/Assets.xcassets/AppIcon.appiconset"
+            iconset.mkdir(parents=True)
+            (iconset / "NotPNG.png").write_bytes(b"not a png")
+            contents = {
+                "images": [
+                    {"filename": "Missing.png", "idiom": "universal", "platform": "ios", "size": "1024x1024", "scale": "1x"},
+                    {"filename": "NotPNG.png", "idiom": "universal", "platform": "ios", "size": "1024x1024", "scale": "1x"},
+                ],
+                "info": {"author": "xcode", "version": 1},
+            }
+            (iconset / "Contents.json").write_text(json.dumps(contents), encoding="utf-8")
+            problems = validator.validate_app_icons(root)
+            self.assertIn("AppIcon missing file: Missing.png", problems)
+            self.assertTrue(
+                any(p.startswith("Not a valid PNG file:") and p.endswith("NotPNG.png") for p in problems),
+                problems,
+            )
+
+    def test_invalid_size_and_scale_entries_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            iconset = root / "Apps/iOS/Assets.xcassets/AppIcon.appiconset"
+            iconset.mkdir(parents=True)
+            (iconset / "BadSize.png").write_bytes(make_png(1024, 1024, color_type=2))
+            (iconset / "BadScale.png").write_bytes(make_png(1024, 1024, color_type=2))
+            contents = {
+                "images": [
+                    {"filename": "BadSize.png", "idiom": "universal", "platform": "ios", "size": "1024pt", "scale": "1x"},
+                    {"filename": "BadScale.png", "idiom": "universal", "platform": "ios", "size": "1024x1024", "scale": "2"},
+                ],
+                "info": {"author": "xcode", "version": 1},
+            }
+            (iconset / "Contents.json").write_text(json.dumps(contents), encoding="utf-8")
+            problems = validator.validate_app_icons(root)
+            self.assertTrue(any("invalid size/scale for BadSize.png" in p for p in problems), problems)
+            self.assertTrue(any("invalid size/scale for BadScale.png" in p for p in problems), problems)
+
+    def test_missing_and_malformed_export_plist_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(validator.validate_export_options(root), ["Missing Apps/ExportOptions-AppStore.plist"])
+            (root / "Apps").mkdir()
+            (root / "Apps/ExportOptions-AppStore.plist").write_bytes(b"not a plist")
+            problems = validator.validate_export_options(root)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertTrue(problems[0].startswith("Invalid plist in Apps/ExportOptions-AppStore.plist:"), problems)
+
 
 if __name__ == "__main__":
     unittest.main()
