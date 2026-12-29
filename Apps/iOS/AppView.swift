@@ -251,8 +251,10 @@ struct AppView: View {
                 Spacer(minLength: 0)
             }
             .padding(.vertical, 4)
+            .contentShape(.rect)
         }
-        .accessibilityLabel(title)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Selects this playback destination")
     }
 
     private func playSample() {
