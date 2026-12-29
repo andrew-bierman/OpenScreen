@@ -13,10 +13,7 @@ final class BrowserLibrary {
 
     static func filter(_ records: [BrowserRecord], matching query: String) -> [BrowserRecord] {
         guard !query.isEmpty else { return records }
-        return records.filter { record in
-            record.title.localizedCaseInsensitiveContains(query)
-                || record.url.absoluteString.localizedCaseInsensitiveContains(query)
-        }
+        return records.filter { $0.matches(query: query) }
     }
 
     init(defaults: UserDefaults = .standard) {
