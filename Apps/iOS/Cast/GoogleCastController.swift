@@ -10,6 +10,8 @@ final class GoogleCastController: NSObject {
     private(set) var message: String?
     private(set) var phase: PlaybackPhase = .disconnected
     private(set) var queueCount = 0
+    private(set) var streamPosition: TimeInterval = 0
+    private(set) var streamDuration: TimeInterval = 0
     @ObservationIgnored private var started = false
     @ObservationIgnored private var client: GCKRemoteMediaClient?
     @ObservationIgnored private var requests: [ObjectIdentifier: GCKRequest] = [:]
@@ -46,6 +48,30 @@ final class GoogleCastController: NSObject {
     func pause() { command { $0.pause() } }
     func stop() { command { $0.stop() } }
     func next() { command { $0.queueNextItem() } }
+    /// The SDK reports status only when playback changes, so a visible scrubber asks for the position.
+    func refreshPosition() {
+        guard connected, let client else { return }
+        let position = client.approximateStreamPosition()
+        streamPosition = (position.isFinite && position >= 0) ? position : 0
+    }
+    func seek(to seconds: TimeInterval) {
+        guard seconds.isFinite, let client = readyClient() else { return }
+        seekClamped(to: seconds, client: client)
+    }
+    func skip(by delta: TimeInterval) {
+        guard delta.isFinite, let client = readyClient() else { return }
+        let current = client.approximateStreamPosition()
+        let base = current.isFinite ? current : 0
+        seekClamped(to: base + delta, client: client)
+    }
+    private func seekClamped(to seconds: TimeInterval, client: GCKRemoteMediaClient) {
+        let rawDuration = client.mediaStatus?.mediaInformation?.streamDuration
+        let duration: Double? = (rawDuration != nil && rawDuration!.isFinite && rawDuration! > 0) ? rawDuration : nil
+        let clamped = SeekBounds.clamped(seconds, duration: duration)
+        let options = GCKMediaSeekOptions()
+        options.interval = clamped
+        track(client.seek(with: options))
+    }
     func disconnect() {
         guard started else { return }
         _ = GCKCastContext.sharedInstance().sessionManager.endSessionAndStopCasting(false)
@@ -89,6 +115,8 @@ final class GoogleCastController: NSObject {
         connected = false
         phase = .disconnected
         queueCount = 0
+        streamPosition = 0
+        streamDuration = 0
     }
 
     private func refreshSession() {
@@ -103,8 +131,18 @@ final class GoogleCastController: NSObject {
     }
 
     private func update(_ status: GCKMediaStatus?) {
-        guard let status else { phase = .idle; queueCount = 0; return }
+        guard let status else {
+            phase = .idle
+            queueCount = 0
+            streamPosition = 0
+            streamDuration = 0
+            return
+        }
         queueCount = Int(status.queueItemCount)
+        let duration = status.mediaInformation?.streamDuration ?? 0
+        streamDuration = (duration.isFinite && duration > 0) ? duration : 0
+        let position = client?.approximateStreamPosition() ?? status.streamPosition
+        streamPosition = (position.isFinite && position >= 0) ? position : 0
         switch status.playerState {
         case .playing: phase = .playing
         case .paused: phase = .paused

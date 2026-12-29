@@ -62,6 +62,35 @@ struct PlaybackView: View {
                 }
             }
         }
+        .background { keyboardShortcutButtons }
+    }
+
+    private var keyboardShortcutButtons: some View {
+        Group {
+            Button("Play or Pause") { togglePlayPause() }
+                .keyboardShortcut(.space, modifiers: [])
+            Button("Skip Back 15 Seconds") { playback.skip(by: -15) }
+                .keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Skip Forward 15 Seconds") { playback.skip(by: 15) }
+                .keyboardShortcut(.rightArrow, modifiers: [])
+            Button("Close Now Playing") { dismiss() }
+                .keyboardShortcut(.escape, modifiers: [])
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0.001)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func togglePlayPause() {
+        if playback.player.timeControlStatus == .paused {
+            playback.player.play()
+            if playback.playbackRate != 1.0 {
+                playback.player.rate = playback.playbackRate
+            }
+        } else {
+            playback.player.pause()
+        }
     }
 
     private var liveStatusLabel: some View {
