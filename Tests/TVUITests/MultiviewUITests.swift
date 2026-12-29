@@ -197,16 +197,23 @@ final class MultiviewUITests: XCTestCase {
     }
 
     func testSubtitlesAndQueueCanBeChangedWithTheTVRemote() async throws {
+        // The receiver reads fixture subtitles only on a simulator, from its own loopback address.
+        #if targetEnvironment(simulator)
+        let hasLoopbackFixtures = true
+        #else
+        let hasLoopbackFixtures = false
+        #endif
+        try XCTSkipUnless(hasLoopbackFixtures, "Fixture subtitles load only on a simulator.")
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-port", "48765", "--fixture-subtitles"]
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["Ready to connect"].waitForExistence(timeout: 15))
+        let identity = try ephemeralSenderIdentity()
         let state = TVPeerState()
-        let channel = try await approvedChannel(app, state: state)
+        let channel = try await approvedChannel(app, identity: identity, state: state)
         defer { channel.cancel() }
 
-        // The receiver reads fixture subtitles only from this simulator's own loopback address.
         let tracks = try [("en", "English"), ("es", "Spanish")].map { language, label in
             ReceiverSubtitle(url: try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/captions-\(language).vtt")), language: language, label: label)
         }
@@ -235,6 +242,19 @@ final class MultiviewUITests: XCTestCase {
             state.status?.currentTitle == "Second" && state.status?.selectedSubtitle == 0
         }
         XCTAssertTrue(state.connected)
+
+        // The TV keeps at most eight phones in its Keychain, so each run removes the one it paired.
+        let pairedPhones = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Paired phones")).firstMatch
+        XCTAssertTrue(pairedPhones.waitForExistence(timeout: 5))
+        try select(pairedPhones, moving: .right)
+        let rowLabel = "Forget OpenScreen TV UI test (\(identity.fingerprint.prefix(6).uppercased()))"
+        let forget = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", rowLabel)).firstMatch
+        XCTAssertTrue(forget.waitForExistence(timeout: 5))
+        try select(forget, moving: .down)
+        let confirm = app.buttons["Forget Phone"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        try select(confirm, moving: .up)
+        try await waitUntil(stage: "Forgotten phone disconnects") { !state.connected }
     }
 
     func testApproveExternalSimulatorSender() async throws {
@@ -285,9 +305,9 @@ final class MultiviewUITests: XCTestCase {
     }
 
     /// Connects a phone over TLS and approves it with the remote. Returns once the TV reports its status.
-    private func approvedChannel(_ app: XCUIApplication, state: TVPeerState) async throws -> SecureReceiverChannel {
+    private func approvedChannel(_ app: XCUIApplication, identity: DeviceIdentity, state: TVPeerState) async throws -> SecureReceiverChannel {
         let requestID = UUID()
-        let parameters = SecureReceiverChannel.approvalParameters(identity: try ephemeralSenderIdentity())
+        let parameters = SecureReceiverChannel.approvalParameters(identity: identity)
         let channel = SecureReceiverChannel(connection: NWConnection(host: "127.0.0.1", port: 48765, using: parameters))
         channel.onState = { [weak channel] value in
             if value == "Connected" {
