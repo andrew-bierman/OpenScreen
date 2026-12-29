@@ -273,11 +273,7 @@ final class PlaybackController {
         }
     }
     private func updateActiveSubtitle(at seconds: Double) {
-        guard !subtitleCues.isEmpty, seconds.isFinite else {
-            activeSubtitleText = nil
-            return
-        }
-        activeSubtitleText = subtitleCues.first { seconds >= $0.startSeconds && seconds <= $0.endSeconds }?.text
+        activeSubtitleText = SubtitleConverter.activeCueText(at: seconds, in: subtitleCues)
     }
     func selectSubtitle(_ id: String?) {
         selectedSubtitleID = id
