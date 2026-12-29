@@ -38,6 +38,19 @@ import XCTest
         }
     }
 
+    private func openNewPrivateTab(_ app: XCUIApplication) {
+        let tabs = app.buttons["Tabs"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 10))
+        // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
+        tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let newPrivateTab = app.buttons["New Private Tab"]
+        if !newPrivateTab.waitForExistence(timeout: 10) {
+            tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(newPrivateTab.waitForExistence(timeout: 10))
+        }
+        newPrivateTab.tap()
+    }
+
     private func tap(_ button: XCUIElement) {
         XCTAssertTrue(button.waitForExistence(timeout: 10))
         button.tap()
@@ -111,8 +124,7 @@ import XCTest
     /// Plays a two-minute video from a private tab, next to one normal tab.
     private func launchWithPrivatePlayback() -> XCUIApplication {
         let app = launchWithVideo()
-        tap(app.buttons["Tabs"])
-        tap(app.buttons["New Private Tab"])
+        openNewPrivateTab(app)
         XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 10))
         openAddress("http://127.0.0.1:8765/long", in: app)
         let found = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
@@ -353,8 +365,7 @@ import XCTest
 
     func testPrivateTabIsLabeledAndCanClose() {
         let app = launchWithVideo()
-        tap(app.buttons["Tabs"])
-        tap(app.buttons["New Private Tab"])
+        openNewPrivateTab(app)
         XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Media: 0"].waitForExistence(timeout: 5))
         tap(app.buttons["Library"])
@@ -484,8 +495,7 @@ import XCTest
     func testAddressFieldHasRoomForAnAddress() {
         let app = launchWithVideo()
         assertAddressFieldHasRoom(app, "normal tab")
-        tap(app.buttons["Tabs"])
-        tap(app.buttons["New Private Tab"])
+        openNewPrivateTab(app)
         XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 10), "Private Browser nav bar did not appear")
         openAddress("http://127.0.0.1:8765/dynamic", in: app)
         XCTAssertTrue(
