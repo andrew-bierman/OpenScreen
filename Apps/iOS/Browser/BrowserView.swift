@@ -63,6 +63,7 @@ struct BrowserView<MiniControls: View>: View {
     @State private var activePanel: BrowserPanel?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var selected: BrowserTab { tabs.first(where: { $0.id == selectedID }) ?? tabs[0] }
     private var isCompactHeight: Bool { verticalSizeClass == .compact }
 
@@ -156,9 +157,9 @@ struct BrowserView<MiniControls: View>: View {
                                         .frame(width: 30, height: 30)
                                         .background((tab.isPrivate ? Color.purple : Color.blue).gradient, in: RoundedRectangle(cornerRadius: 8))
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(tab.title).font(.headline).lineLimit(1)
+                                        Text(tab.title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                                         if !tab.address.isEmpty {
-                                            Text(tab.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                            Text(tab.address).font(.caption).foregroundStyle(.secondary).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                                         }
                                     }
                                     Spacer()
