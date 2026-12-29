@@ -479,6 +479,127 @@ final class NativeReceiverModelTests: XCTestCase {
         XCTAssertFalse(model.hasControllerConflict)
     }
 
+    func testADroppedTVIsOneTapAwayWithoutApprovalOrPlayback() async throws {
+        var authority = try authorityWithThreeVideos()
+        var recorded: [ReceiverCommand] = []
+        let fixture = try await startRemote(tag: "reconnect", reportsQueue: true, authority: { authority },
+                                            update: { authority = $0 }, record: { recorded.append($0) })
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+        let fingerprint = try XCTUnwrap(model.selectedFingerprint)
+        XCTAssertFalse(model.canReconnect, "A connected TV has nothing to reconnect")
+        model.send(.pause)
+        try await waitUntil { recorded.contains(.pause) }
+
+        try await dropTV(fixture)
+        XCTAssertTrue(model.canReconnect)
+        XCTAssertEqual(model.lostTV?.name, fixture.name)
+        XCTAssertEqual(model.lostTV?.fingerprint, fingerprint)
+
+        try await returnTV(fixture)
+        let sentBefore = recorded.count
+        model.reconnect()
+        XCTAssertTrue(model.awaitingApproval)
+        XCTAssertFalse(model.canReconnect, "A second tap must not start another connection")
+        try await waitUntil { model.connected && recorded.count > sentBefore }
+        XCTAssertNil(fixture.server.pending, "A remembered TV must not ask for approval again")
+        XCTAssertTrue(recorded.dropFirst(sentBefore).allSatisfy { $0 == .status }, "Reconnecting may only ask for status")
+        XCTAssertNil(model.lostTV)
+        XCTAssertFalse(model.canReconnect)
+    }
+
+    func testReconnectFindsATVThatIsNoLongerSelected() async throws {
+        let fixture = try await startPlayingTV(tag: "reconnect-search")
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+        try await dropTV(fixture)
+        try await returnTV(fixture)
+        model.stopDiscovery()
+        model.destinations = []
+        model.selected = nil
+
+        model.reconnect()
+        XCTAssertFalse(model.awaitingApproval, "There is no TV to connect to until discovery finds it")
+        XCTAssertEqual(model.message, "Looking for \(fixture.name)…")
+        // Opening the receiver panel starts its own search, which must not end this one.
+        model.search()
+        XCTAssertEqual(model.message, "Looking for \(fixture.name)…")
+        try await waitUntil { model.connected }
+        XCTAssertNil(fixture.server.pending)
+        XCTAssertFalse(model.isFindingLostTV)
+    }
+
+    func testReconnectSaysWhenTheTVCannotBeFound() async throws {
+        let fixture = try await startPlayingTV(tag: "reconnect-missing")
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+        try await dropTV(fixture)
+        model.stopDiscovery()
+        model.destinations = []
+        model.selected = nil
+
+        model.reconnect()
+        try await waitUntil { model.message == "Could not find \(fixture.name). Check that it is on and on the same Wi-Fi." }
+        XCTAssertFalse(model.connected)
+        XCTAssertFalse(model.isFindingLostTV, "A TV that comes back later must not connect by itself")
+        XCTAssertTrue(model.canReconnect, "The person can try again")
+    }
+
+    func testDisconnectingOrForgettingTheTVEndsTheReconnectOffer() async throws {
+        let left = try await startPlayingTV(tag: "reconnect-left")
+        defer { left.model.cancelPairing(); left.model.stopDiscovery(); left.server.stop() }
+        try await dropTV(left)
+        XCTAssertTrue(left.model.canReconnect)
+        left.model.cancelPairing()
+        XCTAssertFalse(left.model.canReconnect)
+        left.model.reconnect()
+        XCTAssertFalse(left.model.awaitingApproval, "There is no TV to go back to")
+
+        let forgotten = try await startPlayingTV(tag: "reconnect-forgotten")
+        defer { forgotten.model.cancelPairing(); forgotten.model.stopDiscovery(); forgotten.server.stop() }
+        let fingerprint = try XCTUnwrap(forgotten.model.selectedFingerprint)
+        try await dropTV(forgotten)
+        forgotten.model.forgetTV(fingerprint: String(repeating: "f", count: 64))
+        XCTAssertTrue(forgotten.model.canReconnect, "Forgetting another TV leaves this one alone")
+        forgotten.model.forgetTV(fingerprint: fingerprint)
+        XCTAssertFalse(forgotten.model.canReconnect)
+    }
+
+    func testAPrivateSessionNeverOffersReconnect() async throws {
+        let fixture = try await startPlayingTV(tag: "reconnect-private")
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+        let url = try XCTUnwrap(URL(string: "https://example.org/private.mp4"))
+        model.send(.enqueue(url, title: "Private video", isPrivate: true), isPrivate: true)
+        XCTAssertTrue(model.hasPrivateSources)
+
+        try await dropTV(fixture)
+        XCTAssertNil(model.lostTV)
+        XCTAssertFalse(model.canReconnect)
+    }
+
+    private typealias RemoteFixture = (model: NativeReceiverModel, server: ReceiverApprovalServer, name: String)
+
+    private func startPlayingTV(tag: String) async throws -> RemoteFixture {
+        try await startConnectedConflictModel(tag: tag) { _, _, _ in (ReceiverStatus(phase: "Playing"), nil) }
+    }
+
+    /// Ends the connection from the TV's side and waits until discovery has noticed, so a later lookup cannot use a stale result.
+    private func dropTV(_ fixture: RemoteFixture) async throws {
+        fixture.server.stop()
+        try await waitUntil {
+            !fixture.model.connected && !fixture.model.destinations.contains { NativeReceiverModel.name($0) == fixture.name }
+        }
+    }
+
+    /// Starts the same TV again, with the same identity and saved phones.
+    private func returnTV(_ fixture: RemoteFixture) async throws {
+        fixture.server.start()
+        try await waitUntil {
+            fixture.server.isListening && fixture.model.destinations.contains { NativeReceiverModel.name($0) == fixture.name }
+        }
+    }
+
     /// A TV with a real session authority. `reportsQueue` false stands for a version from before item commands.
     private func startRemote(tag: String, reportsQueue: Bool, duration: @escaping () -> Double? = { 120 },
                              authority: @escaping () -> ReceiverSessionAuthority,
