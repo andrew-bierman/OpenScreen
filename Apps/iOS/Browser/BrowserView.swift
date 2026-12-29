@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import CastCore
 
 /// Asks the browser to show a page again. The ID makes repeated requests for one page distinct.
@@ -109,6 +110,24 @@ struct BrowserView<MiniControls: View>: View {
             // The owner of playback ends private sessions when the app leaves the foreground.
             if phase != .active && tabs.contains(where: \.isPrivate) { activePanel = nil }
         }
+        .background { keyboardShortcutButtons }
+    }
+
+    private var keyboardShortcutButtons: some View {
+        Group {
+            Button("Focus Address Bar") { focusAddressBar() }
+                .keyboardShortcut("l", modifiers: .command)
+            Button("New Tab") { addTab(isPrivate: false) }
+                .keyboardShortcut("t", modifiers: .command)
+            Button("Close Tab") { close(selected) }
+                .keyboardShortcut("w", modifiers: .command)
+            Button("Reload") { selected.reloadForDiscovery() }
+                .keyboardShortcut("r", modifiers: .command)
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0.001)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -376,5 +395,32 @@ struct BrowserView<MiniControls: View>: View {
             onPrivateSessionEnded()
         }
         selectedID = keepTab.id
+    }
+
+    private func focusAddressBar() {
+        activePanel = nil
+        Task { @MainActor in
+            await Task.yield()
+            let textFields = UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows)
+                .filter(\.isKeyWindow)
+                .flatMap { Self.findTextFields(in: $0) }
+            if let field = textFields.first {
+                field.becomeFirstResponder()
+                field.selectAll(nil)
+            }
+        }
+    }
+
+    private static func findTextFields(in view: UIView) -> [UITextField] {
+        var result: [UITextField] = []
+        if let field = view as? UITextField {
+            result.append(field)
+        }
+        for subview in view.subviews {
+            result.append(contentsOf: findTextFields(in: subview))
+        }
+        return result
     }
 }

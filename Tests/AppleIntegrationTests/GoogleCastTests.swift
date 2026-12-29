@@ -73,4 +73,28 @@ final class GoogleCastTests: XCTestCase {
         XCTAssertEqual(controller.message, "Private browsing sources cannot be sent through Google Cast.")
         controller.disconnect()
     }
+
+    func testDisconnectedSeekAndSkipDoNotCreateSessionsOrMutateState() {
+        let controller = GoogleCastController()
+        XCTAssertEqual(controller.streamPosition, 0)
+        XCTAssertEqual(controller.streamDuration, 0)
+
+        controller.seek(to: 30)
+        XCTAssertFalse(controller.connected)
+        XCTAssertEqual(controller.phase, .disconnected)
+        XCTAssertEqual(controller.message, "Connect to a Google Cast device first.")
+
+        controller.skip(by: 15)
+        XCTAssertEqual(controller.message, "Connect to a Google Cast device first.")
+
+        controller.skip(by: -15)
+        XCTAssertEqual(controller.message, "Connect to a Google Cast device first.")
+
+        // Non-finite inputs are ignored without changing state.
+        let controller2 = GoogleCastController()
+        controller2.seek(to: .nan)
+        XCTAssertNil(controller2.message)
+        controller2.skip(by: .infinity)
+        XCTAssertNil(controller2.message)
+    }
 }
