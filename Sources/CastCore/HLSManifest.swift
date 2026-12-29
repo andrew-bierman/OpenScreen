@@ -1,40 +1,104 @@
 import Foundation
+
 public enum HLSManifest {
+    private static let maxBytes = 2_000_000
+    private static let streamInfPrefix = "#EXT-X-STREAM-INF:"
+
     public static func variants(in text: String, relativeTo base: URL) -> [HLSVariant] {
-        guard text.utf8.count <= 2_000_000, text.drop(while: \.isWhitespace).starts(with: "#EXTM3U") else { return [] }
-        var attributes: String?
+        guard text.utf8.count <= maxBytes, text.drop(while: \.isWhitespace).starts(with: "#EXTM3U") else { return [] }
+        var pendingAttributes: (height: Int?, bandwidth: Int?)?
         var results: [HLSVariant] = []
         var seen: Set<URL> = []
-        for raw in text.split(whereSeparator: \.isNewline) {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("#EXT-X-STREAM-INF:") {
-                // None of the attributes read here are quoted, and a quoted string may contain text that looks like one.
-                attributes = line.split(separator: "\"", omittingEmptySubsequences: false).enumerated()
-                    .filter { $0.offset.isMultiple(of: 2) }.map(\.element).joined()
+
+        var lineStart = text.startIndex
+        while lineStart < text.endIndex {
+            let lineEnd = text[lineStart...].firstIndex(where: \.isNewline) ?? text.endIndex
+            let line = trimSpaces(text[lineStart..<lineEnd])
+            if lineEnd < text.endIndex {
+                lineStart = text.index(after: lineEnd)
+            } else {
+                lineStart = text.endIndex
+            }
+
+            if line.hasPrefix(streamInfPrefix) {
+                pendingAttributes = extractStreamAttributes(from: line.dropFirst(streamInfPrefix.count))
                 continue
             }
-            guard !line.hasPrefix("#"), !line.isEmpty, let info = attributes else { continue }
-            attributes = nil
-            guard let url = URL(string: line, relativeTo: base)?.absoluteURL, SafeURL.isNetworkMedia(url) else { continue }
-            func value(_ key: String) -> String? {
-                let target = key + "="
-                var search = info.startIndex..<info.endIndex
-                while let range = info.range(of: target, range: search) {
-                    let atBoundary = range.lowerBound == info.startIndex || {
-                        let prev = info[info.index(before: range.lowerBound)]
-                        return prev == ":" || prev == "," || prev.isWhitespace
-                    }()
-                    if atBoundary {
-                        return String(info[range.upperBound...].prefix(while: { $0 != "," }))
-                    }
-                    search = range.upperBound..<info.endIndex
-                }
-                return nil
+            guard !line.hasPrefix("#"), !line.isEmpty, let attrs = pendingAttributes else { continue }
+            pendingAttributes = nil
+            guard let url = URL(string: String(line), relativeTo: base)?.absoluteURL,
+                  SafeURL.isNetworkMedia(url) else { continue }
+            if seen.insert(url).inserted {
+                results.append(HLSVariant(url: url, height: attrs.height, bandwidth: attrs.bandwidth))
             }
-            let height = value("RESOLUTION").flatMap { Int($0.split(separator: "x").last ?? "") }
-            if seen.insert(url).inserted { results.append(HLSVariant(url: url, height: height, bandwidth: value("BANDWIDTH").flatMap(Int.init))) }
         }
         return results
     }
-    public static func isLive(_ text: String) -> Bool { text.contains("#EXTM3U") && text.contains("#EXTINF:") && !text.contains("#EXT-X-ENDLIST") }
+
+    public static func isLive(_ text: String) -> Bool {
+        text.contains("#EXTM3U") && text.contains("#EXTINF:") && !text.contains("#EXT-X-ENDLIST")
+    }
+
+    /// Single-pass attribute parser that skips quoted segments without allocating intermediate collections.
+    private static func extractStreamAttributes(from payload: Substring) -> (height: Int?, bandwidth: Int?) {
+        var height: Int?
+        var bandwidth: Int?
+        var cursor = payload.startIndex
+        let end = payload.endIndex
+
+        while cursor < end {
+            var inQuotes = false
+            let tokenStart = cursor
+            var eqIndex: Substring.Index?
+
+            while cursor < end {
+                let ch = payload[cursor]
+                if ch == "\"" {
+                    inQuotes.toggle()
+                } else if !inQuotes {
+                    if ch == "," {
+                        break
+                    }
+                    if ch == "=", eqIndex == nil {
+                        eqIndex = cursor
+                    }
+                }
+                cursor = payload.index(after: cursor)
+            }
+
+            if let eq = eqIndex {
+                let key = trimSpaces(payload[tokenStart..<eq])
+                let rawValue = trimSpaces(payload[payload.index(after: eq)..<cursor])
+                if bandwidth == nil, key == "BANDWIDTH" {
+                    bandwidth = Int(rawValue)
+                } else if height == nil, key == "RESOLUTION" {
+                    if let xIndex = rawValue.lastIndex(of: "x") {
+                        height = Int(rawValue[rawValue.index(after: xIndex)...])
+                    } else {
+                        height = Int(rawValue)
+                    }
+                }
+                if height != nil, bandwidth != nil {
+                    break
+                }
+            }
+
+            if cursor < end {
+                cursor = payload.index(after: cursor)
+            }
+        }
+
+        return (height, bandwidth)
+    }
+
+    private static func trimSpaces(_ slice: Substring) -> Substring {
+        guard let first = slice.firstIndex(where: { !$0.isWhitespace }) else { return slice[slice.endIndex...] }
+        var last = slice.endIndex
+        while last > first {
+            let prev = slice.index(before: last)
+            if !slice[prev].isWhitespace { break }
+            last = prev
+        }
+        return slice[first..<last]
+    }
 }
