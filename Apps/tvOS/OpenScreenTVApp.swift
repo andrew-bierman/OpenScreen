@@ -40,14 +40,15 @@ struct OpenScreenTVApp: App {
                                         .accessibilityIdentifier("receiverSubtitleOverlay")
                                 }
                             }
-                            if !host.pairedDevices.isEmpty {
+                            if !host.pairedDevices.isEmpty || TVPlaybackOptions.isNeeded(for: host) {
                                 let queueCount = host.sessionAuthority.queue.items.count
                                 let queuePosition = min(host.sessionAuthority.playbackIndex + 1, max(queueCount, 1))
                                 HStack(spacing: 16) {
-                                    if host.connectionMessage != "Ready to connect" {
+                                    if !host.pairedDevices.isEmpty, host.connectionMessage != "Ready to connect" {
                                         Label(host.connectionMessage, systemImage: "checkmark.shield.fill")
                                             .font(.callout.weight(.medium))
                                             .foregroundStyle(.secondary)
+                                            .lineLimit(1)
                                     }
                                     if queueCount > 1 {
                                         Label("Video \(queuePosition) of \(queueCount)", systemImage: "list.bullet.rectangle")
@@ -55,11 +56,18 @@ struct OpenScreenTVApp: App {
                                             .foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    pairedPhonesMenu
+                                    // The controls keep their full width. A long message is shortened instead.
+                                    TVPlaybackOptions(host: host)
+                                        .layoutPriority(1)
+                                    if !host.pairedDevices.isEmpty {
+                                        pairedPhonesMenu
+                                            .layoutPriority(1)
+                                    }
                                 }
                                 .padding(.horizontal, 24)
                                 .padding(.vertical, 10)
                                 .openScreenGlassSurface(in: Capsule(), includeLegacyRim: true)
+                                .focusSection()
                             }
                         }
                         .padding(40)
