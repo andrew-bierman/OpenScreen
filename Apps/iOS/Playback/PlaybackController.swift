@@ -10,6 +10,7 @@ final class PlaybackController {
     private(set) var availableSubtitles: [SubtitleTrack] = []
     private(set) var selectedSubtitleID: String?
     private(set) var activeSubtitleText: String?
+    private(set) var subtitleError: String?
     private(set) var orderedVariants: [HLSVariant] = []
     private(set) var qualityPreference: HLSQualityPreference = .auto
     private(set) var liveSeekWindow: LiveSeekWindow?
@@ -96,7 +97,7 @@ final class PlaybackController {
                             guard self.player.currentItem === item else { return }
                         }
                     }
-                    self.queue.setPhase(.playing)
+                    self.queue.setPhase(shouldPlay ? .playing : .paused)
                     self.updateLiveState()
                     if shouldPlay && self.player.timeControlStatus == .paused {
                         self.player.play()
@@ -235,26 +236,38 @@ final class PlaybackController {
             Task { @MainActor in
                 guard let self else { return }
                 let seconds = time.seconds
-                if !self.subtitleCues.isEmpty {
-                    self.activeSubtitleText = self.subtitleCues.first { seconds >= $0.startSeconds && seconds <= $0.endSeconds }?.text
-                }
+                self.updateActiveSubtitle(at: seconds)
                 if self.player.currentItem?.duration.isIndefinite == true {
                     self.updateLiveState()
                 }
             }
         }
     }
+    private func updateActiveSubtitle(at seconds: Double) {
+        guard !subtitleCues.isEmpty, seconds.isFinite else {
+            activeSubtitleText = nil
+            return
+        }
+        activeSubtitleText = subtitleCues.first { seconds >= $0.startSeconds && seconds <= $0.endSeconds }?.text
+    }
     func selectSubtitle(_ id: String?) {
         selectedSubtitleID = id
+        subtitleError = nil
         clearSubtitles()
         guard let id, let track = availableSubtitles.first(where: { $0.id == id }) else { return }
         ensureTimeObserver()
         subtitleTask = Task { [weak self] in
-            guard let text = try? await SubtitleSource.text(from: track.url),
-                  let cues = try? SubtitleConverter.cues(from: text, format: track.format),
-                  !Task.isCancelled
-            else { return }
-            self?.subtitleCues = cues
+            do {
+                let text = try await SubtitleSource.text(from: track.url)
+                let cues = try SubtitleConverter.cues(from: text, format: track.format)
+                guard !Task.isCancelled, let self, self.selectedSubtitleID == id else { return }
+                self.subtitleCues = cues
+                self.updateActiveSubtitle(at: self.player.currentTime().seconds)
+            } catch {
+                guard !Task.isCancelled, let self, self.selectedSubtitleID == id else { return }
+                self.selectedSubtitleID = nil
+                self.subtitleError = "Subtitles could not be loaded for this track."
+            }
         }
     }
     private func clearSubtitles() {
@@ -270,6 +283,7 @@ final class PlaybackController {
         }
     }
     private func failed() {
+        recovery.cancel()
         player.pause()
         // Judged only after a failure, so a wrong device clock cannot block a link that still works.
         let expired = queue.current.map { source in
@@ -296,6 +310,7 @@ final class PlaybackController {
         resetQualityAndLiveState()
         availableSubtitles = []
         selectedSubtitleID = nil
+        subtitleError = nil
         player.pause(); player.replaceCurrentItem(with: nil)
         statusObservation = nil; seekableRangesObservation = nil; endTask?.cancel(); failTask?.cancel()
         queue.clear()

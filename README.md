@@ -1,6 +1,6 @@
 # OpenScreen
 
-OpenScreen is an open-source browser for iPhone and iPad that finds the video on a web page and sends it to your TV. Play it locally, over AirPlay, or on the OpenScreen receiver app for Apple TV.
+OpenScreen is a private, open-source browser for iPhone and iPad that finds video on any web page and lets you watch it on your device, over AirPlay, or on your Apple TV with the OpenScreen TV receiver.
 
 Early build. Not on the App Store yet — build from source.
 

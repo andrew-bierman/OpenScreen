@@ -37,7 +37,16 @@ struct TVNowPlayingSection: View {
             if hasVideo, !status.isMultiview {
                 Button("Retry current source", systemImage: "arrow.clockwise") { model.send(.retryCurrent) }
             }
-            if let tracks = status.subtitles, !tracks.isEmpty, status.supportsItemCommands, !status.isMultiview { subtitlePicker(tracks) }
+            if let tracks = status.subtitles, !tracks.isEmpty, status.supportsItemCommands, !status.isMultiview {
+                SubtitlePickerRow(
+                    tracks: tracks,
+                    selected: status.selectedSubtitle,
+                    currentID: status.currentID
+                ) { index, itemID in
+                    model.send(.selectSubtitle(index, itemID: itemID))
+                }
+                .equatable()
+            }
             if hasVideo || status.queueCount > 0 {
                 Button(role: .destructive) { confirmStop = true } label: {
                     // In a form, only the text takes the destructive color.
@@ -141,23 +150,6 @@ struct TVNowPlayingSection: View {
         .accessibilityLabel(title)
     }
 
-    private func subtitlePicker(_ tracks: [ReceiverSubtitleLabel]) -> some View {
-        let options = tracks.enumerated().map { index, track -> SteadyPicker<Int?>.Option in
-            .init(label: "\(track.label) (\(track.language))", value: index)
-        }
-        let currentID = status.currentID
-        return SteadyPicker<Int?>(
-            title: "Subtitles on TV",
-            options: [.init(label: "Off", value: nil)] + options,
-            selection: status.selectedSubtitle,
-            onSelect: { [model] index in
-                if let currentID { model.send(.selectSubtitle(index, itemID: currentID)) }
-            }
-        )
-        .equatable()
-        .id(currentID)
-    }
-
     static func clock(_ seconds: Double) -> String {
         Duration.seconds(seconds.rounded(.down))
             .formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
@@ -166,5 +158,31 @@ struct TVNowPlayingSection: View {
     static func spoken(_ seconds: Double) -> String {
         Duration.seconds(seconds.rounded(.down))
             .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+    }
+}
+
+/// Isolated `Equatable` row so 1-second playback clock ticks do not rebuild the `Picker` menu while it is open.
+private struct SubtitlePickerRow: View, Equatable {
+    let tracks: [ReceiverSubtitleLabel]
+    let selected: Int?
+    let currentID: UUID?
+    let onSelect: (Int?, UUID) -> Void
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.tracks == rhs.tracks && lhs.selected == rhs.selected && lhs.currentID == rhs.currentID
+    }
+
+    var body: some View {
+        Picker("Subtitles on TV", selection: Binding(
+            get: { selected },
+            set: { index in
+                if let id = currentID { onSelect(index, id) }
+            }
+        )) {
+            Text("Off").tag(Int?.none)
+            ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
+                Text("\(track.label) (\(track.language))").tag(Int?.some(index))
+            }
+        }
     }
 }

@@ -65,13 +65,19 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         try waitForProgress(status, "Resume", item: first)
 
         let subtitles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subtitles on TV'")).firstMatch
-        press(subtitles, in: app)
         let spanish = app.buttons["Spanish (es)"]
-        XCTAssertTrue(spanish.waitForExistence(timeout: 10))
-        // Longer than the second between two TV updates: one that rebuilds the open menu drops the touch.
-        spanish.press(forDuration: 1.2)
         let chosen = app.buttons.matching(NSPredicate(
             format: "label BEGINSWITH 'Subtitles on TV' AND (label CONTAINS 'Spanish' OR value CONTAINS 'Spanish')")).firstMatch
+        for _ in 0..<3 where !chosen.exists {
+            press(subtitles, in: app)
+            guard spanish.waitForExistence(timeout: 10) else { continue }
+            let hittable = NSPredicate(format: "exists == true AND isHittable == true")
+            let ready = XCTNSPredicateExpectation(predicate: hittable, object: spanish)
+            if XCTWaiter.wait(for: [ready], timeout: 5) == .completed, spanish.isHittable {
+                spanish.tap()
+                if waitForExistence(chosen, timeout: 10) { break }
+            }
+        }
         XCTAssertTrue(waitForExistence(chosen, timeout: 20), "The TV did not confirm the chosen subtitles")
         attach(app, "Spanish subtitles chosen")
 
@@ -88,10 +94,13 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         XCTAssertTrue(queueRow(3, in: app).isSelected)
         attach(app, "Third video from the queue")
 
-        reveal(queueRow(2, in: app), in: app)
-        queueRow(2, in: app).swipeLeft()
         let remove = app.buttons["Remove Remote video 2 from TV queue"]
-        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        for _ in 0..<3 where !remove.exists {
+            reveal(queueRow(2, in: app), in: app)
+            queueRow(2, in: app).swipeLeft()
+            if waitForExistence(remove, timeout: 10) { break }
+        }
+        XCTAssertTrue(remove.exists, "Swiping queue row 2 did not reveal Remove button")
         remove.tap()
         reveal(app.staticTexts["2 items in TV queue"], in: app)
         try waitForProgress(status, "The third video keeps playing after a removal", item: third)
@@ -230,10 +239,10 @@ final class CoordinatedPlaybackUITests: XCTestCase {
 
     // Existence waits used around approval/discovery share the status poll's stall tolerance:
     // a slow accessibility query extends the deadline (beyond a 1 s allowance) instead of
-    // consuming the whole wait, with a 120 s overall cap.
+    // consuming the whole wait, with at least a 60 s stall-recovery headroom over `timeout`.
     private func waitForExistence(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
         var deadline = Date().addingTimeInterval(timeout)
-        let overallDeadline = Date().addingTimeInterval(120)
+        let overallDeadline = Date().addingTimeInterval(max(120, timeout + 60))
         repeat {
             let readStarted = Date()
             if element.exists { return true }

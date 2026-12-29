@@ -2,9 +2,24 @@
   "bundle_id": "com.biermancollective.openscreen.app",
   "version": "project.yml",
   "metadata_doc": "docs/STORE-MATERIALS-DRAFT.md",
+  "screenshots_dir": "docs/app-store/screenshots",
+  "primary_category": "UTILITIES",
+  "free_pricing": true,
+  "age_rating": {
+    "preset": "4+"
+  },
+  "review": {
+    "demo_account_required": false
+  },
   "metadata": {
+    "subtitle": {
+      "field": "Subtitle",
+      "within": "iPhone and iPad platform (draft copy for the universal record)"
+    },
+    "copyright": "\u00a9 2026 Bierman Collective LLC",
     "privacy_url": "https://biermancollective.com/privacy-policy",
-    "support_url": "https://github.com/andrew-bierman/OpenScreen/issues"
+    "support_url": "https://github.com/andrew-bierman/OpenScreen/issues",
+    "privacy_policy_text": "OpenScreen does not collect, store, or share personal data. Full privacy policy: https://biermancollective.com/privacy-policy"
   },
   "platforms": {
     "ios": {
@@ -38,5 +53,6 @@
         "tvos": "APP_APPLE_TV"
       }
     }
-  }
+  },
+  "content_rights": "DOES_NOT_USE_THIRD_PARTY_CONTENT"
 }
