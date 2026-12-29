@@ -18,6 +18,8 @@ def png_info(path: Path) -> tuple[int, int, int]:
     data = path.read_bytes()
     if len(data) < 26 or data[:8] != PNG_SIGNATURE or data[12:16] != b"IHDR":
         raise ValueError(f"Not a valid PNG file: {path}")
+    if struct.unpack(">I", data[8:12])[0] != 13:
+        raise ValueError(f"Not a valid PNG file: {path} (IHDR chunk length is not 13)")
     width, height, _bit_depth, color_type = struct.unpack(">IIBB", data[16:26])
     return width, height, color_type
 
@@ -31,6 +33,8 @@ def validate_asc_submit(root: Path) -> list[str]:
         asc = json.loads(asc_path.read_text(encoding="utf-8"))
     except ValueError as err:
         return [f"Invalid JSON in .github/asc-submit.json: {err}"]
+    if not isinstance(asc, dict):
+        return [f"Invalid .github/asc-submit.json: expected a JSON object, got {type(asc).__name__}"]
 
     bundle_id = str(asc.get("bundle_id") or "").strip()
     project_yml = root / "project.yml"
@@ -46,19 +50,28 @@ def validate_asc_submit(root: Path) -> list[str]:
     if not str(asc.get("content_rights") or "").strip():
         problems.append("asc-submit.json: missing content_rights")
 
-    if not str((asc.get("age_rating") or {}).get("preset") or "").strip():
+    age_rating = asc.get("age_rating") or {}
+    if not isinstance(age_rating, dict):
+        problems.append("asc-submit.json: age_rating must be an object")
+    elif not str(age_rating.get("preset") or "").strip():
         problems.append("asc-submit.json: missing age_rating.preset")
 
     metadata = asc.get("metadata") or {}
+    if not isinstance(metadata, dict):
+        problems.append("asc-submit.json: metadata must be an object")
+        metadata = {}
     for url_field in ("privacy_url", "support_url"):
         val = metadata.get(url_field)
         if isinstance(val, str) and not val.startswith("https://"):
             problems.append(f"asc-submit.json: metadata.{url_field} must start with https://")
 
     platforms = asc.get("platforms") or {}
-    for platform in ("ios", "tvos"):
-        if platform not in platforms:
-            problems.append(f"asc-submit.json: missing platform {platform!r}")
+    if not isinstance(platforms, dict):
+        problems.append("asc-submit.json: platforms must be an object")
+    else:
+        for platform in ("ios", "tvos"):
+            if platform not in platforms:
+                problems.append(f"asc-submit.json: missing platform {platform!r}")
 
     return problems
 
@@ -73,13 +86,20 @@ def validate_app_icons(root: Path) -> list[str]:
         contents = json.loads(contents_path.read_text(encoding="utf-8"))
     except ValueError as err:
         return [f"Invalid JSON in AppIcon Contents.json: {err}"]
+    if not isinstance(contents, dict):
+        return [f"Invalid AppIcon Contents.json: expected a JSON object, got {type(contents).__name__}"]
 
     images = contents.get("images") or []
+    if not isinstance(images, list):
+        return ["AppIcon Contents.json: images must be a list"]
     if not images:
         return ["AppIcon Contents.json has no image entries"]
 
     referenced: set[str] = set()
     for entry in images:
+        if not isinstance(entry, dict):
+            problems.append(f"AppIcon entry is not an object: {entry!r}")
+            continue
         filename = entry.get("filename")
         if not filename:
             problems.append(f"AppIcon entry missing filename: {entry}")
@@ -127,6 +147,8 @@ def validate_export_options(root: Path) -> list[str]:
         plist = plistlib.loads(export_plist.read_bytes())
     except Exception as err:  # noqa: BLE001
         return [f"Invalid plist in Apps/ExportOptions-AppStore.plist: {err}"]
+    if not isinstance(plist, dict):
+        return [f"Invalid Apps/ExportOptions-AppStore.plist: expected a dict, got {type(plist).__name__}"]
     if plist.get("method") != "app-store-connect":
         return [f"Apps/ExportOptions-AppStore.plist: expected method 'app-store-connect', got {plist.get('method')!r}"]
     return []
