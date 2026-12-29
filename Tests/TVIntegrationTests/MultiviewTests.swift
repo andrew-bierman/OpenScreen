@@ -517,4 +517,29 @@ final class MultiviewTests: XCTestCase {
         XCTAssertFalse(host.multiview.isActive)
         XCTAssertNil(host.status().tiles)
     }
+
+    func testCycleAudioWrapsAroundTiles() throws {
+        let playback = MultiviewPlayback()
+        defer { playback.exit(preservingQueuePlayer: false) }
+
+        playback.cycleAudio()
+        XCTAssertNil(playback.audioFocusID)
+
+        let first = MultiviewTile(url: try source("cycle-1"), title: "One")
+        playback.add(url: try source("cycle-2"), title: "Two", primary: first)
+        playback.add(url: try source("cycle-3"), title: "Three", primary: first)
+        XCTAssertEqual(playback.tiles.count, 3)
+        XCTAssertEqual(playback.audioFocusID, playback.tiles[0].id)
+
+        playback.cycleAudio()
+        XCTAssertEqual(playback.audioFocusID, playback.tiles[1].id)
+        XCTAssertFalse(playback.tiles[1].player.isMuted)
+        XCTAssertTrue(playback.tiles[0].player.isMuted)
+
+        playback.cycleAudio()
+        XCTAssertEqual(playback.audioFocusID, playback.tiles[2].id)
+
+        playback.cycleAudio()
+        XCTAssertEqual(playback.audioFocusID, playback.tiles[0].id)
+    }
 }

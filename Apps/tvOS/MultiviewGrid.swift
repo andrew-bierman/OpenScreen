@@ -56,6 +56,9 @@ struct MultiviewGrid: View {
 
     @ViewBuilder
     private var transportControls: some View {
+        if playback.tiles.count > 1 {
+            Button("Cycle Audio", systemImage: "speaker.wave.2") { playback.cycleAudio() }
+        }
         Button("Play all", systemImage: "play.fill") { playback.play() }
             .accessibilityHint("Plays all multiview streams")
         Button("Pause all", systemImage: "pause.fill") { playback.pause() }
@@ -107,6 +110,10 @@ struct MultiviewGrid: View {
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
+                    .openScreenGlassSurface(
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous),
+                        includeLegacyRim: true
+                    )
                     .accessibilityLabel("\(tile.title), \(status.message ?? status.phase), \(isAudioSelected ? "Audio selected" : "Audio muted")")
                 }
             }
