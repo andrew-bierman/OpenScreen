@@ -22,6 +22,15 @@ public enum SourceExpiry {
         return plausibleSeconds.contains(seconds) ? Date(timeIntervalSince1970: seconds) : nil
     }
 
+    private static let presignedDateLock = NSLock()
+    private static let presignedDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        return formatter
+    }()
+
     /// S3 and Google Cloud Storage sign a start date and a lifetime in seconds.
     private static func presigned(prefix: String, in items: [URLQueryItem]) -> Date? {
         func value(_ name: String) -> String? {
@@ -29,10 +38,6 @@ public enum SourceExpiry {
         }
         guard let date = value("date"), let lifetime = value("expires").flatMap({ TimeInterval($0) }),
               lifetime.isFinite, lifetime > 0 else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        return formatter.date(from: date)?.addingTimeInterval(lifetime)
+        return presignedDateLock.withLock { presignedDateFormatter.date(from: date) }?.addingTimeInterval(lifetime)
     }
 }

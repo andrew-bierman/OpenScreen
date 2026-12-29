@@ -12,6 +12,11 @@ struct BrowserLibraryView: View {
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 24
     @State private var detent: PresentationDetent = .large
     @State private var confirmClearHistory = false
+    @State private var searchText = ""
+
+    private var trimmedQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var filteredBookmarks: [BrowserRecord] { BrowserLibrary.filter(library.bookmarks, matching: trimmedQuery) }
+    private var filteredHistory: [BrowserRecord] { BrowserLibrary.filter(library.history, matching: trimmedQuery) }
 
     var body: some View {
         NavigationStack {
@@ -28,42 +33,49 @@ struct BrowserLibraryView: View {
                     Text("Saved addresses omit fragments and query strings to protect session tokens, except video and playlist IDs on YouTube. Private pages are never saved.")
                 }
 
-                Section("Bookmarks") {
-                    if library.bookmarks.isEmpty {
-                        Text("No bookmarks yet")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(library.bookmarks) { record in
-                            recordRow(record, icon: "bookmark.fill", tint: .blue)
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button("Delete", systemImage: "trash", role: .destructive) {
-                                        library.removeBookmark(id: record.id)
+                if !trimmedQuery.isEmpty && filteredBookmarks.isEmpty && filteredHistory.isEmpty {
+                    ContentUnavailableView.search(text: trimmedQuery)
+                } else {
+                    Section("Bookmarks") {
+                        if filteredBookmarks.isEmpty {
+                            Text(trimmedQuery.isEmpty ? "No bookmarks yet" : "No matching bookmarks")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(filteredBookmarks) { record in
+                                recordRow(record, icon: "bookmark.fill", tint: .blue)
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        Button("Delete", systemImage: "trash", role: .destructive) {
+                                            library.removeBookmark(id: record.id)
+                                        }
+                                        .accessibilityLabel("Delete bookmark \(displayTitle(for: record))")
                                     }
-                                    .accessibilityLabel("Delete bookmark \(displayTitle(for: record))")
-                                }
+                            }
                         }
                     }
-                }
 
-                Section("History") {
-                    if !library.history.isEmpty {
-                        Button("Clear History", systemImage: "trash", role: .destructive) { confirmClearHistory = true }
-                            .accessibilityHint("Asks before deleting all browsing history")
-                        ForEach(library.history) { record in
-                            recordRow(record, icon: "clock", tint: .secondary)
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button("Delete", systemImage: "trash", role: .destructive) {
-                                        library.removeHistoryItem(id: record.id)
+                    Section("History") {
+                        if !filteredHistory.isEmpty {
+                            if trimmedQuery.isEmpty {
+                                Button("Clear History", systemImage: "trash", role: .destructive) { confirmClearHistory = true }
+                                    .accessibilityHint("Asks before deleting all browsing history")
+                            }
+                            ForEach(filteredHistory) { record in
+                                recordRow(record, icon: "clock", tint: .secondary)
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        Button("Delete", systemImage: "trash", role: .destructive) {
+                                            library.removeHistoryItem(id: record.id)
+                                        }
+                                        .accessibilityLabel("Delete history item \(displayTitle(for: record))")
                                     }
-                                    .accessibilityLabel("Delete history item \(displayTitle(for: record))")
-                                }
+                            }
+                        } else {
+                            Text(trimmedQuery.isEmpty ? "No recent history" : "No matching history")
+                                .foregroundStyle(.secondary)
                         }
-                    } else {
-                        Text("No recent history")
-                            .foregroundStyle(.secondary)
                     }
                 }
             }
+            .searchable(text: $searchText, prompt: "Search bookmarks and history")
             .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
