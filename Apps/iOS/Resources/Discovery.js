@@ -92,8 +92,24 @@
     return originalOpen.apply(this, args);
   };
   let scheduled = false;
+  let mutationQueued = false;
   const schedule = () => { if (!scheduled) { scheduled = true; setTimeout(() => { scheduled = false; scan(); }, 100); } };
-  new MutationObserver(schedule).observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'type']});
+  const scheduleMutation = () => {
+    if (mutationQueued || scheduled) return;
+    mutationQueued = true;
+    const flushMutation = () => {
+      mutationQueued = false;
+      schedule();
+    };
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(flushMutation);
+    } else if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(flushMutation);
+    } else {
+      flushMutation();
+    }
+  };
+  new MutationObserver(scheduleMutation).observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'type']});
   ['loadedmetadata', 'play', 'durationchange'].forEach(event => document.addEventListener(event, schedule, true));
   try { new PerformanceObserver(list => list.getEntries().slice(-100).forEach(entry => hint(entry.name, '', 'Resource timing hint'))).observe({type: 'resource', buffered: true}); } catch {}
   document.addEventListener('encrypted', () => reportLimitation('Encrypted media cannot be exported. Use the licensed player.'), true);

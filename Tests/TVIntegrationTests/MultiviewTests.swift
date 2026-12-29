@@ -542,4 +542,45 @@ final class MultiviewTests: XCTestCase {
         playback.cycleAudio()
         XCTAssertEqual(playback.audioFocusID, playback.tiles[0].id)
     }
+
+    func testCycleExpandedWrapsForwardAndBackwardAndIgnoresGridMode() throws {
+        let playback = MultiviewPlayback()
+        defer { playback.exit(preservingQueuePlayer: false) }
+
+        playback.cycleExpanded()
+        XCTAssertNil(playback.expandedTileID)
+        XCTAssertNil(playback.expandedTile)
+
+        let first = MultiviewTile(url: try source("expand-1"), title: "One")
+        playback.add(url: try source("expand-2"), title: "Two", primary: first)
+        playback.add(url: try source("expand-3"), title: "Three", primary: first)
+        XCTAssertEqual(playback.tiles.count, 3)
+        XCTAssertEqual(playback.audioFocusTile?.id, playback.tiles[0].id)
+        XCTAssertEqual(playback.tileIndex(of: playback.tiles[2].id), 2)
+
+        // Calling cycleExpanded in grid mode leaves expandedTileID nil.
+        playback.cycleExpanded()
+        XCTAssertNil(playback.expandedTileID)
+
+        playback.expand(playback.tiles[0].id)
+        XCTAssertEqual(playback.expandedTile?.id, playback.tiles[0].id)
+
+        playback.cycleExpanded()
+        XCTAssertEqual(playback.expandedTileID, playback.tiles[1].id)
+        XCTAssertTrue(playback.hasPendingResumeChecks)
+
+        playback.cycleExpanded()
+        XCTAssertEqual(playback.expandedTileID, playback.tiles[2].id)
+
+        playback.cycleExpanded()
+        XCTAssertEqual(playback.expandedTileID, playback.tiles[0].id)
+
+        playback.cycleExpanded(forward: false)
+        XCTAssertEqual(playback.expandedTileID, playback.tiles[2].id)
+
+        playback.togglePlayPause()
+        XCTAssertTrue(playback.isUserPaused)
+        playback.togglePlayPause()
+        XCTAssertFalse(playback.isUserPaused)
+    }
 }
