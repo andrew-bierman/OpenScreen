@@ -4,6 +4,7 @@ import AVKit
 struct MultiviewGrid: View {
     let playback: MultiviewPlayback
     let onExit: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 20) {
@@ -93,14 +94,15 @@ struct MultiviewGrid: View {
                     HStack(spacing: 12) {
                         Image(systemName: isAudioSelected ? "speaker.wave.2.fill" : "speaker.slash.fill")
                             .foregroundStyle(isAudioSelected ? Color.accentColor : Color.secondary)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(tile.title)
                                 .font(.headline)
-                                .lineLimit(1)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                             Text(status.message ?? status.phase)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                         }
                     }
                     .padding(.horizontal, 18)
