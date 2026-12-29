@@ -366,6 +366,7 @@ struct BrowserView<MiniControls: View>: View {
     }
 
     private func closeOtherTabs(keeping keepTab: BrowserTab) {
+        guard tabs.contains(where: { $0.id == keepTab.id }) else { return }
         let hadPrivate = tabs.contains(where: \.isPrivate)
         for tab in tabs where tab.id != keepTab.id {
             tab.close()
