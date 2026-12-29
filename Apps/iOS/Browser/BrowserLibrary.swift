@@ -8,6 +8,16 @@ final class BrowserLibrary {
     private let defaults: UserDefaults
     /// Bookmarks have no limit: the person chose to keep each one.
     private static let historyLimit = 200
+    private static let encoder = JSONEncoder()
+    private static let decoder = JSONDecoder()
+
+    static func filter(_ records: [BrowserRecord], matching query: String) -> [BrowserRecord] {
+        guard !query.isEmpty else { return records }
+        return records.filter { record in
+            record.title.localizedCaseInsensitiveContains(query)
+                || record.url.absoluteString.localizedCaseInsensitiveContains(query)
+        }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -26,7 +36,7 @@ final class BrowserLibrary {
         guard let record = BrowserRecord(url: url, title: title) else { return }
         bookmarks.removeAll { $0.url == record.url }
         bookmarks.insert(record, at: 0)
-        save()
+        saveBookmarks()
     }
 
     func visited(_ tab: BrowserTab) {
@@ -46,7 +56,7 @@ final class BrowserLibrary {
         guard let record = BrowserRecord(url: url, title: title), !record.title.isEmpty,
               let index = history.firstIndex(where: { $0.url == record.url && $0.title.isEmpty }) else { return }
         history[index] = record
-        save()
+        saveHistory()
     }
 
     func visited(url: URL, title: String) {
@@ -54,30 +64,33 @@ final class BrowserLibrary {
         history.removeAll { $0.url == record.url }
         history.insert(record, at: 0)
         history = Array(history.prefix(Self.historyLimit))
-        save()
+        saveHistory()
     }
 
     func removeBookmark(id: UUID) {
         let count = bookmarks.count
         bookmarks.removeAll { $0.id == id }
-        if bookmarks.count != count { save() }
+        if bookmarks.count != count { saveBookmarks() }
     }
 
     func removeHistoryItem(id: UUID) {
         let count = history.count
         history.removeAll { $0.id == id }
-        if history.count != count { save() }
+        if history.count != count { saveHistory() }
     }
 
-    func clearHistory() { history = []; save() }
+    func clearHistory() { history = []; saveHistory() }
 
-    private func save() {
-        defaults.set(try? JSONEncoder().encode(bookmarks), forKey: "browser.bookmarks")
-        defaults.set(try? JSONEncoder().encode(history), forKey: "browser.history")
+    private func saveBookmarks() {
+        defaults.set(try? Self.encoder.encode(bookmarks), forKey: "browser.bookmarks")
+    }
+
+    private func saveHistory() {
+        defaults.set(try? Self.encoder.encode(history), forKey: "browser.history")
     }
 
     private static func read(_ key: String, defaults: UserDefaults) -> [BrowserRecord] {
-        guard let data = defaults.data(forKey: key), let entries = try? JSONDecoder().decode([StoredEntry].self, from: data) else { return [] }
+        guard let data = defaults.data(forKey: key), let entries = try? Self.decoder.decode([StoredEntry].self, from: data) else { return [] }
         return entries.compactMap(\.record)
     }
 
