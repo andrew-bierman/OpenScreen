@@ -11,16 +11,11 @@ struct MultiviewGrid: View {
                 Group {
                     tile(expanded, expanded: true)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    HStack(spacing: 20) {
+                    transportBar {
                         Button("Return to grid", systemImage: "rectangle.grid.2x2") { playback.restoreGrid() }
                             .accessibilityHint("Shows all multiview streams")
                         transportControls
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 12)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .frame(maxWidth: .infinity)
-                    .focusSection()
                 }
                 // Back returns to the grid. In the grid it keeps the system behaviour.
                 .onExitCommand { playback.restoreGrid() }
@@ -40,16 +35,22 @@ struct MultiviewGrid: View {
                         }
                     }
                 }
-                HStack(spacing: 20) {
+                transportBar {
                     transportControls
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
-                .background(.ultraThinMaterial, in: Capsule())
-                .frame(maxWidth: .infinity)
-                .focusSection()
             }
         }
+    }
+
+    private func transportBar<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 20) {
+            content()
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+        .openScreenGlassSurface(in: Capsule())
+        .frame(maxWidth: .infinity)
+        .focusSection()
     }
 
     @ViewBuilder

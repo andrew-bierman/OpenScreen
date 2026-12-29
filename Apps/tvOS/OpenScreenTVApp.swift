@@ -125,18 +125,7 @@ struct OpenScreenTVApp: App {
             }
             .padding(.horizontal, 64)
             .padding(.vertical, 52)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 36))
-            .overlay {
-                RoundedRectangle(cornerRadius: 36)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1.25
-                    )
-            }
+            .openScreenGlassSurface(in: RoundedRectangle(cornerRadius: 36), includeLegacyRim: true)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("receiverReadyScreen")
 
@@ -172,7 +161,7 @@ struct OpenScreenTVApp: App {
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 12)
-            .background(.ultraThinMaterial, in: Capsule())
+            .openScreenGlassSurface(in: Capsule())
             .frame(maxWidth: .infinity)
             .focusSection()
         }
