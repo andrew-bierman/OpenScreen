@@ -9,43 +9,28 @@ struct BoundaryEdgeCaseTests {
 
     // MARK: - ReceiverWireLimit
 
-    @Test func receiverWireLimitEnforcesExactEnvelopeBudget() {
+    @Test func receiverWireLimitEnforcesExactEnvelopeBudget() throws {
         let budget = ReceiverWireLimit.maximum - ReceiverWireLimit.envelopeReserve
-        let baseTitle = "Stream"
-        let baseSubtitleURL = URL(string: "https://cdn.example.org/sub.vtt")!
-        // Build a command with 15 subtitles and pad the 16th subtitle's label to hit `budget` exactly.
-        let fixedSubtitles = (0..<15).map { idx in
-            ReceiverSubtitle(url: baseSubtitleURL, language: "en", label: "Track \(idx)-\(String(repeating: "a", count: 800))", format: "vtt")
+        // Subtitle labels are capped at 128 bytes, so long signed-style URLs fill the frame instead.
+        func subtitle(padding: Int) throws -> ReceiverSubtitle {
+            let url = try #require(URL(string: "https://cdn.example.org/\(String(repeating: "a", count: padding)).vtt"))
+            return ReceiverSubtitle(url: url, language: "en", label: "Track", format: "vtt")
         }
-        let probeCommand = ReceiverCommand.load(
-            streamURL,
-            title: baseTitle,
-            subtitles: fixedSubtitles + [ReceiverSubtitle(url: baseSubtitleURL, language: "en", label: "", format: "vtt")]
-        )
-        guard let probeSize = ReceiverWireLimit.encodedSize(of: probeCommand) else {
-            Issue.record("Expected valid probe command to encode")
-            return
+        let fixedSubtitles = try (0..<15).map { _ in try subtitle(padding: 800) }
+        func command(lastPadding: Int) throws -> ReceiverCommand {
+            .load(streamURL, title: "Stream", subtitles: fixedSubtitles + [try subtitle(padding: lastPadding)])
         }
-        let remaining = budget - probeSize
-        #expect(remaining >= 0, "Probe command already exceeded budget: \(probeSize) > \(budget)")
+        let probeSize = try #require(ReceiverWireLimit.encodedSize(of: command(lastPadding: 1)))
+        let lastPadding = 1 + budget - probeSize
+        try #require(lastPadding > 0, "Probe command already exceeded budget: \(probeSize) > \(budget)")
 
-        let fittingCommand = ReceiverCommand.load(
-            streamURL,
-            title: baseTitle,
-            subtitles: fixedSubtitles + [
-                ReceiverSubtitle(url: baseSubtitleURL, language: "en", label: String(repeating: "x", count: remaining), format: "vtt")
-            ]
-        )
+        let fittingCommand = try command(lastPadding: lastPadding)
         #expect(ReceiverWireLimit.encodedSize(of: fittingCommand) == budget)
         #expect(ReceiverWireLimit.fits(fittingCommand))
 
-        let oversizedCommand = ReceiverCommand.load(
-            streamURL,
-            title: baseTitle,
-            subtitles: fixedSubtitles + [
-                ReceiverSubtitle(url: baseSubtitleURL, language: "en", label: String(repeating: "x", count: remaining + 1), format: "vtt")
-            ]
-        )
+        // Still a valid command: only its size keeps it off the wire.
+        let oversizedCommand = try command(lastPadding: lastPadding + 1)
+        #expect(oversizedCommand.isValid)
         #expect(ReceiverWireLimit.encodedSize(of: oversizedCommand) == budget + 1)
         #expect(!ReceiverWireLimit.fits(oversizedCommand))
     }
