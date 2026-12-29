@@ -318,6 +318,7 @@ import CastCore
             (model.player.currentItem?.asset as? AVURLAsset)?.url == variant.url
                 && model.player.currentItem?.status == .readyToPlay
                 && model.player.currentTime().seconds >= 2.0
+                && model.queue.phase != .loading
         }
         XCTAssertEqual((model.player.currentItem?.asset as? AVURLAsset)?.url, variant.url)
         XCTAssertEqual(model.player.timeControlStatus, .paused, "Paused state should be preserved across quality switch")
@@ -333,9 +334,11 @@ import CastCore
                 && model.player.currentItem?.status == .readyToPlay
                 && model.player.currentTime().seconds >= 2.0
                 && model.player.timeControlStatus != .paused
+                && model.queue.phase != .loading
         }
         XCTAssertEqual((model.player.currentItem?.asset as? AVURLAsset)?.url, masterURL)
         XCTAssertNotEqual(model.player.timeControlStatus, .paused, "Playing state should be preserved across quality switch")
+        XCTAssertEqual(model.queue.phase, .playing, "Queue phase should stay playing across quality switch while playing")
         XCTAssertGreaterThanOrEqual(model.player.currentTime().seconds, 2.0)
 
         model.stop()
