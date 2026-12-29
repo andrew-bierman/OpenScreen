@@ -218,8 +218,15 @@ public enum SubtitleFetcher {
                     do { once.resume(with: .success(try await resolver(host))) }
                     catch { once.resume(with: .failure(error)) }
                 }
-                DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                    once.resume(with: .failure(SubtitleFetchError.resolutionFailed)); worker.cancel()
+                let timer = Task {
+                    try? await Task.sleep(for: .seconds(timeout))
+                    guard !Task.isCancelled else { return }
+                    once.resume(with: .failure(SubtitleFetchError.resolutionFailed))
+                    worker.cancel()
+                }
+                Task {
+                    _ = await worker.result
+                    timer.cancel()
                 }
             }
         } onCancel: { once.resume(with: .failure(CancellationError())) }
