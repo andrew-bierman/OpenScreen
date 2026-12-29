@@ -202,6 +202,13 @@ struct PlaybackView: View {
                         onSelect: { [playback] in playback.selectSubtitle($0.isEmpty ? nil : $0) }
                     )
                     .equatable()
+                    if let subtitleError = playback.subtitleError {
+                        Label(subtitleError, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .accessibilityIdentifier("subtitleErrorLabel")
+                            .accessibilityLabel("Subtitle warning: \(subtitleError)")
+                    }
                 }
             }
             if let message = playback.message {
