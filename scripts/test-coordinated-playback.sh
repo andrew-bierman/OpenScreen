@@ -100,8 +100,8 @@ run_test() {
     ${launcher:-} xcodebuild "${arguments[@]}" "$action"
 }
 
-# On busy runners xcodebuild sometimes lists no simulators at all, even for a device it has just
-# built for, and gives up within seconds. Retry only that error. Any other failure is final.
+# On busy runners xcodebuild sometimes lists no simulators at all or times out acquiring a
+# RunningBoard background assertion on cold launch. Retry only those errors; any other failure is final.
 run_test_logged() {
     local log=$1 attempt status
     shift
@@ -109,10 +109,10 @@ run_test_logged() {
         status=0
         run_test "$@" > "$log" 2>&1 || status=$?
         if [[ "$status" == 0 || "$attempt" == 3 ]] \
-            || ! grep -q 'Unable to find a device matching the provided destination specifier' "$log"; then
+            || ! grep -qE 'Unable to find a device matching the provided destination specifier|Timed out while acquiring background assertion' "$log"; then
             return "$status"
         fi
-        echo "xcodebuild could not see the $2 simulator (attempt $attempt of 3), retrying" >&2
+        echo "xcodebuild hit a transient simulator launch error for $2 (attempt $attempt of 3), retrying" >&2
         cp "$log" "$log.attempt-$attempt"
         # The failed attempt can leave a result bundle behind, and xcodebuild refuses to overwrite it.
         rm -rf "$evidence/$2.xcresult"
