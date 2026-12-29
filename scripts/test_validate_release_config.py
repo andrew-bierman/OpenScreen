@@ -190,5 +190,72 @@ class ValidateReleaseConfigTests(unittest.TestCase):
             self.assertTrue(problems[0].startswith("Invalid plist in Apps/ExportOptions-AppStore.plist:"), problems)
 
 
+    def test_non_dict_asc_submit_root_reported_not_raised(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".github").mkdir()
+            (root / ".github/asc-submit.json").write_text('["not", "a", "dict"]', encoding="utf-8")
+            problems = validator.validate_asc_submit(root)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertTrue(problems[0].startswith("Invalid .github/asc-submit.json: expected a JSON object"), problems)
+
+    def test_non_dict_asc_nested_sections_reported_not_raised(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".github").mkdir()
+            asc = {
+                "bundle_id": "com.biermancollective.openscreen.app",
+                "content_rights": "owned",
+                "age_rating": "17+",
+                "metadata": ["oops"],
+                "platforms": "ios",
+            }
+            (root / ".github/asc-submit.json").write_text(json.dumps(asc), encoding="utf-8")
+            problems = validator.validate_asc_submit(root)
+            self.assertIn("asc-submit.json: age_rating must be an object", problems)
+            self.assertIn("asc-submit.json: metadata must be an object", problems)
+            self.assertIn("asc-submit.json: platforms must be an object", problems)
+            self.assertFalse(any("missing platform" in p for p in problems), problems)
+
+    def test_non_dict_appicon_contents_reported_not_raised(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            iconset = root / "Apps/iOS/Assets.xcassets/AppIcon.appiconset"
+            iconset.mkdir(parents=True)
+            (iconset / "Contents.json").write_text('["x"]', encoding="utf-8")
+            problems = validator.validate_app_icons(root)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertTrue(problems[0].startswith("Invalid AppIcon Contents.json: expected a JSON object"), problems)
+
+    def test_non_list_images_and_non_dict_entries_reported_not_raised(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            iconset = root / "Apps/iOS/Assets.xcassets/AppIcon.appiconset"
+            iconset.mkdir(parents=True)
+            (iconset / "Contents.json").write_text(json.dumps({"images": {"a": 1}}), encoding="utf-8")
+            self.assertEqual(validator.validate_app_icons(root), ["AppIcon Contents.json: images must be a list"])
+            (iconset / "Contents.json").write_text(json.dumps({"images": ["oops"]}), encoding="utf-8")
+            problems = validator.validate_app_icons(root)
+            self.assertEqual(problems, ["AppIcon entry is not an object: 'oops'"])
+
+    def test_non_dict_export_plist_root_reported_not_raised(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Apps").mkdir()
+            (root / "Apps/ExportOptions-AppStore.plist").write_bytes(plistlib.dumps(["x"]))
+            problems = validator.validate_export_options(root)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertTrue(problems[0].startswith("Invalid Apps/ExportOptions-AppStore.plist: expected a dict"), problems)
+
+    def test_png_with_wrong_ihdr_length_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Bad.png"
+            ihdr = struct.pack(">IIBBBBB", 1024, 1024, 8, 2, 0, 0, 0)
+            # Claim a 12-byte IHDR chunk instead of the real 13.
+            path.write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 12) + b"IHDR" + ihdr + b"\x00\x00\x00\x00")
+            with self.assertRaisesRegex(ValueError, "IHDR chunk length is not 13"):
+                validator.png_info(path)
+
+
 if __name__ == "__main__":
     unittest.main()
