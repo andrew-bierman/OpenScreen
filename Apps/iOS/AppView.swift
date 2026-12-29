@@ -253,7 +253,8 @@ struct AppView: View {
             .padding(.vertical, 4)
             .contentShape(.rect)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
+        .accessibilityValue(subtitle)
         .accessibilityHint("Selects this playback destination")
     }
 
