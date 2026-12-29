@@ -61,7 +61,7 @@ targets:
       path: Apps/iOS/Info.plist
       properties:
         CFBundleDisplayName: OpenScreen
-        CFBundleShortVersionString: '0.0.0'
+        CFBundleShortVersionString: '1.10.2'
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
@@ -111,7 +111,7 @@ targets:
       path: Apps/tvOS/Info.plist
       properties:
         CFBundleDisplayName: OpenScreen TV
-        CFBundleShortVersionString: '0.0.0'
+        CFBundleShortVersionString: '1.10.2'
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: Accept encrypted playback commands from your explicitly paired phone.
