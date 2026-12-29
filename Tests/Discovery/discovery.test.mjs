@@ -6,11 +6,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 const script = readFileSync(new URL('../../Apps/iOS/Resources/Discovery.js', import.meta.url), 'utf8');
 const media = src => ({src, getAttribute: () => src});
-function browser(nodes = [], {scope = '__NAVIGATION_SCOPE__', receive = () => {}} = {}) {
-  const messages = [], events = {}, windowEvents = {}, timers = [];
-  let mutation, timing;
+function browser(nodes = [], {scope = '__NAVIGATION_SCOPE__', receive = () => {}, useMicrotasks = false, useRAF = false} = {}) {
+  const messages = [], events = {}, windowEvents = {}, timers = [], microtasks = [], rafs = [];
+  let mutation, timing, queryCount = 0;
   const document = {baseURI: 'https://fixture.test/path/', title: 'Fixture',
-    querySelectorAll: () => nodes, addEventListener: (name, fn) => { events[name] = fn; }};
+    querySelectorAll: () => { queryCount++; return nodes; }, addEventListener: (name, fn) => { events[name] = fn; }};
   const window = {frames: [], parent: {}, webkit: {messageHandlers: {discovery: {postMessage: m => { messages.push(m); receive(m); }}}},
     fetch: async response => response, addEventListener: (name, fn) => { windowEvents[name] = fn; }};
   class XHR {
@@ -18,12 +18,23 @@ function browser(nodes = [], {scope = '__NAVIGATION_SCOPE__', receive = () => {}
     addEventListener(name, fn) { if (name === 'load') this._onload = fn; }
     getResponseHeader(name) { return name.toLowerCase() === 'content-type' ? (this._contentType ?? '') : null; }
   }
-  vm.runInNewContext(script.replaceAll('__NAVIGATION_SCOPE__', scope), {window, document, location: {href: document.baseURI}, URL,
+  const globals = {window, document, location: {href: document.baseURI}, URL,
     XMLHttpRequest: XHR, MutationObserver: class { constructor(fn) { mutation = fn; } observe() {} },
     PerformanceObserver: class { constructor(fn) { timing = fn; } observe() {} },
-    performance: {getEntriesByType: () => []}, setTimeout: fn => timers.push(fn)});
-  return {window, messages, events, windowEvents, nodes,
-    mutate() { mutation(); }, flush() { while (timers.length) timers.shift()(); },
+    performance: {getEntriesByType: () => []}, setTimeout: fn => timers.push(fn)};
+  if (useMicrotasks) globals.queueMicrotask = fn => microtasks.push(fn);
+  if (useRAF) globals.requestAnimationFrame = fn => rafs.push(fn);
+  vm.runInNewContext(script.replaceAll('__NAVIGATION_SCOPE__', scope), globals);
+  return {window, messages, events, windowEvents, nodes, timers, microtasks, rafs,
+    get queryCount() { return queryCount; },
+    mutate() { mutation(); },
+    flushMicrotasks() { while (microtasks.length) microtasks.shift()(); },
+    flushRAF() { while (rafs.length) rafs.shift()(); },
+    flush() {
+      while (microtasks.length) microtasks.shift()();
+      while (rafs.length) rafs.shift()();
+      while (timers.length) timers.shift()();
+    },
     timing(urls) { timing({getEntries: () => urls.map(name => ({name}))}); },
     xhr(responseURL, contentType = '', status = 200) {
       const req = new XHR(); req.open('GET', responseURL);
@@ -268,4 +279,43 @@ test('a failing report never changes what the page receives from its own fetch',
   const b = browser([], {receive: () => { throw new Error('message handler is gone'); }});
   const response = {url: 'https://fixture.test/stream.m3u8', status: 200, headers: {get: () => 'application/vnd.apple.mpegurl'}};
   assert.equal(await b.window.fetch(response), response);
+});
+
+test('mutation bursts coalesce via microtask and RAF before scheduling a single scan', () => {
+  for (const options of [{useMicrotasks: true}, {useRAF: true}]) {
+    const b = browser([], options);
+    const initialQueries = b.queryCount;
+    const queue = options.useMicrotasks ? b.microtasks : b.rafs;
+
+    b.nodes.push(media('burst-1.m3u8'));
+    for (let i = 0; i < 500; i++) b.mutate();
+
+    assert.equal(queue.length, 1);
+    assert.equal(b.timers.length, 0);
+    assert.equal(b.queryCount, initialQueries);
+
+    if (options.useMicrotasks) b.flushMicrotasks();
+    else b.flushRAF();
+
+    assert.equal(b.timers.length, 1);
+    assert.equal(b.messages.length, 0);
+
+    // Additional mutations while a timer is already pending do not queue another microtask/RAF or timer.
+    for (let i = 0; i < 100; i++) b.mutate();
+    assert.equal(queue.length, 0);
+    assert.equal(b.timers.length, 1);
+
+    b.flush();
+    assert.deepEqual(b.messages.map(m => m.url), ['https://fixture.test/path/burst-1.m3u8']);
+
+    // A subsequent burst after flush schedules a fresh scan and discovers newly added media.
+    b.nodes.push(media('burst-2.mp4'));
+    for (let i = 0; i < 50; i++) b.mutate();
+    assert.equal(queue.length, 1);
+    b.flush();
+    assert.deepEqual(b.messages.map(m => m.url), [
+      'https://fixture.test/path/burst-1.m3u8',
+      'https://fixture.test/path/burst-2.mp4'
+    ]);
+  }
 });
