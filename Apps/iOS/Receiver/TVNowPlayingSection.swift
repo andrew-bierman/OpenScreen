@@ -7,6 +7,7 @@ struct TVNowPlayingSection: View {
     let status: ReceiverStatus
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var confirmStop = false
+    @State private var showRemainingTime = false
     @ScaledMetric(relativeTo: .title2) private var playIconSize: CGFloat = 40
 
     private var phase: ReceiverPhase? { ReceiverPhase(rawValue: status.phase) }
@@ -28,7 +29,13 @@ struct TVNowPlayingSection: View {
                 if hasVideo, let title = status.currentTitle {
                     Text(title.isEmpty ? "Video" : title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
                 }
-                Text(stateText).font(.subheadline).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(phaseIndicatorColor)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                    Text(stateText).font(.subheadline).foregroundStyle(.secondary)
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("tvPlaybackState")
@@ -67,6 +74,16 @@ struct TVNowPlayingSection: View {
         }
     }
 
+    private var phaseIndicatorColor: Color {
+        if status.isMultiview { return .blue }
+        return switch phase {
+        case .playing: .green
+        case .loading, .buffering: .orange
+        case .failed: .red
+        default: .secondary
+        }
+    }
+
     /// Nil for a live stream, and for a length no slider can cover.
     private var duration: Double? { SeekBounds.range(duration: status.duration)?.upperBound }
 
@@ -88,6 +105,8 @@ struct TVNowPlayingSection: View {
 
     private func timeline(_ duration: Double) -> some View {
         let position = min(model.seek.displayedPosition, duration)
+        let isSeeking = model.seek.isSeeking
+        let remaining = max(0, duration - position)
         return VStack(spacing: 4) {
             Slider(
                 value: Binding(get: { position }, set: { model.changeSeek(to: $0) }),
@@ -99,14 +118,34 @@ struct TVNowPlayingSection: View {
             .accessibilityLabel("Position")
             .accessibilityValue("\(Self.spoken(position)) of \(Self.spoken(duration))")
             HStack {
-                Text(Self.clock(position)).accessibilityLabel("Elapsed \(Self.spoken(position))")
+                Text(Self.clock(position))
+                    .foregroundStyle(isSeeking ? Color.accentColor : Color.secondary)
+                    .fontWeight(isSeeking ? .semibold : .regular)
+                    .accessibilityLabel("Elapsed \(Self.spoken(position))")
                     .accessibilityIdentifier("tvElapsed")
+                if isSeeking {
+                    Text(model.seek.isDragging ? "Scrubbing" : "Seeking…")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tint)
+                        .accessibilityHidden(true)
+                }
                 Spacer()
-                Text(Self.clock(duration)).accessibilityLabel("Total \(Self.spoken(duration))")
-                    .accessibilityIdentifier("tvDuration")
+                Button {
+                    showRemainingTime.toggle()
+                } label: {
+                    Text(showRemainingTime
+                        ? RemoteSeekState.formatRemaining(position: position, duration: duration)
+                        : Self.clock(duration))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(showRemainingTime
+                    ? "Remaining \(Self.spoken(remaining))"
+                    : "Total \(Self.spoken(duration))")
+                .accessibilityHint("Toggles between remaining and total time")
+                .accessibilityIdentifier("tvDuration")
             }
             .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
         }
     }
 
@@ -136,7 +175,10 @@ struct TVNowPlayingSection: View {
                     .disabled(!hasNext)
             }
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity)
+        .openScreenGlassSurface(in: Capsule(), includeLegacyRim: true)
         // Without a style of their own, all buttons in one form row act on a single tap.
         .buttonStyle(.borderless)
     }
@@ -152,8 +194,7 @@ struct TVNowPlayingSection: View {
     }
 
     static func clock(_ seconds: Double) -> String {
-        Duration.seconds(seconds.rounded(.down))
-            .formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
+        RemoteSeekState.formatClock(seconds)
     }
 
     static func spoken(_ seconds: Double) -> String {

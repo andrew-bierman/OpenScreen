@@ -167,17 +167,19 @@ public struct ReceiverSessionAuthority: Sendable {
     public private(set) var sessionID: SessionID
     public private(set) var revision: SessionRevision
     public private(set) var activeControllerID: ControllerID?
-    public private(set) var queue: PlaybackQueue { didSet { refreshItemIDs() } }
+    public private(set) var queue: PlaybackQueue
     /// Index of the item the receiver is playing. The queue keeps earlier items.
     public private(set) var playbackIndex: Int
     /// An ID survives a retry and ends with its item, so a repeated address gets a new one.
     private var itemIDs: [MediaCandidate.ID: UUID] = [:]
+    private var candidateIDByItemID: [UUID: MediaCandidate.ID] = [:]
     public private(set) var positionSeconds: Double
     public private(set) var lastUpdatedAt: Date
 
     private let maxRecordedOperations: Int
     private let maxQueueItems: Int
-    private var processedOrder: [OperationKey] = []
+    private var processedRing: [OperationKey] = []
+    private var processedRingCursor = 0
     private var processedOperations: Set<OperationKey> = []
 
     public init(
@@ -210,11 +212,22 @@ public struct ReceiverSessionAuthority: Sendable {
 
     private mutating func refreshItemIDs() {
         let existing = itemIDs
-        itemIDs = Dictionary(uniqueKeysWithValues: queue.items.map { ($0.id, existing[$0.id] ?? UUID()) })
+        var nextItemIDs: [MediaCandidate.ID: UUID] = [:]
+        var nextReverse: [UUID: MediaCandidate.ID] = [:]
+        nextItemIDs.reserveCapacity(queue.items.count)
+        nextReverse.reserveCapacity(queue.items.count)
+        for item in queue.items {
+            let assigned = existing[item.id] ?? UUID()
+            nextItemIDs[item.id] = assigned
+            nextReverse[assigned] = item.id
+        }
+        itemIDs = nextItemIDs
+        candidateIDByItemID = nextReverse
     }
 
     private func position(ofItem id: UUID) -> Int? {
-        queue.items.firstIndex { itemIDs[$0.id] == id }
+        guard let candidateID = candidateIDByItemID[id] else { return nil }
+        return queue.items.firstIndex { $0.id == candidateID }
     }
 
     public func snapshot(at now: Date? = nil) -> SessionSnapshot {
@@ -440,6 +453,9 @@ public struct ReceiverSessionAuthority: Sendable {
         let playingWasPrivate = queue.items.indices.contains(playbackIndex) && queue.items[playbackIndex].isPrivate
         let publicItemsBefore = queue.items.prefix(playbackIndex).count { !$0.isPrivate }
         queue.removePrivateItems()
+        if queue.items.count != previousCount {
+            refreshItemIDs()
+        }
         if let playingID, let newIndex = queue.items.firstIndex(where: { $0.id == playingID }) {
             playbackIndex = newIndex
         } else {
@@ -464,6 +480,11 @@ public struct ReceiverSessionAuthority: Sendable {
             queue.clear()
             queue.enqueue(candidate)
             queue.setPhase(.loading)
+            itemIDs.removeAll(keepingCapacity: true)
+            candidateIDByItemID.removeAll(keepingCapacity: true)
+            let assignedID = UUID()
+            itemIDs[candidate.id] = assignedID
+            candidateIDByItemID[assignedID] = candidate.id
             playbackIndex = 0
             positionSeconds = 0
             return (true, true)
@@ -481,6 +502,11 @@ public struct ReceiverSessionAuthority: Sendable {
                 return (false, false)
             }
             let inserted = queue.enqueue(candidate)
+            if inserted {
+                let assignedID = UUID()
+                itemIDs[candidate.id] = assignedID
+                candidateIDByItemID[assignedID] = candidate.id
+            }
             return (true, inserted)
 
         case .play:
@@ -499,6 +525,8 @@ public struct ReceiverSessionAuthority: Sendable {
 
         case .stop:
             queue.clear()
+            itemIDs.removeAll(keepingCapacity: true)
+            candidateIDByItemID.removeAll(keepingCapacity: true)
             playbackIndex = 0
             positionSeconds = 0
             return (true, true)
@@ -512,7 +540,11 @@ public struct ReceiverSessionAuthority: Sendable {
 
         case .removeCurrent:
             guard queue.items.indices.contains(playbackIndex) else { return (true, false) }
-            queue.remove(id: queue.items[playbackIndex].id)
+            let removedCandidateID = queue.items[playbackIndex].id
+            queue.remove(id: removedCandidateID)
+            if let removedUUID = itemIDs.removeValue(forKey: removedCandidateID) {
+                candidateIDByItemID.removeValue(forKey: removedUUID)
+            }
             if queue.items.isEmpty {
                 playbackIndex = 0
             } else if playbackIndex >= queue.items.count {
@@ -533,7 +565,11 @@ public struct ReceiverSessionAuthority: Sendable {
         case .removeItem(let id):
             guard let index = position(ofItem: id) else { return (true, false) }
             if index == playbackIndex { return applyMutation(.removeCurrent) }
-            queue.remove(id: queue.items[index].id)
+            let removedCandidateID = queue.items[index].id
+            queue.remove(id: removedCandidateID)
+            if let removedUUID = itemIDs.removeValue(forKey: removedCandidateID) {
+                candidateIDByItemID.removeValue(forKey: removedUUID)
+            }
             if index < playbackIndex { playbackIndex -= 1 }
             return (true, true)
 
@@ -562,11 +598,14 @@ public struct ReceiverSessionAuthority: Sendable {
     }
 
     private mutating func record(_ key: OperationKey) {
-        processedOrder.append(key)
         processedOperations.insert(key)
-        if processedOrder.count > maxRecordedOperations {
-            let evicted = processedOrder.removeFirst()
+        if processedRing.count < maxRecordedOperations {
+            processedRing.append(key)
+        } else {
+            let evicted = processedRing[processedRingCursor]
             processedOperations.remove(evicted)
+            processedRing[processedRingCursor] = key
+            processedRingCursor = (processedRingCursor + 1) % maxRecordedOperations
         }
     }
 }
