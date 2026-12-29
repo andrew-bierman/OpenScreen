@@ -715,3 +715,61 @@ private func send(_ command: ReceiverCommand, to authority: inout ReceiverSessio
     #expect(sender.pendingOperations.map(\.operationID) == [operation])
     #expect(sender.authoritativeSnapshot?.sessionID == sessionID)
 }
+
+@Test func ringBufferDeduplicationPreservesExactFIFOWindowAcrossWraparound() throws {
+    let sessionID = SessionID("session-ring-fifo")
+    let controller = ControllerID("iphone-ring")
+    let url = try #require(URL(string: "https://example.org/ring.mp4"))
+    var authority = ReceiverSessionAuthority(sessionID: sessionID, maxRecordedOperations: 4)
+
+    _ = authority.apply(SessionCommandEnvelope(sessionID: sessionID, operationID: OperationID("op-0"), controllerID: controller, command: .load(url, title: "Ring")))
+    for i in 1...10 {
+        let resp = authority.apply(SessionCommandEnvelope(sessionID: sessionID, operationID: OperationID("op-\(i)"), controllerID: controller, command: .seek(Double(i * 5))))
+        #expect(resp.outcome == .applied)
+    }
+
+    // Last 4 operations (op-7..op-10) must deduplicate cleanly after multiple ring wraparounds.
+    for i in 7...10 {
+        let dup = authority.apply(SessionCommandEnvelope(sessionID: sessionID, operationID: OperationID("op-\(i)"), controllerID: controller, command: .play))
+        #expect(dup.outcome == .duplicate)
+    }
+
+    // Earlier operations (op-0..op-6) must be evicted and rejected on stale revision.
+    for i in 0...6 {
+        let evicted = authority.apply(SessionCommandEnvelope(sessionID: sessionID, expectedRevision: .initial, operationID: OperationID("op-\(i)"), controllerID: controller, command: .play))
+        #expect(evicted.outcome == .rejected(.staleRevision(current: authority.revision, expected: .initial)))
+    }
+}
+
+@Test func incrementalItemIDMapsStaySynchronizedAcrossQueueMutationsAndPhaseChanges() throws {
+    var authority = ReceiverSessionAuthority(sessionID: SessionID("session-id-sync"))
+    let controller = ControllerID("iphone-sync")
+    let urls = try (0..<4).map { try #require(URL(string: "https://example.org/v\($0).mp4")) }
+
+    _ = authority.apply(SessionCommandEnvelope(sessionID: authority.sessionID, controllerID: controller, command: .load(urls[0], title: "V0")))
+    for i in 1..<4 {
+        _ = authority.apply(SessionCommandEnvelope(sessionID: authority.sessionID, controllerID: controller, command: .enqueue(urls[i], title: "V\(i)")))
+    }
+    let initialIDs = try (0..<4).map { try #require(authority.itemID(at: $0)) }
+    #expect(Set(initialIDs).count == 4)
+
+    // Phase-only commands keep every item UUID stable.
+    _ = authority.apply(SessionCommandEnvelope(sessionID: authority.sessionID, controllerID: controller, command: .play))
+    _ = authority.apply(SessionCommandEnvelope(sessionID: authority.sessionID, controllerID: controller, command: .pause))
+    _ = authority.apply(SessionCommandEnvelope(sessionID: authority.sessionID, controllerID: controller, command: .seek(42)))
+    for i in 0..<4 {
+        #expect(authority.itemID(at: i) == initialIDs[i])
+    }
+
+    // Removing an item invalidates its old UUID while keeping remaining items addressable.
+    _ = authority.apply(SessionCommandEnvelope(sessionID: authority.sessionID, controllerID: controller, command: .removeItem(initialIDs[1])))
+    #expect(authority.queue.items.count == 3)
+    #expect(authority.apply(SessionCommandEnvelope(sessionID: authority.sessionID, controllerID: controller, command: .playItem(initialIDs[1]))).snapshot.revision == authority.revision)
+    _ = authority.apply(SessionCommandEnvelope(sessionID: authority.sessionID, controllerID: controller, command: .playItem(initialIDs[3])))
+    #expect(authority.currentItemID == initialIDs[3])
+
+    // Re-enqueuing the removed URL produces a fresh UUID.
+    _ = authority.apply(SessionCommandEnvelope(sessionID: authority.sessionID, controllerID: controller, command: .enqueue(urls[1], title: "V1-readded")))
+    let readdedID = try #require(authority.itemID(at: 3))
+    #expect(readdedID != initialIDs[1])
+}

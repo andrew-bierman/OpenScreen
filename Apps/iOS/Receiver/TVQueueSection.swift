@@ -35,7 +35,14 @@ struct TVQueueSection: View {
             if !isCurrent { model.send(.playItem(item.id)) }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("\(number)").monospacedDigit().foregroundStyle(.secondary)
+                Text("\(number)")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(isCurrent ? Color.white : Color.secondary)
+                    .frame(minWidth: 24, minHeight: 24)
+                    .background(
+                        isCurrent ? Color.accentColor : Color.secondary.opacity(0.14),
+                        in: Circle()
+                    )
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).foregroundStyle(status.isMultiview ? .secondary : .primary).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     if isCurrent {

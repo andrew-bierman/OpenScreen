@@ -43,19 +43,46 @@ struct NativeReceiverView: View {
                             if model.destinations.isEmpty {
                                 ContentUnavailableView("No TVs found", systemImage: "tv", description: Text("Open OpenScreen on Apple TV and connect both devices to the same Wi-Fi."))
                             }
+                            let nameCounts = Dictionary(model.destinations.map { (NativeReceiverModel.name($0), 1) }, uniquingKeysWith: +)
+                            let rememberedFingerprints = Set(model.rememberedTVs.map(\.fingerprint))
                             ForEach(model.destinations, id: \.endpoint) { destination in
+                                let tvName = NativeReceiverModel.name(destination)
+                                let hasDuplicateName = (nameCounts[tvName] ?? 0) > 1
+                                let isRemembered = NativeReceiverModel.fingerprint(destination).map { rememberedFingerprints.contains($0) } ?? false
+                                let subtitleParts = [
+                                    hasDuplicateName ? "Device \(NativeReceiverModel.identityHint(destination))" : nil,
+                                    isRemembered ? "Remembered" : nil
+                                ].compactMap(\.self)
                                 Button {
                                     model.connect(to: destination)
                                 } label: {
-                                    VStack(alignment: .leading) {
-                                        Text(NativeReceiverModel.name(destination))
-                                        if model.destinations.filter({ NativeReceiverModel.name($0) == NativeReceiverModel.name(destination) }).count > 1 {
-                                            Text("Device \(NativeReceiverModel.identityHint(destination))")
-                                                .font(.subheadline).foregroundStyle(.secondary)
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "appletv.fill")
+                                            .foregroundStyle(isRemembered ? Color.accentColor : Color.secondary)
+                                            .accessibilityHidden(true)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(tvName)
+                                                .foregroundStyle(.primary)
+                                            if hasDuplicateName {
+                                                Text("Device \(NativeReceiverModel.identityHint(destination))")
+                                                    .font(.subheadline).foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        Spacer(minLength: 0)
+                                        if isRemembered {
+                                            Label("Remembered", systemImage: "checkmark.shield.fill")
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(.tint)
+                                                .labelStyle(.titleAndIcon)
                                         }
                                     }
+                                    .contentShape(.rect)
                                 }
-                                .accessibilityHint("Connect and request approval on this TV")
+                                .accessibilityLabel(tvName)
+                                .accessibilityValue(subtitleParts.joined(separator: ", "))
+                                .accessibilityHint(isRemembered
+                                    ? "Reconnect to this remembered TV"
+                                    : "Connect and request approval on this TV")
                             }
                         }
                         if !model.rememberedTVs.isEmpty {
@@ -94,32 +121,26 @@ struct NativeReceiverView: View {
                     }
                     if let candidate { selectedSource(candidate) }
                     if let tiles = model.status?.tiles {
+                        let expandedTileID = model.status?.expandedTileID
                         Section("Multiview") {
                             Text(
                                 "One stream supplies audio. Queue progression waits until you exit Multiview; streams are not time-synchronized."
                             )
-                            ForEach(tiles) { tile in
-                                // Separate rows: buttons sharing one form row all fire on a single tap.
-                                VStack(alignment: .leading) {
-                                    Text(tile.title).font(.headline)
-                                    Text(tile.message ?? tile.phase)
-                                }
-                                .accessibilityElement(children: .combine)
-                                Button(tile.hasAudio ? "Audio selected" : "Listen") {
-                                    model.send(.focusAudio(tile.id))
-                                }
-                                .accessibilityLabel("\(tile.hasAudio ? "Audio selected for" : "Listen to") \(tile.title)")
-                                Button("Fullscreen") { model.send(.expandView(tile.id)) }
-                                    .accessibilityLabel("Fullscreen \(tile.title)")
-                                Button("Retry stream") { model.send(.retryView(tile.id)) }
-                                    .accessibilityLabel("Retry \(tile.title)")
-                                Button("Remove stream", role: .destructive) {
-                                    model.send(.removeView(tile.id))
-                                }
-                                .accessibilityLabel("Remove \(tile.title)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            ForEach(Array(tiles.enumerated()), id: \.element.id) { index, tile in
+                                multiviewTileRow(tile, number: index + 1, isExpanded: expandedTileID == tile.id)
                             }
-                            Button("Return to grid") { model.send(.restoreGrid) }
-                            Button("Exit Multiview") { model.send(.exitMultiview) }
+                            if tiles.count > 1 {
+                                Button("Cycle Audio", systemImage: "speaker.wave.2") {
+                                    let currentIndex = tiles.firstIndex(where: \.hasAudio) ?? -1
+                                    let nextTile = tiles[(currentIndex + 1) % tiles.count]
+                                    model.send(.focusAudio(nextTile.id))
+                                }
+                                .accessibilityHint("Moves TV audio focus to the next multiview stream")
+                            }
+                            Button("Return to grid", systemImage: "rectangle.grid.2x2") { model.send(.restoreGrid) }
+                            Button("Exit Multiview", systemImage: "xmark.circle") { model.send(.exitMultiview) }
                         }
                     }
                     Section {
@@ -157,6 +178,108 @@ struct NativeReceiverView: View {
                 Text("Connecting again will require approval on the TV.")
             }
         }
+    }
+
+    private func multiviewTileRow(_ tile: ReceiverTileStatus, number: Int, isExpanded: Bool) -> some View {
+        let displayTitle = tile.title.isEmpty ? "Stream \(number)" : tile.title
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                Text("\(number)")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundStyle(tile.hasAudio ? Color.white : Color.secondary)
+                    .frame(width: 24, height: 24)
+                    .background(
+                        tile.hasAudio ? Color.accentColor : Color.secondary.opacity(0.14),
+                        in: Circle()
+                    )
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(displayTitle)
+                        .font(.headline)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    Text(tile.message ?? tile.phase)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                }
+                Spacer(minLength: 4)
+                if tile.hasAudio {
+                    Label("Audio", systemImage: "speaker.wave.2.fill")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.accentColor.opacity(0.16), in: Capsule())
+                        .foregroundStyle(.tint)
+                        .accessibilityHidden(true)
+                }
+                if isExpanded {
+                    Label("Full", systemImage: "arrow.up.left.and.arrow.down.right")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.indigo.opacity(0.16), in: Capsule())
+                        .foregroundStyle(.indigo)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel([
+                displayTitle,
+                tile.message ?? tile.phase,
+                tile.hasAudio ? "Audio selected" : nil,
+                isExpanded ? "Fullscreen" : nil
+            ].compactMap(\.self).joined(separator: ", "))
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    multiviewTileActions(for: tile, isExpanded: isExpanded)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    multiviewTileActions(for: tile, isExpanded: isExpanded)
+                }
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private func multiviewTileActions(for tile: ReceiverTileStatus, isExpanded: Bool) -> some View {
+        Button {
+            model.send(.focusAudio(tile.id))
+        } label: {
+            Label(tile.hasAudio ? "Audio selected" : "Listen", systemImage: tile.hasAudio ? "speaker.wave.2.fill" : "speaker.wave.2")
+                .font(.subheadline.weight(tile.hasAudio ? .semibold : .regular))
+                .frame(minHeight: 44)
+        }
+        .accessibilityLabel("\(tile.hasAudio ? "Audio selected for" : "Listen to") \(tile.title)")
+
+        Button {
+            model.send(isExpanded ? .restoreGrid : .expandView(tile.id))
+        } label: {
+            Label(isExpanded ? "Grid" : "Fullscreen", systemImage: isExpanded ? "rectangle.grid.2x2" : "arrow.up.left.and.arrow.down.right")
+                .font(.subheadline)
+                .frame(minHeight: 44)
+        }
+        .accessibilityLabel(isExpanded ? "Return \(tile.title) to grid" : "Fullscreen \(tile.title)")
+
+        Button {
+            model.send(.retryView(tile.id))
+        } label: {
+            Label("Retry", systemImage: "arrow.clockwise")
+                .font(.subheadline)
+                .frame(minHeight: 44)
+        }
+        .accessibilityLabel("Retry \(tile.title)")
+
+        Button(role: .destructive) {
+            model.send(.removeView(tile.id))
+        } label: {
+            Label("Remove", systemImage: "trash")
+                .font(.subheadline)
+                .frame(minHeight: 44)
+        }
+        .accessibilityLabel("Remove \(tile.title)")
     }
 
     private func selectedSource(_ candidate: MediaCandidate) -> some View {
