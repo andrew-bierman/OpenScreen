@@ -72,6 +72,7 @@ struct BrowserPageView: View {
         }
         .onChange(of: tab) { old, new in
             old.endAddressEditing()
+            old.dismissFind()
             new.endAddressEditing()
         }
     }
@@ -94,6 +95,14 @@ struct BrowserPageView: View {
                 action: tab.toggleDesktop
             )
             Button("Allow pop-ups for this site", systemImage: "rectangle.stack.badge.plus", action: tab.allowPopups)
+            // The start page has nothing to find or share.
+            if let url = tab.shareableURL {
+                Section {
+                    Button("Find on Page", systemImage: "text.magnifyingglass", action: tab.findOnPage)
+                    ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                    Button("Copy Link", systemImage: "doc.on.doc") { tab.copyAddress() }
+                }
+            }
         } label: {
             Label(
                 isProtected ? "Protection on" : "Protection off",
