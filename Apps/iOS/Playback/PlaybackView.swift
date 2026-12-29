@@ -179,6 +179,28 @@ struct PlaybackView: View {
                     }
                 }
             }
+            if playback.queue.current != nil && !playback.isLiveStream {
+                Section("Playback Controls") {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            skipButtons
+                        }
+                        VStack(spacing: 8) {
+                            skipButtons
+                        }
+                    }
+                    Picker("Speed", selection: Binding(
+                        get: { playback.playbackRate },
+                        set: { playback.setPlaybackRate($0) }
+                    )) {
+                        ForEach(PlaybackController.supportedPlaybackRates, id: \.self) { rate in
+                            Text(Self.rateLabel(for: rate)).tag(rate)
+                        }
+                    }
+                    .accessibilityIdentifier("playbackSpeedPicker")
+                    .accessibilityLabel("Playback speed")
+                }
+            }
             if !playback.orderedVariants.isEmpty {
                 Section("Video Quality") {
                     SteadyPicker(
@@ -299,6 +321,29 @@ struct PlaybackView: View {
             Button("Remove", role: .destructive) { playback.remove(id: item.id) }
                 .accessibilityLabel("Remove \(title) from queue")
         }
+    }
+
+    @ViewBuilder
+    private var skipButtons: some View {
+        Button("Back 15s", systemImage: "gobackward.15") {
+            playback.skip(by: -15)
+        }
+        .buttonStyle(.bordered)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel("Skip back 15 seconds")
+        Button("Forward 15s", systemImage: "goforward.15") {
+            playback.skip(by: 15)
+        }
+        .buttonStyle(.bordered)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel("Skip forward 15 seconds")
+    }
+
+    private static func rateLabel(for rate: Float) -> String {
+        if rate == Float(Int(rate)) {
+            return "\(Int(rate))×"
+        }
+        return "\(rate)×"
     }
 
     private func queueQualityBadge(for item: MediaCandidate) -> some View {

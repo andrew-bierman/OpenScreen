@@ -377,4 +377,29 @@ import CastCore
         XCTAssertNil(model.liveSeekWindow)
         XCTAssertTrue(model.isAtLiveEdge)
     }
+
+    func testPlaybackRateAndSkipControls() async throws {
+        let model = PlaybackController()
+        defer { model.stop() }
+        let page = try XCTUnwrap(URL(string: "http://127.0.0.1:8765"))
+        let vodURL = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/sample.mp4?run=\(UUID().uuidString)"))
+        let source = try MediaCandidate(url: vodURL, pageURL: page, title: "Sample", kind: .progressive)
+        model.play(source)
+
+        await wait { model.queue.phase == .playing && model.player.timeControlStatus == .playing }
+
+        model.setPlaybackRate(1.5)
+        XCTAssertEqual(model.playbackRate, 1.5)
+        XCTAssertEqual(model.player.rate, 1.5, accuracy: 0.01)
+
+        model.setPlaybackRate(99.0)
+        XCTAssertEqual(model.playbackRate, 1.0)
+
+        model.skip(by: -30)
+        await wait { model.player.currentTime().seconds < 1.0 }
+        XCTAssertGreaterThanOrEqual(model.player.currentTime().seconds, 0)
+
+        model.stop()
+        XCTAssertEqual(model.playbackRate, 1.0)
+    }
 }

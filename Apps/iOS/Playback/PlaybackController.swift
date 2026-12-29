@@ -16,6 +16,8 @@ final class PlaybackController {
     private(set) var liveSeekWindow: LiveSeekWindow?
     private(set) var isLiveStream: Bool = false
     private(set) var isAtLiveEdge: Bool = true
+    private(set) var playbackRate: Float = 1.0
+    static let supportedPlaybackRates: [Float] = [0.5, 1.0, 1.25, 1.5, 2.0]
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var seekableRangesObservation: NSKeyValueObservation?
     @ObservationIgnored private var routeObservation: NSKeyValueObservation?
@@ -101,6 +103,9 @@ final class PlaybackController {
                     self.updateLiveState()
                     if shouldPlay && self.player.timeControlStatus == .paused {
                         self.player.play()
+                        if self.playbackRate != 1.0 {
+                            self.player.rate = self.playbackRate
+                        }
                     }
                 }
             }
@@ -129,6 +134,30 @@ final class PlaybackController {
             player.pause()
         } else {
             player.play()
+            if playbackRate != 1.0 {
+                player.rate = playbackRate
+            }
+        }
+    }
+    func setPlaybackRate(_ rate: Float) {
+        let clamped = Self.supportedPlaybackRates.contains(rate) ? rate : 1.0
+        playbackRate = clamped
+        if player.timeControlStatus == .playing {
+            player.rate = clamped
+        }
+    }
+    func skip(by delta: Double) {
+        guard !isLiveStream, let item = player.currentItem else { return }
+        let current = player.currentTime().seconds
+        let base = current.isFinite ? current : 0
+        let rawDuration = item.duration.seconds
+        let duration: Double? = (rawDuration.isFinite && rawDuration > 0) ? rawDuration : nil
+        let target = SeekBounds.clamped(base + delta, duration: duration)
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.updateActiveSubtitle(at: self.player.currentTime().seconds)
+            }
         }
     }
     func selectQuality(_ preference: HLSQualityPreference) {
@@ -311,6 +340,7 @@ final class PlaybackController {
         availableSubtitles = []
         selectedSubtitleID = nil
         subtitleError = nil
+        playbackRate = 1.0
         player.pause(); player.replaceCurrentItem(with: nil)
         statusObservation = nil; seekableRangesObservation = nil; endTask?.cancel(); failTask?.cancel()
         queue.clear()
