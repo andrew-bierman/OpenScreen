@@ -155,14 +155,25 @@ enum ReceiverWire {
     static let approvalService = "_openscreen2._tcp"
     static let service = "_openscreen._tcp"
     static let maximum = ReceiverWireLimit.maximum
+    private static let encoderLock = NSLock()
+    private static let encoder = JSONEncoder()
+    private static let decoderLock = NSLock()
+    private static let decoder = JSONDecoder()
+
     static func encode(_ packet: ReceiverPacket) throws -> Data {
         var packet = packet
-        var body = try JSONEncoder().encode(packet)
+        var body = try encoderLock.withLock { try encoder.encode(packet) }
         // A status that does not fit would close the connection, so send less of it instead.
-        while body.count > maximum, packet.status?.shrink() == true { body = try JSONEncoder().encode(packet) }
+        while body.count > maximum, packet.status?.shrink() == true {
+            body = try encoderLock.withLock { try encoder.encode(packet) }
+        }
         guard body.count <= maximum else { throw CocoaError(.coderInvalidValue) }
         var length = UInt32(body.count).bigEndian
         return withUnsafeBytes(of: &length) { Data($0) } + body
+    }
+
+    static func decodePacket(_ data: Data) -> ReceiverPacket? {
+        decoderLock.withLock { try? decoder.decode(ReceiverPacket.self, from: data) }
     }
     static func length(_ header: Data) -> Int? {
         guard header.count == 4 else { return nil }
