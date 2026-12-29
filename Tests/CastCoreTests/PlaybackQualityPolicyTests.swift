@@ -204,4 +204,27 @@ import Testing
     #expect(window.isAtLiveEdge(61))
     #expect(window.clamp(-5) == 0)
     #expect(!window.isAtLiveEdge(-5))
+    #expect(window.distanceFromLiveEdge(45) == 15)
+    #expect(window.distanceFromLiveEdge(90) == 0)
+    #expect(window.distanceFromLiveEdge(.nan) == nil)
+}
+
+@Test func liveWindowRejectsInvalidBoundsAndSourceFreshnessTracksUsability() throws {
+    #expect(LiveSeekWindow(start: -1, end: 10) == nil)
+    #expect(LiveSeekWindow(start: 20, end: 10) == nil)
+    #expect(LiveSeekWindow(start: 0, end: 10, liveEdgeTolerance: -1) == nil)
+    #expect(LiveSeekWindow(start: .nan, end: 10) == nil)
+    #expect(LiveSeekWindow(start: 0, end: .infinity) == nil)
+
+    let fresh = SourceFreshnessState.fresh(remaining: 300)
+    #expect(fresh.isUsable)
+    #expect(!fresh.needsRediscovery)
+
+    let expiring = SourceFreshnessState.expiringSoon(remaining: 20)
+    #expect(expiring.isUsable)
+    #expect(expiring.needsRediscovery)
+
+    let expired = SourceFreshnessState.expired(expiredFor: 10)
+    #expect(!expired.isUsable)
+    #expect(expired.needsRediscovery)
 }
