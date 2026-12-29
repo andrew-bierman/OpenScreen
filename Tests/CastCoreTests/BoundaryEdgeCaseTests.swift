@@ -143,7 +143,8 @@ struct BoundaryEdgeCaseTests {
         #expect(await counter.count(for: fileURL) == 0)
 
         let inFlightTask = Task { await cache.variants(for: url) }
-        try? await Task.sleep(for: .milliseconds(10))
+        // Clear only once the fetch has started, however busy the runner is.
+        while await counter.count(for: url) == 0 { await Task.yield() }
         await cache.clear()
         _ = await inFlightTask.value
 
@@ -170,18 +171,19 @@ struct BoundaryEdgeCaseTests {
         _ = await singleCache.variants(for: u1)
         #expect(await counter.count(for: u1) == 2)
 
-        // Expired entries are pruned before valid LRU entries are evicted.
+        // An expired entry is pruned before a valid one, even when the expired one was used more recently.
         let ttlCounter = KeyedFetchCounter()
         let u3 = URL(string: "https://manifest.example.org/prune/3.m3u8")!
-        let pruneCache = HLSManifestCache(ttl: .milliseconds(40), maxEntries: 2) { url in
+        let pruneCache = HLSManifestCache(ttl: .seconds(2), maxEntries: 2) { url in
             await ttlCounter.increment(for: url)
             return [HLSVariant(url: url, height: 720, bandwidth: 1_200_000)]
         }
         _ = await pruneCache.variants(for: u1)
-        try? await Task.sleep(for: .milliseconds(55))
+        try? await Task.sleep(for: .milliseconds(1_200))
         _ = await pruneCache.variants(for: u2)
-        _ = await pruneCache.variants(for: u3)
-        // u1 was expired when u3 was stored, so u2 must remain cached.
+        _ = await pruneCache.variants(for: u1) // u2 is now the least recently used.
+        try? await Task.sleep(for: .milliseconds(1_200))
+        _ = await pruneCache.variants(for: u3) // u1 has expired; u2 has not.
         _ = await pruneCache.variants(for: u2)
         #expect(await ttlCounter.count(for: u2) == 1)
     }
