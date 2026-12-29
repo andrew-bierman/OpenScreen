@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OpenScreen Web Receiver</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+    }
+    body {
+      margin: 0;
+      background: #0a0c10;
+      color: #f4f6f8;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 20px;
+      background: rgba(255, 255, 255, 0.05);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    video {
+      width: 100%;
+      max-height: 85vh;
+      background: #000;
+      border-radius: 10px;
+    }
+    #multiview-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      width: 100%;
+    }
+    .tile {
+      position: relative;
+      background: #111620;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .tile.expanded {
+      grid-column: span 2;
+    }
+    .tile-title {
+      padding: 8px 12px;
+      font-size: 14px;
+      background: rgba(0, 0, 0, 0.65);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <strong id="status-title">Ready for OpenScreen</strong>
+    <span id="status-phase">Idle</span>
+  </header>
+  <main>
+    <video id="primary-video" controls playsinline></video>
+    <div id="multiview-grid" hidden></div>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js" crossorigin="anonymous"></script>
+  <script type="module" src="./receiver-app.mjs"></script>
+</body>
+</html>

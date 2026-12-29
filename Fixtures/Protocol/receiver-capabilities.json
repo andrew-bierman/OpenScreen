@@ -1,0 +1,49 @@
+{
+  "protocolVersion": 2,
+  "capabilities": [
+    {
+      "family": "appleTV",
+      "formats": ["hls", "progressive"],
+      "browserCredentials": false,
+      "directPlayback": true,
+      "supportsMultiview": true,
+      "supportsSubtitles": true,
+      "supportsQueueRevision": true,
+      "maxMultiviewTiles": 4,
+      "protocolVersion": 2
+    },
+    {
+      "family": "googleCast",
+      "formats": ["hls", "progressive", "dash"],
+      "browserCredentials": false,
+      "directPlayback": true,
+      "supportsMultiview": false,
+      "supportsSubtitles": true,
+      "supportsQueueRevision": false,
+      "maxMultiviewTiles": 1,
+      "protocolVersion": 2
+    },
+    {
+      "family": "androidTV",
+      "formats": ["hls", "progressive", "dash"],
+      "browserCredentials": false,
+      "directPlayback": true,
+      "supportsMultiview": true,
+      "supportsSubtitles": true,
+      "supportsQueueRevision": true,
+      "maxMultiviewTiles": 4,
+      "protocolVersion": 2
+    },
+    {
+      "family": "webReceiver",
+      "formats": ["hls", "progressive"],
+      "browserCredentials": false,
+      "directPlayback": true,
+      "supportsMultiview": true,
+      "supportsSubtitles": true,
+      "supportsQueueRevision": true,
+      "maxMultiviewTiles": 4,
+      "protocolVersion": 2
+    }
+  ]
+}

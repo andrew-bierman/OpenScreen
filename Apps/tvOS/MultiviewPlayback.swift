@@ -9,6 +9,9 @@ final class MultiviewPlayback {
     private(set) var expandedTileID: UUID?
     private(set) var notice: String?
     var isActive: Bool { !tiles.isEmpty }
+    var audioFocusTile: MultiviewTile? { audioFocusID.flatMap { id in tiles.first { $0.id == id } } }
+    var expandedTile: MultiviewTile? { expandedTileID.flatMap { id in tiles.first { $0.id == id } } }
+    func tileIndex(of id: UUID) -> Int? { tiles.firstIndex { $0.id == id } }
     /// True after the user paused every tile (`pause()`); cleared by `play()` and by a fresh Multiview.
     private(set) var isUserPaused = false
     /// Re-check times after a layout change. Overridable so tests need not wait seconds.
@@ -57,6 +60,15 @@ final class MultiviewPlayback {
         guard tiles.contains(where: { $0.id == id }) else { return }
         expandedTileID = id
         resumeUnpausedTiles()
+    }
+    /// Cycles fullscreen expansion to the next (or previous) stream while staying in expanded mode.
+    func cycleExpanded(forward: Bool = true) {
+        guard tiles.count > 1,
+              let currentID = expandedTileID,
+              let index = tiles.firstIndex(where: { $0.id == currentID }) else { return }
+        let step = forward ? 1 : tiles.count - 1
+        let nextTile = tiles[(index + step) % tiles.count]
+        expand(nextTile.id)
     }
     func restoreGrid() { expandedTileID = nil; resumeUnpausedTiles() }
     /// Detaching and reattaching video layers on an expand or restore can leave players that the user
@@ -123,6 +135,7 @@ final class MultiviewPlayback {
     }
     func play() { isUserPaused = false; tiles.forEach { $0.player.play() } }
     func pause() { isUserPaused = true; resumeTask?.cancel(); resumeTask = nil; tiles.forEach { $0.player.pause() } }
+    func togglePlayPause() { if isUserPaused { play() } else { pause() } }
     func exit(preservingQueuePlayer: Bool) {
         resumeTask?.cancel(); resumeTask = nil; isUserPaused = false
         for tile in tiles {
