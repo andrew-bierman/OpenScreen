@@ -46,10 +46,11 @@ class LanePlanTests(unittest.TestCase):
         self.assertEqual(tv.suites, (
             'TVUITests/MultiviewUITests/testActualGridKeepsFourLiveStreamsPlayingAcrossExpandAndRestore',))
 
-    def test_layouts_lane_expects_both_ipad_tests(self):
+    def test_layouts_lane_expects_every_ipad_test(self):
         ipad = e2e.lane_plan(ROOT, 'layouts')[0]
-        self.assertEqual(ipad.suites, ('BrowserUITests/RegularWidthUITests',))
-        self.assertEqual(ipad.expected, 2)
+        self.assertEqual(ipad.suites, (
+            'BrowserUITests/RegularWidthUITests', 'BrowserIntegrationTests/AdaptivePanelTests'))
+        self.assertEqual(ipad.expected, 3)
         self.assertTrue(all(model.startswith('iPad-') for model in ipad.models))
 
     def test_layouts_lane_checks_the_address_field_on_a_small_phone(self):

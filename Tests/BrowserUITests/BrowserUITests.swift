@@ -527,6 +527,33 @@ import XCTest
         XCTAssertEqual(field.value as? String, "example.org")
     }
 
+    func testStopShowsTheAddressOfThePageOnScreen() {
+        let app = launchWithVideo()
+        let field = app.textFields["Website address"]
+        let stop = app.navigationBars.buttons["Stop"]
+        let reload = app.navigationBars.buttons["Reload"]
+        func waitForAddress(_ address: String) {
+            let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", address), object: field)
+            XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 30), .completed, "\(field.value ?? "") is not \(address)")
+        }
+
+        // The typed address redirects to a page that appears but never finishes.
+        let unfinished = "http://127.0.0.1:8765/unfinished"
+        openAddressReplacingText("http://127.0.0.1:8765/unfinished-redirect", in: app)
+        XCTAssertTrue(app.webViews.staticTexts["Unfinished page"].waitForExistence(timeout: 60))
+        tap(stop)
+        XCTAssertTrue(reload.waitForExistence(timeout: 10))
+        waitForAddress(unfinished)
+
+        // This page takes 15 seconds to answer, so the unfinished one is still showing.
+        openAddressReplacingText("http://127.0.0.1:8765/slow", in: app)
+        tap(stop)
+        XCTAssertTrue(reload.waitForExistence(timeout: 10))
+        waitForAddress(unfinished)
+        XCTAssertTrue(app.webViews.staticTexts["Unfinished page"].exists)
+        attachScreenshot(app, "Address after Stop")
+    }
+
     private func openAddressReplacingText(_ address: String, in app: XCUIApplication) {
         tap(app.textFields["Website address"])
         tap(app.buttons["Clear address"])

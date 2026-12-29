@@ -14,6 +14,8 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     var isEditingAddress = false
     /// A page finished during the edit, so `address` does not name it yet.
     @ObservationIgnored private var addressIsOutdated = false
+    /// The person pressed Stop, and WebKit has not reported the end of that load yet.
+    @ObservationIgnored private var isStopping = false
     var isLoading = false
     var estimatedProgress: Double = 0
     var canGoBack = false
@@ -96,8 +98,14 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     func load(_ url: URL) {
         guard SafeURL.isNetworkMedia(url) else { return }
         guard ready else { pendingURL = url; return }
+        isStopping = false
         applyProtection(host: url.host)
         webView.load(URLRequest(url: url))
+    }
+
+    func stopLoading() {
+        isStopping = true
+        webView.stopLoading()
     }
 
     /// Drops the current sources at once, so an expired link cannot be picked while the page reloads.
@@ -208,6 +216,13 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         clearDiscoveredMedia()
         limitation = nil
         errorMessage = nil
+        isStopping = false
+        // Not only when the page finishes, because Stop can keep it from ever finishing.
+        showPageAddress()
+    }
+
+    private func showPageAddress() {
+        if isEditingAddress { addressIsOutdated = true } else { address = webView.url?.absoluteString ?? "" }
     }
 
     /// Shows the page's own address again if one arrived during an edit that was not submitted.
@@ -221,7 +236,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         reconcileDiscoveryDocument()
         title = String((pageTitle ?? webView.url?.host ?? "Page").prefix(256))
-        if isEditingAddress { addressIsOutdated = true } else { address = webView.url?.absoluteString ?? "" }
+        showPageAddress()
         visitedURL = webView.url
         onVisit?(self)
     }
@@ -242,10 +257,14 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        isStopping = false
         guard !Self.isCancellation(error) else { return }
         errorMessage = "The page could not load. Check your connection and reload."
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        // The earlier page is still showing. Without one, the typed address stays for another try.
+        if isStopping, webView.url != nil { showPageAddress() }
+        isStopping = false
         guard !Self.isCancellation(error) else { return }
         pendingScope = nil
         reconcileDiscoveryDocument()

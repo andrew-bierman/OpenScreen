@@ -41,7 +41,12 @@ fixture_pid=
 tv_test_pid=
 recording_pid=
 sampler_pid=
+pictures_pid=
 cleanup() {
+    if [[ -n "$pictures_pid" ]]; then
+        kill "$pictures_pid" 2>/dev/null || true
+        wait "$pictures_pid" 2>/dev/null || true
+    fi
     if [[ -n "$sampler_pid" ]]; then
         kill "$sampler_pid" 2>/dev/null || true
         wait "$sampler_pid" 2>/dev/null || true
@@ -203,6 +208,35 @@ sample_frozen_phone() {
 }
 sample_frozen_phone &
 sampler_pid=$!
+
+# The phone test names each picture it wants in its log. Taking it here, with a time limit, keeps a stuck
+# screenshot from ending the test.
+python3 - "$evidence/phone-test.log" "$phone" "$evidence" > "$evidence/pictures.log" 2>&1 <<'PY' &
+import pathlib
+import re
+import subprocess
+import sys
+import time
+
+log, device, folder = pathlib.Path(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3])
+taken = 0
+while True:
+    text = log.read_text(errors="replace") if log.exists() else ""
+    # Only whole lines, so a name that is still being written is left for the next round.
+    for name in re.findall(r"^ +t = +[0-9.]+s +Picture: (.+)\n", text, re.MULTILINE)[taken:]:
+        taken += 1
+        path = folder / f"phone-{taken:02}-{re.sub('[^A-Za-z0-9]+', '-', name)}.png"
+        started = time.monotonic()
+        try:
+            subprocess.run(["xcrun", "simctl", "io", device, "screenshot", str(path)],
+                           stdout=subprocess.DEVNULL, timeout=60, check=True)
+            result = "taken"
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+            result = f"missing: {error}"
+        print(f"{name}: {result} after {time.monotonic() - started:.1f} s", flush=True)
+    time.sleep(0.5)
+PY
+pictures_pid=$!
 
 phone_result=0
 run_test_logged "$evidence/phone-test.log" test-without-building phone OpenScreen iOS "$phone" "$phone_case" || phone_result=$?

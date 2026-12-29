@@ -225,7 +225,7 @@ private struct BrowserAddressField: View {
                 .accessibilityLabel("Website address")
             if !tab.isEditingAddress {
                 Button(tab.isLoading ? "Stop" : "Reload", systemImage: tab.isLoading ? "xmark" : "arrow.clockwise") {
-                    if tab.isLoading { tab.webView.stopLoading() }
+                    if tab.isLoading { tab.stopLoading() }
                     else { tab.webView.reload() }
                 }
                 .modifier(AddressFieldButton())

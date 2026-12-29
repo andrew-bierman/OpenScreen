@@ -287,6 +287,51 @@ final class BrowserIntegrationTests: XCTestCase {
         XCTAssertEqual(tab.address, "cat videos")
     }
 
+    func testStoppingAPageNamesThePageThatIsShowing() async throws {
+        let tab = BrowserTab(isPrivate: true)
+        defer { tab.close() }
+        try await requireProtection(tab)
+        let first = "http://127.0.0.1:8765/dynamic"
+        tab.load(try XCTUnwrap(URL(string: first)))
+        try await waitUntil { tab.visitedURL?.path == "/dynamic" && !tab.isLoading }
+
+        // This page has not answered yet, so the first one is still showing.
+        tab.address = "http://127.0.0.1:8765/slow"
+        tab.loadAddress()
+        try await waitUntil { tab.isLoading }
+        tab.stopLoading()
+        try await waitUntil { tab.address == first }
+
+        // This page is showing, but never finishes.
+        let unfinished = "http://127.0.0.1:8765/unfinished"
+        tab.load(try XCTUnwrap(URL(string: unfinished)))
+        try await waitUntil { tab.pageTitle == "Unfinished page" }
+        XCTAssertTrue(tab.isLoading)
+        tab.stopLoading()
+        try await waitUntil { !tab.isLoading }
+        XCTAssertEqual(tab.address, unfinished)
+        XCTAssertNil(tab.errorMessage)
+    }
+
+    func testStopKeepsAnAddressThatIsBeingTyped() async throws {
+        let tab = BrowserTab(isPrivate: true)
+        defer { tab.close() }
+        try await requireProtection(tab)
+        let first = "http://127.0.0.1:8765/dynamic"
+        tab.load(try XCTUnwrap(URL(string: first)))
+        try await waitUntil { tab.visitedURL?.path == "/dynamic" && !tab.isLoading }
+        tab.load(try XCTUnwrap(URL(string: "http://127.0.0.1:8765/slow")))
+        try await waitUntil { tab.isLoading }
+        tab.isEditingAddress = true
+        tab.address = "example.org"
+        tab.stopLoading()
+        try await waitUntil { !tab.isLoading }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(tab.address, "example.org")
+        tab.endAddressEditing()
+        XCTAssertEqual(tab.address, first)
+    }
+
     /// Nil until the source is discovered.
     private func languages(_ tab: BrowserTab, _ address: String) -> [String]? {
         tab.candidates.first { $0.url.absoluteString.hasSuffix(address) }?.subtitles.map(\.language)

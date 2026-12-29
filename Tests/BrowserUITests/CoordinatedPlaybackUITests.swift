@@ -259,14 +259,13 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         var errorDescription: String? { "\(stage) did not reach expected TV status (last value: \(value ?? "none"))" }
     }
 
+    /// Asks `scripts/test-coordinated-playback.sh`, which follows this test's log, for a picture of the phone.
+    /// XCTest's own screenshot can time out on a loaded simulator, and that ends the test even when the
+    /// failure is expected. The test was then reported as passed without having run to its end.
     private func attach(_ app: XCUIApplication, _ name: String) {
-        let options = XCTExpectedFailure.Options()
-        options.isStrict = false
-        XCTExpectFailure("Diagnostic screenshot may time out on a loaded simulator", options: options) {
-            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            screenshot.name = name
-            screenshot.lifetime = .keepAlways
-            add(screenshot)
+        XCTContext.runActivity(named: "Picture: \(name)") { _ in
+            // Keep this screen up while the script takes it. A late or missing picture changes no result.
+            RunLoop.current.run(until: Date().addingTimeInterval(3))
         }
     }
 }

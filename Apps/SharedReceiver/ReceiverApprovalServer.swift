@@ -29,6 +29,7 @@ final class ReceiverApprovalServer {
     private var listener: NWListener?
     private var clients: [UUID: Client] = [:]
     private var pendingClientID: UUID?
+    private static let askingMessage = "A phone is asking to connect"
     private var generation = UUID()
     private var admissionWindow = Date()
     private var admissions = 0
@@ -226,7 +227,7 @@ final class ReceiverApprovalServer {
                 guard pending == nil else { reject(id, decision: .busy); return }
                 pending = PendingApproval(id: id, name: hello.displayName, fingerprint: fingerprint)
                 pendingClientID = id
-                message = "A phone is asking to connect"
+                message = Self.askingMessage
                 respond(client, hello: hello, decision: .waiting)
             }
             return
@@ -268,9 +269,17 @@ final class ReceiverApprovalServer {
             guard !Task.isCancelled else { return }
             self?.remove(id)
         }
-        if pendingClientID == id { pending = nil; pendingClientID = nil }
+        if pendingClientID == id { endPendingRequest() }
         client.channel.connection.send(content: nil, contentContext: .finalMessage, isComplete: true,
             completion: .contentProcessed { [weak self] _ in Task { @MainActor in self?.remove(id) } })
+    }
+
+    /// Another phone can still be connected, so the message goes back to describing that one.
+    private func endPendingRequest() {
+        pending = nil
+        pendingClientID = nil
+        guard message == Self.askingMessage else { return }
+        message = clients.values.contains(where: \.authorized) ? "Connected" : "Ready to connect"
     }
 
     private func closeClients(where matches: (Client) -> Bool) {
@@ -281,7 +290,7 @@ final class ReceiverApprovalServer {
         guard let client = clients.removeValue(forKey: id) else { return }
         let disconnectedFingerprint = client.authorized ? client.channel.peerFingerprint : nil
         client.timeout?.cancel()
-        if pendingClientID == id { pending = nil; pendingClientID = nil; message = "Ready to connect" }
+        if pendingClientID == id { endPendingRequest() }
         client.channel.cancel()
         if let disconnectedFingerprint,
            !clients.values.contains(where: { $0.authorized && $0.channel.peerFingerprint == disconnectedFingerprint }) {
