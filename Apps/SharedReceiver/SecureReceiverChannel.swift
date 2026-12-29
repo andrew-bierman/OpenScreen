@@ -108,7 +108,7 @@ final class SecureReceiverChannel {
             Task { @MainActor in
                 guard let self, !self.cancelled else { return }
                 guard error == nil, !complete, let data, data.count == size,
-                      let packet = try? JSONDecoder().decode(ReceiverPacket.self, from: data),
+                      let packet = ReceiverWire.decodePacket(data),
                       packet.command?.isValid != false else { self.cancel(); return }
                 self.onPacket?(packet); self.receiveHeader()
             }

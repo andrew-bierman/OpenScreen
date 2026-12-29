@@ -7,9 +7,11 @@ public enum ReceiverWireLimit {
     public static let maximum = 16_384
     /// Room kept for the packet wrapper and session metadata around a command.
     public static let envelopeReserve = 1_024
+    private static let encoderLock = NSLock()
+    private static let encoder = JSONEncoder()
 
     public static func encodedSize(of command: ReceiverCommand) -> Int? {
-        (try? JSONEncoder().encode(command))?.count
+        encoderLock.withLock { try? encoder.encode(command) }?.count
     }
 
     /// True when the command is valid and, with the envelope reserve, fits one frame.
