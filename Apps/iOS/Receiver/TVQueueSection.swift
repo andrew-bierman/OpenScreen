@@ -5,6 +5,7 @@ import SwiftUI
 struct TVQueueSection: View {
     let model: NativeReceiverModel
     let status: ReceiverStatus
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Section {
@@ -36,7 +37,7 @@ struct TVQueueSection: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("\(number)").monospacedDigit().foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title).foregroundStyle(status.isMultiview ? .secondary : .primary).lineLimit(2)
+                    Text(title).foregroundStyle(status.isMultiview ? .secondary : .primary).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     if isCurrent {
                         Label("Current video", systemImage: "play.fill")
                             .font(.caption.weight(.semibold))

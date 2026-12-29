@@ -5,6 +5,7 @@ import SwiftUI
 struct TVNowPlayingSection: View {
     let model: NativeReceiverModel
     let status: ReceiverStatus
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var confirmStop = false
     @ScaledMetric(relativeTo: .title2) private var playIconSize: CGFloat = 40
 
@@ -25,7 +26,7 @@ struct TVNowPlayingSection: View {
         Section("Now playing on TV") {
             VStack(alignment: .leading, spacing: 4) {
                 if hasVideo, let title = status.currentTitle {
-                    Text(title.isEmpty ? "Video" : title).font(.headline).lineLimit(3)
+                    Text(title.isEmpty ? "Video" : title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
                 }
                 Text(stateText).font(.subheadline).foregroundStyle(.secondary)
             }

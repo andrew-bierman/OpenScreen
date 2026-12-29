@@ -5,6 +5,7 @@ struct NativeReceiverView: View {
     let candidate: MediaCandidate?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var tvToForget: TrustedDevice?
     @State private var confirmForget = false
     let model: NativeReceiverModel
@@ -160,7 +161,7 @@ struct NativeReceiverView: View {
 
     private func selectedSource(_ candidate: MediaCandidate) -> some View {
         Section("Selected on this phone") {
-            Text(candidate.title.isEmpty ? "Video" : candidate.title).font(.headline).lineLimit(3)
+            Text(candidate.title.isEmpty ? "Video" : candidate.title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
             Button("Play selected source (replace TV queue)") { model.sendSource(candidate, enqueue: false) }
             Button("Add selected source to TV queue") { model.sendSource(candidate, enqueue: true) }
             if let limit = model.status?.multiviewLimit {
