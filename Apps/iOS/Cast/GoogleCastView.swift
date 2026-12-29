@@ -6,6 +6,8 @@ struct GoogleCastView: View {
     let candidate: MediaCandidate?
     @Bindable var controller: GoogleCastController
     let onClose: () -> Void
+    @State private var seekPosition: TimeInterval = 0
+    @State private var isScrubbing = false
     var body: some View {
         NavigationStack {
             Form {
@@ -39,6 +41,26 @@ struct GoogleCastView: View {
                         Button("Expanded controls") { GCKCastContext.sharedInstance().presentDefaultExpandedMediaControls() }
                         Button("Play") { controller.play() }
                         Button("Pause") { controller.pause() }
+                        if controller.streamDuration > 0 {
+                            Slider(
+                                value: $seekPosition,
+                                in: 0...controller.streamDuration,
+                                onEditingChanged: { editing in
+                                    isScrubbing = editing
+                                    if !editing {
+                                        controller.seek(to: seekPosition)
+                                    }
+                                }
+                            )
+                            .accessibilityLabel("Seek position")
+                            .accessibilityHint("Adjusts the playback position on the Cast receiver")
+                        }
+                        Button("Back 15s", systemImage: "gobackward.15") { controller.skip(by: -15) }
+                            .accessibilityLabel("Skip back 15 seconds")
+                            .accessibilityHint("Rewinds the Cast receiver by 15 seconds")
+                        Button("Forward 15s", systemImage: "goforward.15") { controller.skip(by: 15) }
+                            .accessibilityLabel("Skip forward 15 seconds")
+                            .accessibilityHint("Advances the Cast receiver by 15 seconds")
                         Button("Next queued source") { controller.next() }
                         Button("Stop playback", role: .destructive) { controller.stop() }
                         Button("Disconnect", role: .destructive) { controller.disconnect() }
@@ -54,6 +76,11 @@ struct GoogleCastView: View {
                 }
             }
             .task { controller.start() }
+            .onChange(of: controller.streamPosition) { _, newValue in
+                if !isScrubbing {
+                    seekPosition = newValue
+                }
+            }
         }
     }
     private var phaseText: String {
