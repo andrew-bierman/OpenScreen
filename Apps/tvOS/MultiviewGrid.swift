@@ -13,15 +13,19 @@ struct MultiviewGrid: View {
                     Group {
                         tile(expanded, expanded: true)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .accessibilitySortPriority(2)
                         transportBar {
                             Button("Return to grid", systemImage: "rectangle.grid.2x2") { playback.restoreGrid() }
                                 .accessibilityHint("Shows all multiview streams")
+                                .accessibilitySortPriority(6)
                             if playback.tiles.count > 1 {
                                 Button("Next Stream", systemImage: "arrow.right.circle") { playback.cycleExpanded() }
                                     .accessibilityHint("Switches fullscreen view to the next multiview stream")
+                                    .accessibilitySortPriority(5)
                             }
                             transportControls
                         }
+                        .accessibilitySortPriority(1)
                     }
                     // Back returns to the grid. In the grid it keeps the system behaviour.
                     .onExitCommand { playback.restoreGrid() }
@@ -41,11 +45,24 @@ struct MultiviewGrid: View {
                             }
                         }
                     }
+                    .focusSection()
+                    .accessibilitySortPriority(2)
                     transportBar {
                         transportControls
                     }
+                    .accessibilitySortPriority(1)
                 }
             }
+            .onPlayPauseCommand { togglePlayPause() }
+        }
+    }
+
+    private func togglePlayPause() {
+        let allPaused = playback.tiles.allSatisfy { $0.player.timeControlStatus == .paused }
+        if playback.isUserPaused || allPaused {
+            playback.play()
+        } else {
+            playback.pause()
         }
     }
 
@@ -65,13 +82,17 @@ struct MultiviewGrid: View {
         if playback.tiles.count > 1 {
             Button("Cycle Audio", systemImage: "speaker.wave.2") { playback.cycleAudio() }
                 .accessibilityHint("Moves audio focus to the next multiview stream")
+                .accessibilitySortPriority(4)
         }
         Button("Play all", systemImage: "play.fill") { playback.play() }
             .accessibilityHint("Plays all multiview streams")
+            .accessibilitySortPriority(3)
         Button("Pause all", systemImage: "pause.fill") { playback.pause() }
             .accessibilityHint("Pauses all multiview streams")
+            .accessibilitySortPriority(2)
         Button("Exit Multiview", systemImage: "xmark") { onExit() }
             .accessibilityHint("Exits multiview and returns to standard playback")
+            .accessibilitySortPriority(1)
     }
 
     private func tile(_ tile: MultiviewTile, expanded: Bool) -> some View {
