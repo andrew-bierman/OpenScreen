@@ -188,38 +188,35 @@ public enum SubtitleConverter {
 
     public static func parseWebVTTCues(_ vtt: String) -> [SubtitleCue] {
         let source = vtt.hasPrefix("\u{FEFF}") ? vtt.dropFirst() : Substring(vtt)
-        let lines = source.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" })
-        var blocks: [[Substring]] = []
         var current: [Substring] = []
-        for line in lines {
+        var cues: [SubtitleCue] = []
+
+        func flushBlock() {
+            guard let first = current.first else { return }
+            defer { current.removeAll(keepingCapacity: true) }
+            if isNonCueBlockStart(first) { return }
+            var cursor = 0
+            if !current[cursor].contains("-->") {
+                cursor += 1
+            }
+            guard cursor < current.count,
+                  let (startSeconds, endSeconds) = parseWebVTTTimingLine(current[cursor])
+            else {
+                return
+            }
+            let payloadLines = current[(cursor + 1)...].map { stripWebVTTTags($0) }.filter { !$0.isEmpty }
+            guard !payloadLines.isEmpty else { return }
+            cues.append(SubtitleCue(startSeconds: startSeconds, endSeconds: endSeconds, text: payloadLines.joined(separator: "\n")))
+        }
+
+        for line in source.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }) {
             if line.allSatisfy(\.isASCIIWhitespace) {
-                if !current.isEmpty {
-                    blocks.append(current)
-                    current.removeAll(keepingCapacity: true)
-                }
+                if !current.isEmpty { flushBlock() }
             } else {
                 current.append(line)
             }
         }
-        if !current.isEmpty { blocks.append(current) }
-
-        var cues: [SubtitleCue] = []
-        for block in blocks {
-            guard let first = block.first else { continue }
-            if isNonCueBlockStart(first) { continue }
-            var cursor = 0
-            if !block[cursor].contains("-->") {
-                cursor += 1
-            }
-            guard cursor < block.count,
-                  let (startSeconds, endSeconds) = parseWebVTTTimingLine(block[cursor])
-            else {
-                continue
-            }
-            let payloadLines = block[(cursor + 1)...].map { stripWebVTTTags($0) }.filter { !$0.isEmpty }
-            guard !payloadLines.isEmpty else { continue }
-            cues.append(SubtitleCue(startSeconds: startSeconds, endSeconds: endSeconds, text: payloadLines.joined(separator: "\n")))
-        }
+        if !current.isEmpty { flushBlock() }
         return cues
     }
 
@@ -297,17 +294,53 @@ public enum SubtitleConverter {
         }
 
         let source = srt.hasPrefix("\u{FEFF}") ? srt.dropFirst() : Substring(srt)
-        let lines = source.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" })
-        var blocks: [(startLine: Int, lines: [Substring])] = []
         var currentLines: [Substring] = []
         var currentStartLine = 1
+        var renderedCues: [String] = []
 
-        for (index, line) in lines.enumerated() {
-            let lineNumber = index + 1
+        func flushSRTBlock() throws {
+            defer { currentLines.removeAll(keepingCapacity: true) }
+            var cursor = 0
+            if currentLines[cursor].allSatisfy(\.isASCIINumber), !currentLines[cursor].isEmpty {
+                cursor += 1
+            }
+            guard cursor < currentLines.count else {
+                throw SubtitleValidationError.malformedSRT(line: currentStartLine)
+            }
+
+            let timingLineNumber = currentStartLine + cursor
+            let timingLine = currentLines[cursor]
+            guard let (startTimestamp, endTimestamp) = parseTimingLine(timingLine) else {
+                throw SubtitleValidationError.malformedSRT(line: timingLineNumber)
+            }
+
+            cursor += 1
+            guard cursor < currentLines.count else {
+                throw SubtitleValidationError.malformedSRT(line: timingLineNumber)
+            }
+
+            var payloadLines: [String] = []
+            payloadLines.reserveCapacity(currentLines.count - cursor)
+            for offset in cursor..<currentLines.count {
+                let rawLine = currentLines[offset]
+                if rawLine.contains("-->") || rawLine.unicodeScalars.contains(where: { $0 != "\t" && $0.properties.generalCategory == .control }) {
+                    throw SubtitleValidationError.malformedSRT(line: currentStartLine + offset)
+                }
+                let cueText = webVTTCueText(rawLine)
+                // Removing font tags can empty a line, and a blank line would end the cue early.
+                if !cueText.isEmpty { payloadLines.append(cueText) }
+            }
+
+            let cue = "\(startTimestamp) --> \(endTimestamp)\n" + payloadLines.joined(separator: "\n")
+            renderedCues.append(cue)
+        }
+
+        var lineNumber = 0
+        for line in source.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }) {
+            lineNumber += 1
             if line.allSatisfy(\.isASCIIWhitespace) {
                 if !currentLines.isEmpty {
-                    blocks.append((currentStartLine, currentLines))
-                    currentLines.removeAll(keepingCapacity: true)
+                    try flushSRTBlock()
                 }
             } else {
                 if currentLines.isEmpty {
@@ -317,53 +350,11 @@ public enum SubtitleConverter {
             }
         }
         if !currentLines.isEmpty {
-            blocks.append((currentStartLine, currentLines))
+            try flushSRTBlock()
         }
 
-        guard !blocks.isEmpty else {
+        guard !renderedCues.isEmpty else {
             throw SubtitleValidationError.emptyInput
-        }
-
-        var renderedCues: [String] = []
-        renderedCues.reserveCapacity(blocks.count)
-
-        for block in blocks {
-            var cursor = 0
-            let blockLines = block.lines
-
-            if blockLines[cursor].allSatisfy(\.isASCIINumber), !blockLines[cursor].isEmpty {
-                cursor += 1
-            }
-
-            guard cursor < blockLines.count else {
-                throw SubtitleValidationError.malformedSRT(line: block.startLine)
-            }
-
-            let timingLineNumber = block.startLine + cursor
-            let timingLine = blockLines[cursor]
-            guard let (startTimestamp, endTimestamp) = parseTimingLine(timingLine) else {
-                throw SubtitleValidationError.malformedSRT(line: timingLineNumber)
-            }
-
-            cursor += 1
-            guard cursor < blockLines.count else {
-                throw SubtitleValidationError.malformedSRT(line: timingLineNumber)
-            }
-
-            var payloadLines: [String] = []
-            payloadLines.reserveCapacity(blockLines.count - cursor)
-            for offset in cursor..<blockLines.count {
-                let rawLine = blockLines[offset]
-                if rawLine.contains("-->") || rawLine.unicodeScalars.contains(where: { $0 != "\t" && $0.properties.generalCategory == .control }) {
-                    throw SubtitleValidationError.malformedSRT(line: block.startLine + offset)
-                }
-                let cueText = webVTTCueText(rawLine)
-                // Removing font tags can empty a line, and a blank line would end the cue early.
-                if !cueText.isEmpty { payloadLines.append(cueText) }
-            }
-
-            let cue = "\(startTimestamp) --> \(endTimestamp)\n" + payloadLines.joined(separator: "\n")
-            renderedCues.append(cue)
         }
 
         return "WEBVTT\n\n" + renderedCues.joined(separator: "\n\n") + "\n"
