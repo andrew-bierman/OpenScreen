@@ -14,9 +14,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  changes:
+    if: ${{ github.event_name == 'pull_request' && toJSON(github.event.repository.private) == 'false' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/apple-changes.yml
   e2e:
+    needs: changes
     if: >-
-      github.event_name != 'pull_request' &&
+      !cancelled() &&
+      needs.changes.outputs.apple != 'false' &&
       (toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))
     runs-on: macos-latest
     timeout-minutes: 90
@@ -35,8 +43,10 @@ jobs:
           path: artifacts/core/
           retention-days: 7
   layouts:
+    needs: changes
     if: >-
-      github.event_name != 'pull_request' &&
+      !cancelled() &&
+      needs.changes.outputs.apple != 'false' &&
       (toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))
     runs-on: macos-latest
     timeout-minutes: 60
