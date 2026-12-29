@@ -62,7 +62,7 @@ extension NativeReceiverModel {
                     guard channel.peerFingerprint == fingerprint else { self.fail("TV identity did not match. Search again or forget the previous pairing."); return }
                     channel.send(ReceiverPacket(hello: PairingHello(requestID: request, displayName: "OpenScreen phone", requiresApproval: !remembered)))
                 } else {
-                    if self.connected && !self.hasPrivateSources { self.lostTV = (fingerprint, Self.name(destination)) }
+                    if self.connected && !self.hasPrivateSources { self.lostTV = (fingerprint: fingerprint, name: Self.name(destination)) }
                     self.fail("Connection ended. Select your TV to reconnect.")
                 }
             }

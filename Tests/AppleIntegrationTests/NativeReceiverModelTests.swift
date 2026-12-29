@@ -565,6 +565,20 @@ final class NativeReceiverModelTests: XCTestCase {
         XCTAssertFalse(forgotten.model.canReconnect)
     }
 
+    func testLeavingByChoiceDoesNotOfferReconnect() async throws {
+        let fixture = try await startPlayingTV(tag: "reconnect-chosen")
+        let model = fixture.model
+        defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
+
+        model.cancelPairing()
+        XCTAssertFalse(model.connected)
+        XCTAssertNil(model.lostTV, "Disconnecting is not a lost connection")
+        XCTAssertFalse(model.canReconnect)
+        // The TV closing its side afterwards must not bring the offer back.
+        try await dropTV(fixture)
+        XCTAssertFalse(model.canReconnect)
+    }
+
     func testAPrivateSessionNeverOffersReconnect() async throws {
         let fixture = try await startPlayingTV(tag: "reconnect-private")
         let model = fixture.model
@@ -595,8 +609,11 @@ final class NativeReceiverModelTests: XCTestCase {
     /// Starts the same TV again, with the same identity and saved phones.
     private func returnTV(_ fixture: RemoteFixture) async throws {
         fixture.server.start()
+        // Waits for the identity too, because a TV can be listed before its TXT record arrives.
         try await waitUntil {
-            fixture.server.isListening && fixture.model.destinations.contains { NativeReceiverModel.name($0) == fixture.name }
+            fixture.server.isListening && fixture.model.destinations.contains {
+                NativeReceiverModel.name($0) == fixture.name && NativeReceiverModel.fingerprint($0) != nil
+            }
         }
     }
 
