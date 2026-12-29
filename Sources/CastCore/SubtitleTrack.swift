@@ -138,6 +138,54 @@ public enum SubtitleConverter {
         return parseWebVTTCues(vtt)
     }
 
+    /// Returns the active cue text at `seconds` using O(log N) binary search for chronological cues.
+    public static func activeCueText(at seconds: Double, in cues: [SubtitleCue]) -> String? {
+        guard !cues.isEmpty, seconds.isFinite else { return nil }
+
+        // Binary search for the first cue starting strictly after `seconds`.
+        var lo = 0
+        var hi = cues.count
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if cues[mid].startSeconds <= seconds {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+
+        // Fast path: if `seconds` is before the first cue (and cues are chronological), check
+        // only when unsorted; otherwise return nil immediately.
+        var match: String?
+        if lo > 0 {
+            var idx = lo - 1
+            while idx >= 0 {
+                let cue = cues[idx]
+                if seconds >= cue.startSeconds && seconds <= cue.endSeconds {
+                    match = cue.text
+                } else if match != nil && idx > 0 && cues[idx - 1].endSeconds < cue.startSeconds {
+                    break
+                }
+                if match == nil && cue.endSeconds < seconds && idx == lo - 1 {
+                    // Common case: we landed in a gap between non-overlapping cues.
+                    // Keep scanning only if an earlier cue could still span past `cue.endSeconds`.
+                    var hasOverlap = false
+                    var probe = idx - 1
+                    while probe >= 0 && idx - probe <= 8 {
+                        if cues[probe].endSeconds >= seconds {
+                            hasOverlap = true
+                            break
+                        }
+                        probe -= 1
+                    }
+                    if !hasOverlap { return nil }
+                }
+                idx -= 1
+            }
+        }
+        return match
+    }
+
     public static func parseWebVTTCues(_ vtt: String) -> [SubtitleCue] {
         let source = vtt.hasPrefix("\u{FEFF}") ? vtt.dropFirst() : Substring(vtt)
         let lines = source.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" })

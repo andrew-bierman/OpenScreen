@@ -308,3 +308,26 @@ func literalCueTextSurvivesConversionAndParsing(text: String) throws {
     #expect(cues.map(\.text) == ["first", "second", "third", "fourth"])
     #expect(cues.map(\.startSeconds) == [1, 3, 5, 7])
 }
+
+@Test func activeCueTextUsesBinarySearchAcrossLargeAndOverlappingCues() {
+    #expect(SubtitleConverter.activeCueText(at: 1.0, in: []) == nil)
+
+    let largeCues = (0..<2000).map { idx in
+        SubtitleCue(startSeconds: Double(idx * 2), endSeconds: Double(idx * 2) + 1.5, text: "Cue \(idx)")
+    }
+    #expect(SubtitleConverter.activeCueText(at: .nan, in: largeCues) == nil)
+    #expect(SubtitleConverter.activeCueText(at: -1, in: largeCues) == nil)
+    #expect(SubtitleConverter.activeCueText(at: 0.0, in: largeCues) == "Cue 0")
+    #expect(SubtitleConverter.activeCueText(at: 1.5, in: largeCues) == "Cue 0")
+    #expect(SubtitleConverter.activeCueText(at: 1.75, in: largeCues) == nil)
+    #expect(SubtitleConverter.activeCueText(at: 2500.5, in: largeCues) == "Cue 1250")
+    #expect(SubtitleConverter.activeCueText(at: 3999.0, in: largeCues) == "Cue 1999")
+    #expect(SubtitleConverter.activeCueText(at: 4005.0, in: largeCues) == nil)
+
+    let overlapping = [
+        SubtitleCue(startSeconds: 1.0, endSeconds: 5.0, text: "Earlier"),
+        SubtitleCue(startSeconds: 2.0, endSeconds: 4.0, text: "Later")
+    ]
+    #expect(SubtitleConverter.activeCueText(at: 3.0, in: overlapping) == "Earlier")
+    #expect(SubtitleConverter.activeCueText(at: 4.5, in: overlapping) == "Earlier")
+}
