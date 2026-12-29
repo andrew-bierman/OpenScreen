@@ -35,13 +35,13 @@ struct GoogleCastView: View {
                 if controller.connected {
                     Section("Receiver playback") {
                         Text(phaseText)
-                        Text("\(controller.queueCount) items in receiver queue")
+                        Text(controller.queueCount == 1 ? "1 item in receiver queue" : "\(controller.queueCount) items in receiver queue")
                         Button("Expanded controls") { GCKCastContext.sharedInstance().presentDefaultExpandedMediaControls() }
                         Button("Play") { controller.play() }
                         Button("Pause") { controller.pause() }
                         Button("Next queued source") { controller.next() }
-                        Button("Stop playback") { controller.stop() }
-                        Button("Disconnect") { controller.disconnect() }
+                        Button("Stop playback", role: .destructive) { controller.stop() }
+                        Button("Disconnect", role: .destructive) { controller.disconnect() }
                         Text("Google Cast plays one stream at a time. Multiview is available through the native OpenScreen TV receiver.")
                     }
                 }
