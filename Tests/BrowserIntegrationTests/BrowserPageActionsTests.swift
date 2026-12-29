@@ -33,6 +33,10 @@ final class BrowserPageActionsTests: XCTestCase {
         let next = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/watch?v=next"))
         _ = try await tab.webView.evaluateJavaScript("(() => { history.pushState({}, '', '/watch?v=next'); return true; })()")
         try await waitUntil { tab.shareableURL == next }
+
+        // A page without a web address has nothing to share.
+        tab.webView.loadHTMLString("<p>Local page</p>", baseURL: nil)
+        try await waitUntil { tab.shareableURL == nil }
     }
 
     func testCopyLinkWritesTheAddressAsLinkAndText() async throws {
