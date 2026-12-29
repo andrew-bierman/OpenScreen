@@ -42,6 +42,17 @@ final class MultiviewPlayback {
         audioFocusID = id
         tiles.first(where: { $0.id == id })?.player.isMuted = false
     }
+    /// Advances audio focus to the next tile, wrapping around to the first.
+    func cycleAudio() {
+        guard !tiles.isEmpty else { return }
+        guard let currentID = audioFocusID,
+              let index = tiles.firstIndex(where: { $0.id == currentID }) else {
+            focusAudio(tiles[0].id)
+            return
+        }
+        let nextIndex = (index + 1) % tiles.count
+        focusAudio(tiles[nextIndex].id)
+    }
     func expand(_ id: UUID) {
         guard tiles.contains(where: { $0.id == id }) else { return }
         expandedTileID = id
