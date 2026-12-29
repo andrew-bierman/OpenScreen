@@ -109,7 +109,7 @@ run_test_logged() {
         status=0
         run_test "$@" > "$log" 2>&1 || status=$?
         if [[ "$status" == 0 || "$attempt" == 3 ]] \
-            || ! grep -qE 'Unable to find a device matching the provided destination specifier|Timed out while acquiring background assertion' "$log"; then
+            || ! grep -qE 'Unable to find a device matching the provided destination specifier|Timed out while acquiring background assertion|XC_kAXXCAttributeFocusedApplications' "$log"; then
             return "$status"
         fi
         echo "xcodebuild hit a transient simulator launch error for $2 (attempt $attempt of 3), retrying" >&2
