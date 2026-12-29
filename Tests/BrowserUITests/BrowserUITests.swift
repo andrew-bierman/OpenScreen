@@ -27,15 +27,29 @@ import XCTest
             + "pageShown=\(app.webViews.staticTexts["Test cinema"].exists)"
     }
 
+    /// iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
+    private func openBottomBarSheet(
+        _ button: XCUIElement,
+        in app: XCUIApplication,
+        navigationBarTitle title: String,
+        waitMessage: @autoclosure () -> String = "",
+        retryMessage: @autoclosure () -> String = ""
+    ) {
+        XCTAssertTrue(button.waitForExistence(timeout: 10), waitMessage())
+        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        if !app.navigationBars[title].waitForExistence(timeout: 10) {
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10), retryMessage())
+        }
+    }
+
     private func openMedia(_ app: XCUIApplication) {
         let media = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Media:' AND label != 'Media: 0'")).firstMatch
-        XCTAssertTrue(media.waitForExistence(timeout: 10))
-        // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
-        media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        if !app.navigationBars["Detected Media"].waitForExistence(timeout: 10) {
-            media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            XCTAssertTrue(app.navigationBars["Detected Media"].waitForExistence(timeout: 10))
-        }
+        openBottomBarSheet(media, in: app, navigationBarTitle: "Detected Media")
+    }
+
+    private func openTabs(_ app: XCUIApplication) {
+        openBottomBarSheet(app.buttons["Tabs"], in: app, navigationBarTitle: "Tabs")
     }
 
     private func tap(_ button: XCUIElement) {
@@ -111,7 +125,7 @@ import XCTest
     /// Plays a two-minute video from a private tab, next to one normal tab.
     private func launchWithPrivatePlayback() -> XCUIApplication {
         let app = launchWithVideo()
-        tap(app.buttons["Tabs"])
+        openTabs(app)
         tap(app.buttons["New Private Tab"])
         XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 10))
         openAddress("http://127.0.0.1:8765/long", in: app)
@@ -191,7 +205,7 @@ import XCTest
         XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.navigationBars["Now Playing"].waitForNonExistence(timeout: 10))
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Now Playing'")).firstMatch.exists)
-        tap(app.buttons["Tabs"])
+        openTabs(app)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Open Tabs (2)'")).firstMatch.waitForExistence(timeout: 10))
     }
 
@@ -342,18 +356,18 @@ import XCTest
 
     func testFindingASourceAgainReusesABlankTabAfterItsPageWasClosed() {
         let app = launchWithExpiredQueue()
-        tap(app.buttons["Tabs"])
+        openTabs(app)
         // Closing the last tab opens a blank one and closes the panel.
         tap(app.buttons["Close"])
         XCTAssertTrue(app.staticTexts["Browse to find video"].waitForExistence(timeout: 10))
         findExpiredSourceOnPageAgain(app)
-        tap(app.buttons["Tabs"])
+        openTabs(app)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Open Tabs (1)'")).firstMatch.waitForExistence(timeout: 10))
     }
 
     func testPrivateTabIsLabeledAndCanClose() {
         let app = launchWithVideo()
-        tap(app.buttons["Tabs"])
+        openTabs(app)
         tap(app.buttons["New Private Tab"])
         XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Media: 0"].waitForExistence(timeout: 5))
@@ -363,7 +377,7 @@ import XCTest
         XCTAssertFalse(bookmark.isEnabled)
         tap(app.buttons["Done"])
         let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = "Private browser"; attachment.lifetime = .keepAlways; add(attachment)
-        tap(app.buttons["Tabs"])
+        openTabs(app)
         let close = app.buttons.matching(identifier: "Close")
         XCTAssertTrue(close.element(boundBy: 1).waitForExistence(timeout: 5))
         XCTAssertEqual(close.count, 2)
@@ -428,7 +442,7 @@ import XCTest
     func testPanelCarriedThroughRotationCanBeSwipedAway() {
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         let app = launchWithVideo()
-        tap(app.buttons["Tabs"])
+        openTabs(app)
         let tabs = app.navigationBars["Tabs"]
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
@@ -447,7 +461,7 @@ import XCTest
         XCTAssertTrue(tabs.waitForNonExistence(timeout: 10))
         // A swipe closes the panel for good, and its button opens it again.
         XCTAssertFalse(tabs.waitForExistence(timeout: 3))
-        tap(app.buttons["Tabs"])
+        openTabs(app)
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
     }
 
@@ -484,7 +498,7 @@ import XCTest
     func testAddressFieldHasRoomForAnAddress() {
         let app = launchWithVideo()
         assertAddressFieldHasRoom(app, "normal tab")
-        tap(app.buttons["Tabs"])
+        openTabs(app)
         tap(app.buttons["New Private Tab"])
         XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 10), "Private Browser nav bar did not appear")
         openAddress("http://127.0.0.1:8765/dynamic", in: app)
@@ -626,16 +640,13 @@ import XCTest
 
     private func openLibrary(_ app: XCUIApplication, step: String) {
         let library = app.buttons["Library"]
-        XCTAssertTrue(library.waitForExistence(timeout: 10), libraryDiagnostics(app, step: "\(step): wait for Library button"))
-        // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
-        library.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        if !app.navigationBars["Library"].waitForExistence(timeout: 10) {
-            library.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            XCTAssertTrue(
-                app.navigationBars["Library"].waitForExistence(timeout: 10),
-                libraryDiagnostics(app, step: "\(step): wait for Library navigation bar after retry")
-            )
-        }
+        openBottomBarSheet(
+            library,
+            in: app,
+            navigationBarTitle: "Library",
+            waitMessage: libraryDiagnostics(app, step: "\(step): wait for Library button"),
+            retryMessage: libraryDiagnostics(app, step: "\(step): wait for Library navigation bar after retry")
+        )
     }
 
     func testLibraryBookmarksHistoryOpenAndClear() {
