@@ -60,11 +60,13 @@ final class MultiviewUITests: XCTestCase {
         let allow = app.buttons["Allow"].firstMatch
         XCTAssertTrue(allow.waitForExistence(timeout: 10))
         try await verifySafeApprovalFocus(app)
-        let approval = XCTAttachment(screenshot: app.screenshot())
-        approval.name = "Approve phone on TV"
-        approval.lifetime = .keepAlways
-        add(approval)
-        try select(allow, moving: .right)
+        // Capture via XCUIScreen to avoid an extra XCUIApplication accessibility snapshot, and
+        // serialize/attach after selecting Allow so 4K PNG encoding cannot outrun the 30s approval expiry.
+        let approvalScreenshot = XCUIScreen.main.screenshot()
+        do {
+            defer { attachScreenshot(approvalScreenshot, named: "Approve phone on TV") }
+            try select(allow, moving: .right)
+        }
         try await waitUntil(stage: "TV approval and authenticated status") { state.connected && state.status != nil }
         let fixtureBase = ProcessInfo.processInfo.environment["OPENSCREEN_FIXTURE_BASE_URL"] ?? "http://127.0.0.1:8765"
         for index in 0..<4 {
@@ -209,11 +211,13 @@ final class MultiviewUITests: XCTestCase {
         let allow = app.buttons["Allow"].firstMatch
         XCTAssertTrue(allow.waitForExistence(timeout: 660), "No real phone approval request arrived")
         try await verifySafeApprovalFocus(app)
-        let approval = XCTAttachment(screenshot: app.screenshot())
-        approval.name = "First phone approval on TV"
-        approval.lifetime = .keepAlways
-        add(approval)
-        try select(allow, moving: .right)
+        // Capture via XCUIScreen to avoid an extra XCUIApplication accessibility snapshot, and
+        // serialize/attach after selecting Allow so 4K PNG encoding cannot outrun the 30s approval expiry.
+        let approvalScreenshot = XCUIScreen.main.screenshot()
+        do {
+            defer { attachScreenshot(approvalScreenshot, named: "First phone approval on TV") }
+            try select(allow, moving: .right)
+        }
         let video = app.descendants(matching: .any)["receiverVideoPlayer"].firstMatch
         // The concurrent phone test performs approval status checks and screenshots before it sends
         // the load command that makes the TV show the video surface; budget for a loaded runner.
@@ -242,26 +246,52 @@ final class MultiviewUITests: XCTestCase {
         let decline = app.buttons.matching(identifier: "Decline").firstMatch
         // The control behind the alert can keep focus for a moment while the alert appears.
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        var matchedDetails: String?
         while ContinuousClock.now < deadline {
             if let focused = appFocusedButton(app) {
-                if focused.label == "Decline" { break }
+                let label = focused.label
+                if label == "Decline" {
+                    matchedDetails = "Focused: \(label)"
+                    break
+                }
                 let frame = focused.frame
-                if decline.exists, decline.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) { break }
+                if decline.exists {
+                    let declineFrame = decline.frame
+                    if declineFrame.contains(CGPoint(x: frame.midX, y: frame.midY)) {
+                        matchedDetails = "Focused: \(label) \(frame)\nDecline: \(declineFrame) exists=true"
+                        break
+                    }
+                }
             }
             try await Task.sleep(for: .milliseconds(100))
+        }
+        if let matchedDetails {
+            let diagnostic = XCTAttachment(string: matchedDetails)
+            diagnostic.name = "Initial approval focus"
+            diagnostic.lifetime = .keepAlways
+            add(diagnostic)
+            return
         }
         let focused = try XCTUnwrap(appFocusedButton(app), "Nothing had focus")
         let declineExists = decline.exists
         let declineFrame = declineExists ? decline.frame : .null
         let focusedFrame = focused.frame
-        let details = "Focused: \(focused.elementType.rawValue) \(focused.label) \(focusedFrame)\nDecline: \(declineFrame) exists=\(declineExists)"
+        let focusedLabel = focused.label
+        let details = "Focused: \(focused.elementType.rawValue) \(focusedLabel) \(focusedFrame)\nDecline: \(declineFrame) exists=\(declineExists)"
         let diagnostic = XCTAttachment(string: details)
         diagnostic.name = "Initial approval focus"
         diagnostic.lifetime = .keepAlways
         add(diagnostic)
         let center = CGPoint(x: focusedFrame.midX, y: focusedFrame.midY)
-        XCTAssertTrue(focused.label == "Decline" || (!declineFrame.isNull && declineFrame.contains(center)),
+        XCTAssertTrue(focusedLabel == "Decline" || (!declineFrame.isNull && declineFrame.contains(center)),
             "The first approval must initially focus Decline. " + details)
+    }
+
+    private func attachScreenshot(_ screenshot: XCUIScreenshot, named name: String) {
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     /// UI-runner processes do not receive production Keychain access. This sender's key exists
@@ -319,7 +349,7 @@ final class MultiviewUITests: XCTestCase {
                 }
                 let dx = targetFrame.midX - focusedFrame.midX
                 let dy = targetFrame.midY - focusedFrame.midY
-                if abs(dy) > max(10, focused.frame.height / 2) {
+                if abs(dy) > max(10, focusedFrame.height / 2) {
                     direction = dy < 0 ? .up : .down
                 } else if abs(dx) > 10 {
                     direction = dx < 0 ? .left : .right
