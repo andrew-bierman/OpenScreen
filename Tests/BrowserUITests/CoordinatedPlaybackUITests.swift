@@ -53,8 +53,17 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         let slider = app.sliders["Position"]
         reveal(slider, in: app)
         let thumb = 0.055 + 0.89 * skipped.milliseconds / 1_200_000
-        slider.coordinate(withNormalizedOffset: CGVector(dx: thumb, dy: 0.5))
-            .press(forDuration: 0.3, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        for attempt in 0..<3 {
+            if attempt > 0 { reveal(slider, in: app) }
+            slider.coordinate(withNormalizedOffset: CGVector(dx: thumb, dy: 0.5))
+                .press(forDuration: 0.4, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+            if attempt < 2,
+               (try? waitForStatus(status, "Drag attempt \(attempt + 1)", timeout: 4) {
+                   $0.phase == "Paused" && $0.item == first && (300_000...900_000).contains($0.milliseconds)
+               }) != nil {
+                break
+            }
+        }
         _ = try waitForStatus(status, "Drag to the middle") {
             $0.phase == "Paused" && $0.item == first && (300_000...900_000).contains($0.milliseconds)
         }
