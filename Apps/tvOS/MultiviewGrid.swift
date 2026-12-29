@@ -7,37 +7,43 @@ struct MultiviewGrid: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        VStack(spacing: 20) {
-            if let expanded = playback.tiles.first(where: { $0.id == playback.expandedTileID }) {
-                Group {
-                    tile(expanded, expanded: true)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    transportBar {
-                        Button("Return to grid", systemImage: "rectangle.grid.2x2") { playback.restoreGrid() }
-                            .accessibilityHint("Shows all multiview streams")
-                        transportControls
-                    }
-                }
-                // Back returns to the grid. In the grid it keeps the system behaviour.
-                .onExitCommand { playback.restoreGrid() }
-            } else {
-                GeometryReader { geometry in
-                    let rows = playback.tiles.count > 2 ? 2 : 1
-                    let columns = playback.tiles.count > 1 ? 2 : 1
-                    let gutter: CGFloat = 20
-                    let rowHeight = max(0, (geometry.size.height - CGFloat(rows - 1) * gutter) / CGFloat(rows))
-                    LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: gutter), count: columns),
-                        spacing: gutter
-                    ) {
-                        ForEach(playback.tiles) { item in
-                            tile(item, expanded: false)
-                                .frame(height: rowHeight)
+        OpenScreenGlassContainer(spacing: 20) {
+            VStack(spacing: 20) {
+                if let expanded = playback.expandedTile {
+                    Group {
+                        tile(expanded, expanded: true)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        transportBar {
+                            Button("Return to grid", systemImage: "rectangle.grid.2x2") { playback.restoreGrid() }
+                                .accessibilityHint("Shows all multiview streams")
+                            if playback.tiles.count > 1 {
+                                Button("Next Stream", systemImage: "arrow.right.circle") { playback.cycleExpanded() }
+                                    .accessibilityHint("Switches fullscreen view to the next multiview stream")
+                            }
+                            transportControls
                         }
                     }
-                }
-                transportBar {
-                    transportControls
+                    // Back returns to the grid. In the grid it keeps the system behaviour.
+                    .onExitCommand { playback.restoreGrid() }
+                } else {
+                    GeometryReader { geometry in
+                        let rows = playback.tiles.count > 2 ? 2 : 1
+                        let columns = playback.tiles.count > 1 ? 2 : 1
+                        let gutter: CGFloat = 20
+                        let rowHeight = max(0, (geometry.size.height - CGFloat(rows - 1) * gutter) / CGFloat(rows))
+                        LazyVGrid(
+                            columns: Array(repeating: GridItem(.flexible(), spacing: gutter), count: columns),
+                            spacing: gutter
+                        ) {
+                            ForEach(playback.tiles) { item in
+                                tile(item, expanded: false)
+                                    .frame(height: rowHeight)
+                            }
+                        }
+                    }
+                    transportBar {
+                        transportControls
+                    }
                 }
             }
         }
@@ -49,7 +55,7 @@ struct MultiviewGrid: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
-        .openScreenGlassSurface(in: Capsule())
+        .openScreenGlassSurface(in: Capsule(), includeLegacyRim: true)
         .frame(maxWidth: .infinity)
         .focusSection()
     }
@@ -58,6 +64,7 @@ struct MultiviewGrid: View {
     private var transportControls: some View {
         if playback.tiles.count > 1 {
             Button("Cycle Audio", systemImage: "speaker.wave.2") { playback.cycleAudio() }
+                .accessibilityHint("Moves audio focus to the next multiview stream")
         }
         Button("Play all", systemImage: "play.fill") { playback.play() }
             .accessibilityHint("Plays all multiview streams")
@@ -69,7 +76,9 @@ struct MultiviewGrid: View {
 
     private func tile(_ tile: MultiviewTile, expanded: Bool) -> some View {
         let isAudioSelected = playback.audioFocusID == tile.id
-        let shape = RoundedRectangle(cornerRadius: expanded ? 24 : 20)
+        let streamNumber = (playback.tileIndex(of: tile.id) ?? 0) + 1
+        let streamCount = playback.tiles.count
+        let shape = RoundedRectangle(cornerRadius: expanded ? 24 : 20, style: .continuous)
         return ZStack(alignment: .bottomLeading) {
             MultiviewVideoSurface(player: tile.player)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -83,6 +92,29 @@ struct MultiviewGrid: View {
                 }
                 .shadow(color: isAudioSelected ? Color.white.opacity(0.16) : .clear, radius: 14)
 
+            if expanded && streamCount > 1 {
+                VStack {
+                    HStack {
+                        Spacer()
+                        HStack(spacing: 8) {
+                            Image(systemName: isAudioSelected ? "speaker.wave.2.fill" : "rectangle.inset.filled")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(isAudioSelected ? Color.accentColor : Color.secondary)
+                                .accessibilityHidden(true)
+                            Text("Stream \(streamNumber) of \(streamCount)")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.primary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .openScreenGlassSurface(in: Capsule(), includeLegacyRim: true)
+                        .allowsHitTesting(false)
+                    }
+                    Spacer()
+                }
+                .padding(18)
+            }
+
             Menu {
                 Button(isAudioSelected ? "Audio selected" : "Listen", systemImage: isAudioSelected ? "speaker.wave.2.fill" : "speaker.wave.2") {
                     playback.focusAudio(tile.id)
@@ -94,7 +126,17 @@ struct MultiviewGrid: View {
             } label: {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     let status = ReceiverPlaybackStatus.observe(tile.player)
+                    let subtitleText = Self.tileSubtitle(for: status)
                     HStack(spacing: 12) {
+                        Text("\(streamNumber)")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(isAudioSelected ? Color.white : Color.primary)
+                            .frame(width: 26, height: 26)
+                            .background(
+                                isAudioSelected ? Color.accentColor : Color.white.opacity(0.14),
+                                in: Circle()
+                            )
+                            .accessibilityHidden(true)
                         Image(systemName: isAudioSelected ? "speaker.wave.2.fill" : "speaker.slash.fill")
                             .foregroundStyle(isAudioSelected ? Color.accentColor : Color.secondary)
                             .accessibilityHidden(true)
@@ -102,16 +144,23 @@ struct MultiviewGrid: View {
                             Text(tile.title)
                                 .font(.headline)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                            Text(status.message ?? status.phase)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(Self.phaseIndicatorColor(for: status.phase))
+                                    .frame(width: 7, height: 7)
+                                    .accessibilityHidden(true)
+                                Text(subtitleText)
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                            }
                         }
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
                     .openScreenGlassSurface(
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous),
+                        tint: isAudioSelected ? Color.accentColor.opacity(0.28) : nil,
                         includeLegacyRim: true
                     )
                     .accessibilityLabel("\(tile.title), \(status.message ?? status.phase), \(isAudioSelected ? "Audio selected" : "Audio muted")")
@@ -121,5 +170,39 @@ struct MultiviewGrid: View {
             .accessibilityHint("Opens playback options for \(tile.title)")
             .padding(18)
         }
+    }
+
+    private static func phaseIndicatorColor(for phase: String) -> Color {
+        switch ReceiverPhase(rawValue: phase) {
+        case .playing: .green
+        case .loading, .buffering: .orange
+        case .failed: .red
+        default: .secondary
+        }
+    }
+
+    private static func tileSubtitle(for status: ReceiverStatus) -> String {
+        if let message = status.message { return message }
+        if status.duration == nil && status.phase == ReceiverPhase.playing.rawValue {
+            return "Live"
+        }
+        if let duration = status.duration, duration.isFinite, duration > 0, status.position > 0 {
+            return "\(status.phase) · \(compactClock(status.position))"
+        }
+        return status.phase
+    }
+
+    private static func compactClock(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds > 0 else { return "0:00" }
+        let total = Int(seconds.rounded(.down))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        let secText = secs < 10 ? "0\(secs)" : "\(secs)"
+        if hours > 0 {
+            let minText = minutes < 10 ? "0\(minutes)" : "\(minutes)"
+            return "\(hours):\(minText):\(secText)"
+        }
+        return "\(minutes):\(secText)"
     }
 }

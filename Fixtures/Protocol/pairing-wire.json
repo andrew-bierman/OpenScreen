@@ -1,0 +1,59 @@
+{
+  "protocolVersion": 2,
+  "hellos": [
+    {
+      "name": "valid-hello",
+      "valid": true,
+      "payload": {
+        "protocolVersion": 2,
+        "requestID": "550E8400-E29B-41D4-A716-446655440010",
+        "displayName": "Living Room iPhone",
+        "requiresApproval": true
+      }
+    },
+    {
+      "name": "invalid-hello-version",
+      "valid": false,
+      "payload": {
+        "protocolVersion": 1,
+        "requestID": "550E8400-E29B-41D4-A716-446655440011",
+        "displayName": "Legacy Client",
+        "requiresApproval": true
+      }
+    },
+    {
+      "name": "invalid-hello-empty-name",
+      "valid": false,
+      "payload": {
+        "protocolVersion": 2,
+        "requestID": "550E8400-E29B-41D4-A716-446655440012",
+        "displayName": "   ",
+        "requiresApproval": false
+      }
+    }
+  ],
+  "responses": [
+    {
+      "name": "valid-accepted-response",
+      "valid": true,
+      "payload": {
+        "protocolVersion": 2,
+        "requestID": "550E8400-E29B-41D4-A716-446655440010",
+        "decision": "accepted",
+        "receiverFingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "name": "Living Room Receiver"
+      }
+    },
+    {
+      "name": "invalid-short-fingerprint",
+      "valid": false,
+      "payload": {
+        "protocolVersion": 2,
+        "requestID": "550E8400-E29B-41D4-A716-446655440010",
+        "decision": "accepted",
+        "receiverFingerprint": "0123abcd",
+        "name": "Living Room Receiver"
+      }
+    }
+  ]
+}

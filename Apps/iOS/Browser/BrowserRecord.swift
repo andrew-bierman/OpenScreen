@@ -5,6 +5,10 @@ struct BrowserRecord: Codable, Identifiable, Equatable {
     let id: UUID
     let url: URL
     let title: String
+    /// Precomputed display/search strings to avoid repeated URL formatting during filtering and list rendering.
+    let absoluteURLString: String
+    let displayHost: String?
+    let displayTitle: String
 
     private enum CodingKeys: String, CodingKey {
         case id, url, title
@@ -12,9 +16,13 @@ struct BrowserRecord: Codable, Identifiable, Equatable {
 
     init?(url: URL, title: String) {
         guard let sanitized = Self.sanitize(url) else { return nil }
+        let sanitizedTitle = Self.sanitizeTitle(title)
         self.id = UUID()
         self.url = sanitized
-        self.title = Self.sanitizeTitle(title)
+        self.title = sanitizedTitle
+        self.absoluteURLString = sanitized.absoluteString
+        self.displayHost = sanitized.host
+        self.displayTitle = sanitizedTitle.isEmpty ? (sanitized.host ?? "Website") : sanitizedTitle
     }
 
     init(from decoder: Decoder) throws {
@@ -29,9 +37,22 @@ struct BrowserRecord: Codable, Identifiable, Equatable {
                 debugDescription: "BrowserRecord URL must be a valid HTTP/HTTPS media URL without credentials"
             )
         }
+        let sanitizedTitle = Self.sanitizeTitle(rawTitle)
         self.id = id
         self.url = sanitized
-        self.title = Self.sanitizeTitle(rawTitle)
+        self.title = sanitizedTitle
+        self.absoluteURLString = sanitized.absoluteString
+        self.displayHost = sanitized.host
+        self.displayTitle = sanitizedTitle.isEmpty ? (sanitized.host ?? "Website") : sanitizedTitle
+    }
+
+    static func == (lhs: BrowserRecord, rhs: BrowserRecord) -> Bool {
+        lhs.id == rhs.id && lhs.url == rhs.url && lhs.title == rhs.title
+    }
+
+    func matches(query: String) -> Bool {
+        title.localizedCaseInsensitiveContains(query)
+            || absoluteURLString.localizedCaseInsensitiveContains(query)
     }
 
     /// Persistence is intentionally lossy: query/fragment may contain bearer credentials,

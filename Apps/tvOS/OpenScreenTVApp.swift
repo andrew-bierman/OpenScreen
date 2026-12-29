@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import CastCore
 
 @main
 struct OpenScreenTVApp: App {
@@ -17,37 +18,52 @@ struct OpenScreenTVApp: App {
                 } else if host.isPlayingDemo {
                     demoStage
                 } else if host.hasMedia {
-                    VStack(spacing: 16) {
-                        ZStack(alignment: .bottom) {
-                            VideoPlayer(player: host.player)
-                                .clipShape(RoundedRectangle(cornerRadius: 24))
-                                .accessibilityIdentifier("receiverVideoPlayer")
-                            if let subtitle = host.activeSubtitleText {
-                                Text(subtitle)
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal, 20)
-                                    .padding(.vertical, 10)
-                                    .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 12))
-                                    .padding(.bottom, 48)
-                                    .accessibilityIdentifier("receiverSubtitleOverlay")
-                            }
-                        }
-                        if !host.pairedDevices.isEmpty {
-                            HStack {
-                                if host.connectionMessage != "Ready to connect" {
-                                    Label(host.connectionMessage, systemImage: "checkmark.shield.fill")
-                                        .font(.callout.weight(.medium))
-                                        .foregroundStyle(.secondary)
+                    OpenScreenGlassContainer(spacing: 16) {
+                        VStack(spacing: 16) {
+                            ZStack(alignment: .bottom) {
+                                VideoPlayer(player: host.player)
+                                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                                    .accessibilityIdentifier("receiverVideoPlayer")
+                                if let subtitle = host.activeSubtitleText {
+                                    Text(subtitle)
+                                        .font(.title3.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .multilineTextAlignment(.center)
+                                        .padding(.horizontal, 20)
+                                        .padding(.vertical, 10)
+                                        .openScreenGlassSurface(
+                                            in: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                                            tint: Color.black.opacity(0.68),
+                                            includeLegacyRim: true
+                                        )
+                                        .padding(.bottom, 48)
+                                        .accessibilityIdentifier("receiverSubtitleOverlay")
                                 }
-                                Spacer()
-                                pairedPhonesMenu
                             }
-                            .padding(.horizontal, 8)
+                            if !host.pairedDevices.isEmpty {
+                                let queueCount = host.sessionAuthority.queue.items.count
+                                let queuePosition = min(host.sessionAuthority.playbackIndex + 1, max(queueCount, 1))
+                                HStack(spacing: 16) {
+                                    if host.connectionMessage != "Ready to connect" {
+                                        Label(host.connectionMessage, systemImage: "checkmark.shield.fill")
+                                            .font(.callout.weight(.medium))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if queueCount > 1 {
+                                        Label("Video \(queuePosition) of \(queueCount)", systemImage: "list.bullet.rectangle")
+                                            .font(.callout.weight(.medium).monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    pairedPhonesMenu
+                                }
+                                .padding(.horizontal, 24)
+                                .padding(.vertical, 10)
+                                .openScreenGlassSurface(in: Capsule(), includeLegacyRim: true)
+                            }
                         }
+                        .padding(40)
                     }
-                    .padding(40)
                 } else {
                     readyStage
                 }
@@ -84,96 +100,129 @@ struct OpenScreenTVApp: App {
     }
 
     private var readyStage: some View {
-        VStack(spacing: 36) {
-            VStack(spacing: 22) {
-                ZStack {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.blue.opacity(0.32), Color.indigo.opacity(0.18)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
+        OpenScreenGlassContainer(spacing: 24) {
+            VStack(spacing: 36) {
+                VStack(spacing: 22) {
+                    ZStack {
+                        Circle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.blue.opacity(0.32), Color.indigo.opacity(0.18)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
                             )
-                        )
-                        .frame(width: 144, height: 144)
-                        .overlay {
-                            Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 1.5)
-                        }
-                    Image(systemName: "play.tv.fill")
-                        .font(.system(size: 58, weight: .semibold))
-                        .foregroundStyle(.white)
+                            .frame(width: 144, height: 144)
+                            .overlay {
+                                Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 1.5)
+                            }
+                        Image(systemName: "play.tv.fill")
+                            .font(.system(size: 58, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityHidden(true)
+
+                    VStack(spacing: 12) {
+                        Text("OpenScreen")
+                            .font(.system(size: 58, weight: .bold, design: .rounded))
+                            .foregroundStyle(.primary)
+
+                        Text("Ready to connect")
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(.primary)
+
+                        Text("Choose this TV in OpenScreen on your iPhone or iPad. Approve the first connection here.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 780)
+                    }
+
+                    statusPill
                 }
-                .accessibilityHidden(true)
+                .padding(.horizontal, 64)
+                .padding(.vertical, 52)
+                .openScreenGlassSurface(in: RoundedRectangle(cornerRadius: 36, style: .continuous), includeLegacyRim: true)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("receiverReadyScreen")
 
-                VStack(spacing: 12) {
-                    Text("OpenScreen")
-                        .font(.system(size: 58, weight: .bold, design: .rounded))
-                        .foregroundStyle(.primary)
-
-                    Text("Ready to connect")
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(.primary)
-
-                    Text("Choose this TV in OpenScreen on your iPhone or iPad. Approve the first connection here.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 780)
+                HStack(spacing: 24) {
+                    Button("Play Sample Video", systemImage: "play.fill") { host.playDemo() }
+                        .accessibilityHint("Plays a sample video stored in the app")
+                    Button("Try Multiview", systemImage: "rectangle.grid.2x2") { host.playMultiviewDemo() }
+                        .accessibilityHint("Plays four sample videos stored in the app")
+                    if host.approvalServer?.isAdvertised != true {
+                        Button("Try again") { host.retryDiscovery() }
+                    }
+                    if !host.pairedDevices.isEmpty {
+                        pairedPhonesMenu
+                    }
                 }
-
-                statusPill
             }
-            .padding(.horizontal, 64)
-            .padding(.vertical, 52)
-            .openScreenGlassSurface(in: RoundedRectangle(cornerRadius: 36), includeLegacyRim: true)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("receiverReadyScreen")
-
-            HStack(spacing: 24) {
-                Button("Play Sample Video", systemImage: "play.fill") { host.playDemo() }
-                    .accessibilityHint("Plays a sample video stored in the app")
-                Button("Try Multiview", systemImage: "rectangle.grid.2x2") { host.playMultiviewDemo() }
-                    .accessibilityHint("Plays four sample videos stored in the app")
-                if host.approvalServer?.isAdvertised != true {
-                    Button("Try again") { host.retryDiscovery() }
-                }
-                if !host.pairedDevices.isEmpty {
-                    pairedPhonesMenu
-                }
-            }
+            .padding(48)
         }
-        .padding(48)
     }
 
     /// Samples can play with no phone connected, so every control is on the TV.
     private var demoStage: some View {
-        VStack(spacing: 20) {
-            MultiviewVideoSurface(player: host.player)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black)
-                .clipShape(RoundedRectangle(cornerRadius: 24))
-            HStack(spacing: 20) {
-                Button("Play", systemImage: "play.fill") { host.executeLocal(.play) }
-                Button("Pause", systemImage: "pause.fill") { host.executeLocal(.pause) }
-                Button("Restart", systemImage: "arrow.counterclockwise") { host.executeLocal(.retryCurrent) }
-                Button("Exit Demo", systemImage: "xmark") { host.executeLocal(.stop) }
-                    .accessibilityHint("Stops the sample and returns to the ready screen")
+        OpenScreenGlassContainer(spacing: 20) {
+            VStack(spacing: 20) {
+                ZStack(alignment: .topTrailing) {
+                    MultiviewVideoSurface(player: host.player)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.black)
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        let status = ReceiverPlaybackStatus.observe(host.player)
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(status.phase == ReceiverPhase.playing.rawValue ? Color.green : Color.secondary)
+                                .frame(width: 8, height: 8)
+                                .accessibilityHidden(true)
+                            Text("Sample · \(status.phase)")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .openScreenGlassSurface(in: Capsule(), includeLegacyRim: true)
+                        .allowsHitTesting(false)
+                    }
+                    .padding(18)
+                }
+                HStack(spacing: 20) {
+                    Button("Play", systemImage: "play.fill") { host.executeLocal(.play) }
+                    Button("Pause", systemImage: "pause.fill") { host.executeLocal(.pause) }
+                    Button("Restart", systemImage: "arrow.counterclockwise") { host.executeLocal(.retryCurrent) }
+                    Button("Exit Demo", systemImage: "xmark") { host.executeLocal(.stop) }
+                        .accessibilityHint("Stops the sample and returns to the ready screen")
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+                .openScreenGlassSurface(in: Capsule(), includeLegacyRim: true)
+                .frame(maxWidth: .infinity)
+                .focusSection()
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 12)
-            .openScreenGlassSurface(in: Capsule())
-            .frame(maxWidth: .infinity)
-            .focusSection()
+            .padding(40)
+            .onExitCommand { host.executeLocal(.stop) }
         }
-        .padding(40)
-        .onExitCommand { host.executeLocal(.stop) }
     }
 
     private var statusPill: some View {
         let isReady = host.approvalServer?.isAdvertised == true
-        let message = host.connectionMessage == "Ready to connect"
-            ? (isReady ? "Discoverable on your local Wi-Fi" : "Starting local discovery…")
-            : host.connectionMessage
+        let pairedCount = host.pairedDevices.count
+        let message: String
+        if host.connectionMessage == "Ready to connect" {
+            if isReady {
+                message = pairedCount > 0
+                    ? "Discoverable on your local Wi-Fi · \(pairedCount) paired"
+                    : "Discoverable on your local Wi-Fi"
+            } else {
+                message = "Starting local discovery…"
+            }
+        } else {
+            message = host.connectionMessage
+        }
         return HStack(spacing: 10) {
             Circle()
                 .fill(isReady ? Color.green : Color.orange)
@@ -185,7 +234,7 @@ struct OpenScreenTVApp: App {
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
-        .background(Color.white.opacity(0.08), in: Capsule())
+        .openScreenGlassSurface(in: Capsule(), includeLegacyRim: true)
     }
 
     private var approvalQuestion: TVQuestion? {
