@@ -210,8 +210,9 @@ final class PlaybackController {
         guard SafeURL.isNetworkMedia(source.url) else { return }
         let sourceID = source.id
         let sourceURL = source.url
+        let allowCache = !source.isPrivate
         manifestTask = Task { [weak self] in
-            let variants = await HLSManifest.fetchVariants(from: sourceURL)
+            let variants = await HLSManifest.fetchVariants(from: sourceURL, allowCache: allowCache)
             let ordered = PlaybackQualityPolicy.orderedVariants(variants)
             guard !Task.isCancelled, let self, self.queue.current?.id == sourceID else { return }
             self.orderedVariants = ordered
@@ -341,5 +342,9 @@ final class PlaybackController {
         statusObservation = nil; seekableRangesObservation = nil; endTask?.cancel(); failTask?.cancel()
         queue.clear()
     }
-    func closePrivatePlayback() { if queue.current?.isPrivate == true { stop() }; queue.removePrivateItems() }
+    func closePrivatePlayback() {
+        if queue.current?.isPrivate == true { stop() }
+        queue.removePrivateItems()
+        Task { await HLSManifest.clearCache() }
+    }
 }
