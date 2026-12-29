@@ -81,6 +81,7 @@ struct BrowserView<MiniControls: View>: View {
                         Image(systemName: "hand.raised.fill")
                             .font(.largeTitle)
                             .foregroundStyle(.purple)
+                            .accessibilityHidden(true)
                         Text("Private Browsing").font(.title2.bold())
                     }
                 }
@@ -156,6 +157,7 @@ struct BrowserView<MiniControls: View>: View {
                                         .foregroundStyle(.white)
                                         .frame(width: 30, height: 30)
                                         .background((tab.isPrivate ? Color.purple : Color.blue).gradient, in: RoundedRectangle(cornerRadius: 8))
+                                        .accessibilityHidden(true)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(tab.title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                                         if !tab.address.isEmpty {
@@ -167,10 +169,14 @@ struct BrowserView<MiniControls: View>: View {
                                         Image(systemName: "checkmark")
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(.tint)
+                                            .accessibilityHidden(true)
                                     }
                                 }
                             }
                             .foregroundStyle(.primary)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel(tab.isPrivate ? "Private tab, \(tab.title)" : tab.title)
+                            .accessibilityAddTraits(tab.id == selected.id ? .isSelected : [])
                             Button("Close", systemImage: "xmark.circle.fill") { close(tab) }
                                 .labelStyle(.iconOnly)
                                 .foregroundStyle(.secondary)
