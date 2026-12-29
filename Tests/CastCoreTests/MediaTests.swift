@@ -58,3 +58,42 @@ import Testing
     #expect(!ReceiverCommand.seek(.infinity).isValid)
     #expect(!ReceiverCommand.seek(-1).isValid)
 }
+
+@Test func mediaCandidateKindInferenceHeightClampingAndLabels() throws {
+    let page = URL(string: "https://example.org")!
+    let mp4 = try MediaCandidate(url: URL(string: "https://example.org/video.M4V")!, pageURL: page, title: "Clip", height: 1080)
+    #expect(mp4.kind == .progressive)
+    #expect(mp4.height == 1080)
+    #expect(mp4.qualityLabel == "1080p")
+
+    let dash = try MediaCandidate(url: URL(string: "https://example.org/manifest.mpd")!, pageURL: page, title: "Dash", height: 0)
+    #expect(dash.kind == .dash)
+    #expect(dash.height == nil)
+    #expect(dash.qualityLabel == "Dash")
+
+    let oversizedHeight = try MediaCandidate(url: URL(string: "https://example.org/stream.m3u8?sig=secret")!, pageURL: page, title: "HLS", height: 16385, isPrivate: true)
+    #expect(oversizedHeight.kind == .hls)
+    #expect(oversizedHeight.height == nil)
+    #expect(oversizedHeight.qualityLabel == "Adaptive HLS")
+    #expect(!oversizedHeight.description.contains("secret"))
+    #expect(oversizedHeight.debugDescription == oversizedHeight.description)
+
+    let unknown = try MediaCandidate(url: URL(string: "https://example.org/feed.bin")!, pageURL: page, title: "Bin")
+    #expect(unknown.kind == .unknown)
+    #expect(unknown.qualityLabel == "Unknown")
+}
+
+@Test func mediaCandidateMetadataAndPageURLValidation() throws {
+    let page = URL(string: "https://example.org")!
+    let media = URL(string: "https://example.org/video.mp4")!
+
+    #expect(throws: MediaValidationError.unsupportedURL) {
+        try MediaCandidate(url: media, pageURL: URL(string: "file:///tmp/page.html")!, title: "Bad page")
+    }
+    #expect(throws: MediaValidationError.invalidMetadata) {
+        try MediaCandidate(url: media, pageURL: page, title: String(repeating: "a", count: 2049))
+    }
+    #expect(throws: MediaValidationError.invalidMetadata) {
+        try MediaCandidate(url: media, pageURL: page, title: "OK", source: String(repeating: "s", count: 129))
+    }
+}
