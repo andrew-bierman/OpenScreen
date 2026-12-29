@@ -174,6 +174,7 @@ struct BrowserView<MiniControls: View>: View {
                                 .labelStyle(.iconOnly)
                                 .foregroundStyle(.secondary)
                                 .frame(minWidth: 44, minHeight: 44)
+                                .accessibilityLabel("Close \(tab.title.isEmpty ? "tab" : tab.title)")
                         }
                         .buttonStyle(.borderless)
                     }
