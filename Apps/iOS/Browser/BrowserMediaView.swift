@@ -10,6 +10,33 @@ struct BrowserMediaView: View {
     let onClose: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var badgeIconSize: CGFloat = 34
+    @State private var searchText = ""
+    @State private var kindFilter: MediaKindFilter = .all
+    @State private var sortOrder: MediaSortOrder = .detected
+
+    private var availableFilters: [MediaKindFilter] {
+        MediaCandidateFilter.availableFilters(for: tab.candidates)
+    }
+
+    private var filteredCandidates: [MediaCandidate] {
+        MediaCandidateFilter.apply(
+            to: tab.candidates,
+            query: searchText,
+            kind: kindFilter,
+            sort: sortOrder
+        )
+    }
+
+    private var isFiltered: Bool {
+        kindFilter != .all || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var streamsSectionTitle: String {
+        if isFiltered {
+            return "Available Streams (\(filteredCandidates.count) of \(tab.candidates.count))"
+        }
+        return "Available Streams (\(tab.candidates.count))"
+    }
 
     var body: some View {
         NavigationStack {
@@ -23,9 +50,37 @@ struct BrowserMediaView: View {
                         )
                     }
                 } else {
-                    Section("Available Streams (\(tab.candidates.count))") {
-                        ForEach(tab.candidates) { candidate in
-                            candidateRow(candidate)
+                    if tab.candidates.count > 1 && availableFilters.count > 2 {
+                        Section {
+                            filterChipsBar
+                        }
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                        .listRowBackground(Color.clear)
+                    }
+
+                    if filteredCandidates.isEmpty {
+                        Section {
+                            let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !trimmed.isEmpty {
+                                ContentUnavailableView.search(text: trimmed)
+                            } else {
+                                ContentUnavailableView {
+                                    Label("No Matching Streams", systemImage: "line.3.horizontal.decrease.circle")
+                                } description: {
+                                    Text("No \(kindFilter.displayName) streams were detected on this page.")
+                                } actions: {
+                                    Button("Show All Streams") {
+                                        kindFilter = .all
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                }
+                            }
+                        }
+                    } else {
+                        Section(streamsSectionTitle) {
+                            ForEach(filteredCandidates) { candidate in
+                                candidateRow(candidate)
+                            }
                         }
                     }
                 }
@@ -40,16 +95,68 @@ struct BrowserMediaView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .automatic),
+                prompt: "Search streams"
+            )
             .navigationTitle("Detected Media")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if tab.candidates.count > 1 {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu {
+                            Picker("Sort Streams", selection: $sortOrder) {
+                                ForEach(MediaSortOrder.allCases) { order in
+                                    Text(order.displayName).tag(order)
+                                }
+                            }
+                        } label: {
+                            Label("Sort", systemImage: sortOrder == .highestQuality ? "arrow.up.arrow.down.circle.fill" : "arrow.up.arrow.down.circle")
+                        }
+                        .accessibilityLabel("Sort streams")
+                        .accessibilityValue(sortOrder.displayName)
+                        .accessibilityHint("Changes the order of detected streams")
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     DoneToolbarButton { onClose() }
                         .accessibilityHint("Closes Detected Media")
                 }
             }
+            .onChange(of: availableFilters) { _, updated in
+                if !updated.contains(kindFilter) {
+                    kindFilter = .all
+                }
+            }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private var filterChipsBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(availableFilters) { filter in
+                    let isSelected = kindFilter == filter
+                    Button {
+                        kindFilter = filter
+                    } label: {
+                        Text(filter.displayName)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                Color.accentColor.opacity(isSelected ? 1 : 0.14),
+                                in: Capsule()
+                            )
+                            .foregroundStyle(isSelected ? .white : Color.accentColor)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .accessibilityHint("Shows \(filter == .all ? "all detected" : filter.displayName) streams")
+                }
+            }
+        }
     }
 
     private func candidateRow(_ candidate: MediaCandidate) -> some View {
