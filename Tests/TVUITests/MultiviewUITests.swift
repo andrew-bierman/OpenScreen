@@ -195,6 +195,48 @@ final class MultiviewUITests: XCTestCase {
         XCTAssertFalse(app.otherElements["receiverReadyScreen"].exists, "Revoking this phone must retain TV-owned playback")
         XCTAssertFalse(app.staticTexts["Ready to connect"].exists, "Revoking this phone must not reset the player")
     }
+
+    func testSubtitlesAndQueueCanBeChangedWithTheTVRemote() async throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-port", "48765", "--fixture-subtitles"]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["Ready to connect"].waitForExistence(timeout: 15))
+        let state = TVPeerState()
+        let channel = try await approvedChannel(app, state: state)
+        defer { channel.cancel() }
+
+        // The receiver reads fixture subtitles only from this simulator's own loopback address.
+        let tracks = try [("en", "English"), ("es", "Spanish")].map { language, label in
+            ReceiverSubtitle(url: try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/captions-\(language).vtt")), language: language, label: label)
+        }
+        for (index, title) in ["First", "Second"].enumerated() {
+            let url = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/long.m3u8?loops=150&video=\(index)"))
+            channel.send(ReceiverPacket(command: index == 0 ? .load(url, title: title, subtitles: tracks) : .enqueue(url, title: title, subtitles: tracks)))
+        }
+        try await waitUntil(attempts: 600, stage: "First video plays with its first track") {
+            state.status?.phase == "Playing" && state.status?.queueCount == 2 && state.status?.selectedSubtitle == 0
+        }
+
+        let subtitles = app.descendants(matching: .any).matching(identifier: "tvSubtitleMenu").firstMatch
+        XCTAssertTrue(subtitles.waitForExistence(timeout: 10))
+        try select(subtitles, moving: .down)
+        let spanish = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Spanish (es)")).firstMatch
+        XCTAssertTrue(spanish.waitForExistence(timeout: 5))
+        try select(spanish, moving: .down)
+        try await waitUntil(stage: "Phone learns the track chosen on the TV") { state.status?.selectedSubtitle == 1 }
+        XCTAssertTrue(app.staticTexts["Subtítulo de prueba"].waitForExistence(timeout: 10))
+        attachScreenshot(XCUIScreen.main.screenshot(), named: "Subtitles chosen on the TV")
+
+        let next = app.descendants(matching: .any).matching(identifier: "tvNextVideo").firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        try select(next, moving: .right)
+        try await waitUntil(stage: "Phone learns the video chosen on the TV") {
+            state.status?.currentTitle == "Second" && state.status?.selectedSubtitle == 0
+        }
+        XCTAssertTrue(state.connected)
+    }
+
     func testApproveExternalSimulatorSender() async throws {
         guard ProcessInfo.processInfo.environment["OPENSCREEN_EXTERNAL_PHONE_TEST"] == "1" else {
             throw XCTSkip("Requires an explicitly coordinated simulator sender test.")
@@ -240,6 +282,38 @@ final class MultiviewUITests: XCTestCase {
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(allow.waitForNonExistence(timeout: 10))
         XCTAssertTrue(idle.waitForExistence(timeout: 10), "Stopping from the phone must return the TV to its idle screen")
+    }
+
+    /// Connects a phone over TLS and approves it with the remote. Returns once the TV reports its status.
+    private func approvedChannel(_ app: XCUIApplication, state: TVPeerState) async throws -> SecureReceiverChannel {
+        let requestID = UUID()
+        let parameters = SecureReceiverChannel.approvalParameters(identity: try ephemeralSenderIdentity())
+        let channel = SecureReceiverChannel(connection: NWConnection(host: "127.0.0.1", port: 48765, using: parameters))
+        channel.onState = { [weak channel] value in
+            if value == "Connected" {
+                channel?.send(ReceiverPacket(hello: PairingHello(requestID: requestID, displayName: "OpenScreen TV UI test", requiresApproval: true)))
+            } else { state.connected = false }
+        }
+        channel.onPacket = { packet in
+            if let approval = packet.approval, approval.requestID == requestID {
+                state.approval = approval
+                state.connected = approval.decision == .accepted
+            }
+            if let status = packet.status { state.status = status; state.statusRevision += 1 }
+        }
+        channel.start()
+        do {
+            try await waitUntil(stage: "TLS hello and waiting approval") { state.approval?.decision == .waiting }
+            let allow = app.buttons["Allow"].firstMatch
+            XCTAssertTrue(allow.waitForExistence(timeout: 10))
+            try await verifySafeApprovalFocus(app)
+            try select(allow, moving: .right)
+            try await waitUntil(stage: "TV approval and authenticated status") { state.connected && state.status != nil }
+        } catch {
+            channel.cancel()
+            throw error
+        }
+        return channel
     }
 
     private func verifySafeApprovalFocus(_ app: XCUIApplication) async throws {
