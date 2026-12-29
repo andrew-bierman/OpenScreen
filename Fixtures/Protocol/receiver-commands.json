@@ -1,0 +1,218 @@
+{
+  "protocolVersion": 2,
+  "vectors": [
+    {
+      "name": "load-with-subtitles-and-private",
+      "valid": true,
+      "command": {
+        "load": {
+          "_0": "https://cdn.example.org/streams/main.m3u8",
+          "title": "Sample Stream",
+          "isPrivate": true,
+          "subtitles": [
+            {
+              "url": "https://cdn.example.org/captions/en.vtt",
+              "language": "en",
+              "label": "English",
+              "format": "vtt"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "enqueue-basic",
+      "valid": true,
+      "command": {
+        "enqueue": {
+          "_0": "https://cdn.example.org/streams/next.mp4",
+          "title": "Up Next"
+        }
+      }
+    },
+    {
+      "name": "addView-multiview",
+      "valid": true,
+      "command": {
+        "addView": {
+          "_0": "https://cdn.example.org/streams/cam1.m3u8",
+          "title": "Camera 1"
+        }
+      }
+    },
+    {
+      "name": "removeView",
+      "valid": true,
+      "command": {
+        "removeView": {
+          "_0": "550E8400-E29B-41D4-A716-446655440001"
+        }
+      }
+    },
+    {
+      "name": "focusAudio",
+      "valid": true,
+      "command": {
+        "focusAudio": {
+          "_0": "550E8400-E29B-41D4-A716-446655440001"
+        }
+      }
+    },
+    {
+      "name": "expandView",
+      "valid": true,
+      "command": {
+        "expandView": {
+          "_0": "550E8400-E29B-41D4-A716-446655440001"
+        }
+      }
+    },
+    {
+      "name": "retryView",
+      "valid": true,
+      "command": {
+        "retryView": {
+          "_0": "550E8400-E29B-41D4-A716-446655440001"
+        }
+      }
+    },
+    {
+      "name": "restoreGrid",
+      "valid": true,
+      "command": {
+        "restoreGrid": {}
+      }
+    },
+    {
+      "name": "exitMultiview",
+      "valid": true,
+      "command": {
+        "exitMultiview": {}
+      }
+    },
+    {
+      "name": "next",
+      "valid": true,
+      "command": {
+        "next": {}
+      }
+    },
+    {
+      "name": "retryCurrent",
+      "valid": true,
+      "command": {
+        "retryCurrent": {}
+      }
+    },
+    {
+      "name": "removeCurrent",
+      "valid": true,
+      "command": {
+        "removeCurrent": {}
+      }
+    },
+    {
+      "name": "playItem",
+      "valid": true,
+      "command": {
+        "playItem": {
+          "_0": "550E8400-E29B-41D4-A716-446655440002"
+        }
+      }
+    },
+    {
+      "name": "removeItem",
+      "valid": true,
+      "command": {
+        "removeItem": {
+          "_0": "550E8400-E29B-41D4-A716-446655440002"
+        }
+      }
+    },
+    {
+      "name": "selectSubtitle-index",
+      "valid": true,
+      "command": {
+        "selectSubtitle": {
+          "_0": 0,
+          "itemID": "550E8400-E29B-41D4-A716-446655440002"
+        }
+      }
+    },
+    {
+      "name": "selectSubtitle-off",
+      "valid": true,
+      "command": {
+        "selectSubtitle": {
+          "itemID": "550E8400-E29B-41D4-A716-446655440002"
+        }
+      }
+    },
+    {
+      "name": "play",
+      "valid": true,
+      "command": {
+        "play": {}
+      }
+    },
+    {
+      "name": "pause",
+      "valid": true,
+      "command": {
+        "pause": {}
+      }
+    },
+    {
+      "name": "seek",
+      "valid": true,
+      "command": {
+        "seek": {
+          "_0": 120.5
+        }
+      }
+    },
+    {
+      "name": "stop",
+      "valid": true,
+      "command": {
+        "stop": {}
+      }
+    },
+    {
+      "name": "status",
+      "valid": true,
+      "command": {
+        "status": {}
+      }
+    },
+    {
+      "name": "invalid-seek-negative",
+      "valid": false,
+      "command": {
+        "seek": {
+          "_0": -1
+        }
+      }
+    },
+    {
+      "name": "invalid-subtitle-out-of-range",
+      "valid": false,
+      "command": {
+        "selectSubtitle": {
+          "_0": 16,
+          "itemID": "550E8400-E29B-41D4-A716-446655440002"
+        }
+      }
+    },
+    {
+      "name": "invalid-load-ftp-scheme",
+      "valid": false,
+      "command": {
+        "load": {
+          "_0": "ftp://cdn.example.org/streams/main.m3u8",
+          "title": "Bad Scheme"
+        }
+      }
+    }
+  ]
+}

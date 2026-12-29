@@ -1,0 +1,69 @@
+{
+  "protocolVersion": 2,
+  "statuses": [
+    {
+      "name": "idle",
+      "status": {
+        "phase": "Idle",
+        "position": 0,
+        "queueCount": 0
+      }
+    },
+    {
+      "name": "playing-with-queue-and-subtitles",
+      "status": {
+        "phase": "Playing",
+        "position": 42.5,
+        "duration": 600,
+        "queueCount": 2,
+        "currentTitle": "Sample Stream",
+        "currentID": "550E8400-E29B-41D4-A716-446655440001",
+        "queue": {
+          "firstIndex": 0,
+          "items": [
+            {
+              "id": "550E8400-E29B-41D4-A716-446655440001",
+              "title": "Sample Stream"
+            },
+            {
+              "id": "550E8400-E29B-41D4-A716-446655440002",
+              "title": "Up Next"
+            }
+          ]
+        },
+        "subtitles": [
+          {
+            "label": "English",
+            "language": "en"
+          }
+        ],
+        "selectedSubtitle": 0
+      }
+    },
+    {
+      "name": "multiview-grid",
+      "status": {
+        "phase": "Multiview",
+        "position": 0,
+        "queueCount": 0,
+        "multiviewLimit": 4,
+        "tiles": [
+          {
+            "id": "550E8400-E29B-41D4-A716-446655440011",
+            "title": "Camera 1",
+            "phase": "Playing",
+            "message": null,
+            "hasAudio": true
+          },
+          {
+            "id": "550E8400-E29B-41D4-A716-446655440012",
+            "title": "Camera 2",
+            "phase": "Buffering",
+            "message": null,
+            "hasAudio": false
+          }
+        ]
+      }
+    }
+  ]
+}
