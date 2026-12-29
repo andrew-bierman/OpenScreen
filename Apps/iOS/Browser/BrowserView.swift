@@ -39,7 +39,20 @@ struct BrowserView<MiniControls: View>: View {
     /// Horizontal mini-player controls shown between the page and the bottom toolbar.
     let miniControls: MiniControls
 
-    init(onPlay: @escaping (MediaCandidate) -> Void, onEnqueue: @escaping (MediaCandidate) -> Void, isQueued: @escaping (MediaCandidate) -> Bool, onPrivateSessionEnded: @escaping () -> Void = {}, pageRequest: BrowserPageRequest? = nil, isCompanionPanelOpen: Bool = false, onPanelOpened: @escaping () -> Void = {}, onPlaySample: @escaping () -> Void = {}, onTrySimulatedTV: @escaping () -> Void = {}, sessionActions: [BrowserSessionAction] = [], hasMiniControls: Bool = false, @ViewBuilder miniControls: () -> MiniControls) {
+    init(
+        onPlay: @escaping (MediaCandidate) -> Void,
+        onEnqueue: @escaping (MediaCandidate) -> Void,
+        isQueued: @escaping (MediaCandidate) -> Bool,
+        onPrivateSessionEnded: @escaping () -> Void = {},
+        pageRequest: BrowserPageRequest? = nil,
+        isCompanionPanelOpen: Bool = false,
+        onPanelOpened: @escaping () -> Void = {},
+        onPlaySample: @escaping () -> Void = {},
+        onTrySimulatedTV: @escaping () -> Void = {},
+        sessionActions: [BrowserSessionAction] = [],
+        hasMiniControls: Bool = false,
+        @ViewBuilder miniControls: () -> MiniControls
+    ) {
         self.onPlay = onPlay
         self.onEnqueue = onEnqueue
         self.isQueued = isQueued
@@ -53,10 +66,6 @@ struct BrowserView<MiniControls: View>: View {
         self.hasMiniControls = hasMiniControls
         self.miniControls = miniControls()
     }
-    private enum BrowserPanel: String, Identifiable {
-        case tabs, library, media
-        var id: String { rawValue }
-    }
 
     @State private var library = BrowserLibrary()
     @State private var tabs: [BrowserTab] = [BrowserTab()]
@@ -64,7 +73,6 @@ struct BrowserView<MiniControls: View>: View {
     @State private var activePanel: BrowserPanel?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var selected: BrowserTab { tabs.first(where: { $0.id == selectedID }) ?? tabs[0] }
     private var isCompactHeight: Bool { verticalSizeClass == .compact }
 
@@ -126,7 +134,19 @@ struct BrowserView<MiniControls: View>: View {
     private func panelView(for panel: BrowserPanel) -> some View {
         switch panel {
         case .tabs:
-            tabsPanel
+            BrowserTabsPanel(
+                tabs: tabs,
+                selectedID: selected.id,
+                onSelect: { tab in
+                    selectedID = tab.id
+                    activePanel = nil
+                },
+                onClose: { close($0) },
+                onNewTab: { addTab(isPrivate: $0) },
+                onClosePrivateTabs: closePrivateTabs,
+                onCloseOtherTabs: { closeOtherTabs(keeping: $0) },
+                onDone: { activePanel = nil }
+            )
         case .library:
             BrowserLibraryView(
                 library: library,
@@ -158,68 +178,6 @@ struct BrowserView<MiniControls: View>: View {
                 onClose: { activePanel = nil }
             )
         }
-    }
-
-    private var tabsPanel: some View {
-        NavigationStack {
-            List {
-                Section("Open Tabs (\(tabs.count))") {
-                    ForEach(tabs) { tab in
-                        HStack(spacing: 12) {
-                            Button {
-                                selectedID = tab.id
-                                activePanel = nil
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: tab.isPrivate ? "hand.raised.fill" : "globe")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.white)
-                                        .frame(width: 30, height: 30)
-                                        .background((tab.isPrivate ? Color.purple : Color.blue).gradient, in: RoundedRectangle(cornerRadius: 8))
-                                        .accessibilityHidden(true)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(tab.title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                                        if !tab.address.isEmpty {
-                                            Text(tab.address).font(.caption).foregroundStyle(.secondary).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                                        }
-                                    }
-                                    Spacer()
-                                    if tab.id == selected.id {
-                                        Image(systemName: "checkmark")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.tint)
-                                            .accessibilityHidden(true)
-                                    }
-                                }
-                            }
-                            .foregroundStyle(.primary)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel(tab.isPrivate ? "Private tab, \(tab.title)" : tab.title)
-                            .accessibilityAddTraits(tab.id == selected.id ? .isSelected : [])
-                            Button("Close", systemImage: "xmark.circle.fill") { close(tab) }
-                                .labelStyle(.iconOnly)
-                                .foregroundStyle(.secondary)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .accessibilityLabel("Close \(tab.title.isEmpty ? "tab" : tab.title)")
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                }
-                Section {
-                    Button("New Tab", systemImage: "plus.circle.fill") { addTab(isPrivate: false) }
-                    Button("New Private Tab", systemImage: "hand.raised.fill") { addTab(isPrivate: true) }
-                        .tint(.purple)
-                }
-            }
-            .navigationTitle("Tabs")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    DoneToolbarButton { activePanel = nil }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
     }
 
     @ViewBuilder
@@ -356,144 +314,6 @@ struct BrowserView<MiniControls: View>: View {
         }
     }
 
-    #if os(iOS) && compiler(>=6.4)
-    @available(iOS 27.1, *)
-    private struct VerticalBarBrowserChrome: ViewModifier {
-        @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
-        @Bindable var tab: BrowserTab
-        let onOpenPanel: (BrowserPanel) -> Void
-        let sessionActions: [BrowserSessionAction]
-        let hasMiniControls: Bool
-        let miniControls: MiniControls
-        let isCompactHeight: Bool
-
-        private var usesVerticalBar: Bool { toolbarVerticalEdge != nil }
-
-        func body(content: Content) -> some View {
-            content
-                .safeAreaBar(edge: .bottom, spacing: 0) {
-                    let showActions = !usesVerticalBar && !sessionActions.isEmpty
-                    if hasMiniControls || showActions {
-                        BrowserSessionBarContent(
-                            sessionActions: showActions ? sessionActions : [],
-                            hasMiniControls: hasMiniControls,
-                            miniControls: miniControls,
-                            isCompactHeight: isCompactHeight
-                        )
-                    }
-                }
-                .toolbar {
-                    ToolbarItemGroup(placement: .bottomBar) {
-                        Button("Back", systemImage: "chevron.backward") { tab.webView.goBack() }
-                            .disabled(!tab.canGoBack)
-                        Button("Forward", systemImage: "chevron.forward") { tab.webView.goForward() }
-                            .disabled(!tab.canGoForward)
-                    }
-                    .visibilityPriority(.high)
-                    ToolbarSpacer(.flexible, placement: .bottomBar)
-                    ToolbarItemGroup(placement: .bottomBar) {
-                        Button("Library", systemImage: "book") { onOpenPanel(.library) }
-                        Button("Tabs", systemImage: "square.on.square") { onOpenPanel(.tabs) }
-                    }
-                    ToolbarItem(placement: .bottomBar) {
-                        Button("Media", systemImage: tab.candidates.isEmpty ? "play.rectangle" : "play.rectangle.fill") {
-                            onOpenPanel(.media)
-                        }
-                        .foregroundStyle(tab.candidates.isEmpty ? Color.primary : Color.accentColor)
-                        .badge(tab.candidates.count)
-                        .accessibilityLabel("Media: \(tab.candidates.count)")
-                    }
-                    .visibilityPriority(.high)
-                    if usesVerticalBar && !sessionActions.isEmpty {
-                        ToolbarSpacer(.fixed, placement: .bottomBar)
-                        ForEach(sessionActions) { item in
-                            ToolbarItem(placement: .bottomBar) {
-                                sessionToolbarButton(item)
-                            }
-                            .visibilityPriority(item.isProminent ? .high : .automatic)
-                        }
-                    }
-                }
-        }
-
-        @ViewBuilder
-        private func sessionToolbarButton(_ item: BrowserSessionAction) -> some View {
-            if let accessibilityLabel = item.accessibilityLabel {
-                Button(item.title, systemImage: item.systemImage, action: item.action)
-                    .foregroundStyle(item.isProminent ? Color.accentColor : Color.primary)
-                    .badge(item.badgeCount ?? 0)
-                    .accessibilityLabel(accessibilityLabel)
-            } else {
-                Button(item.title, systemImage: item.systemImage, action: item.action)
-                    .foregroundStyle(item.isProminent ? Color.accentColor : Color.primary)
-                    .badge(item.badgeCount ?? 0)
-            }
-        }
-    }
-    #endif
-
-    private struct BrowserSessionBarContent<Controls: View>: View {
-        let sessionActions: [BrowserSessionAction]
-        let hasMiniControls: Bool
-        let miniControls: Controls
-        let isCompactHeight: Bool
-
-        var body: some View {
-            VStack(spacing: 8) {
-                if hasMiniControls {
-                    miniControls
-                }
-                if !sessionActions.isEmpty {
-                    if isCompactHeight {
-                        // One row saves height in landscape. Large text falls back to a stack.
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 8) { actionButtons }
-                            VStack(spacing: 8) { actionButtons }
-                        }
-                    } else {
-                        VStack(spacing: 8) { actionButtons }
-                    }
-                }
-            }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            .padding(.horizontal)
-            .padding(.vertical, isCompactHeight ? 4 : 8)
-            .frame(maxWidth: .infinity)
-        }
-
-        private var actionButtons: some View {
-            ForEach(sessionActions) { item in
-                horizontalButton(item)
-            }
-        }
-
-        @ViewBuilder
-        private func horizontalButton(_ item: BrowserSessionAction) -> some View {
-            if let accessibilityLabel = item.accessibilityLabel {
-                Button(action: item.action) {
-                    horizontalLabel(item)
-                }
-                .accessibilityLabel(accessibilityLabel)
-            } else {
-                Button(action: item.action) {
-                    horizontalLabel(item)
-                }
-            }
-        }
-
-        @ViewBuilder
-        private func horizontalLabel(_ item: BrowserSessionAction) -> some View {
-            if item.fillsHorizontalBar {
-                Label(item.horizontalTitle, systemImage: item.systemImage)
-                    .frame(maxWidth: .infinity)
-            } else {
-                Label(item.horizontalTitle, systemImage: item.systemImage)
-            }
-        }
-    }
-
     #if DEBUG && targetEnvironment(simulator)
     @State private var openedScreenshot = false
     #endif
@@ -527,6 +347,7 @@ struct BrowserView<MiniControls: View>: View {
         selectedID = tab.id
         activePanel = nil
     }
+
     /// Reloads the page where it is still open; otherwise uses a blank tab or a new one, never another page's tab.
     private func reopen(_ request: BrowserPageRequest) {
         activePanel = nil
@@ -538,12 +359,42 @@ struct BrowserView<MiniControls: View>: View {
         if selected.isPrivate != request.isPrivate || selected.webView.url != nil { addTab(isPrivate: request.isPrivate) }
         selected.load(request.url)
     }
+
     private func close(_ tab: BrowserTab) {
         tab.close()
         tabs.removeAll { $0.id == tab.id }
         if tab.isPrivate && !tabs.contains(where: \.isPrivate) { onPrivateSessionEnded() }
         if tabs.isEmpty { addTab(isPrivate: false) }
         if selectedID == tab.id { selectedID = tabs.first?.id }
+    }
+
+    private func closePrivateTabs() {
+        let privateTabs = tabs.filter(\.isPrivate)
+        guard !privateTabs.isEmpty else { return }
+        for tab in privateTabs { tab.close() }
+        tabs.removeAll(where: \.isPrivate)
+        onPrivateSessionEnded()
+        if tabs.isEmpty {
+            let fresh = BrowserTab(isPrivate: false)
+            connect(fresh)
+            tabs.append(fresh)
+            selectedID = fresh.id
+        } else if !tabs.contains(where: { $0.id == selectedID }) {
+            selectedID = tabs.first?.id
+        }
+    }
+
+    private func closeOtherTabs(keeping keepTab: BrowserTab) {
+        guard tabs.contains(where: { $0.id == keepTab.id }) else { return }
+        let hadPrivate = tabs.contains(where: \.isPrivate)
+        for tab in tabs where tab.id != keepTab.id {
+            tab.close()
+        }
+        tabs.removeAll { $0.id != keepTab.id }
+        if hadPrivate && !tabs.contains(where: \.isPrivate) {
+            onPrivateSessionEnded()
+        }
+        selectedID = keepTab.id
     }
 
     private func focusAddressBar() {

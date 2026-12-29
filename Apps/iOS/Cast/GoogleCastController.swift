@@ -48,6 +48,12 @@ final class GoogleCastController: NSObject {
     func pause() { command { $0.pause() } }
     func stop() { command { $0.stop() } }
     func next() { command { $0.queueNextItem() } }
+    /// The SDK reports status only when playback changes, so a visible scrubber asks for the position.
+    func refreshPosition() {
+        guard connected, let client else { return }
+        let position = client.approximateStreamPosition()
+        streamPosition = (position.isFinite && position >= 0) ? position : 0
+    }
     func seek(to seconds: TimeInterval) {
         guard seconds.isFinite, let client = readyClient() else { return }
         seekClamped(to: seconds, client: client)

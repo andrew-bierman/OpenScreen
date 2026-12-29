@@ -75,8 +75,14 @@ struct GoogleCastView: View {
                     DoneToolbarButton { onClose() }
                 }
             }
-            .task { controller.start() }
-            .onChange(of: controller.streamPosition) { _, newValue in
+            .task {
+                controller.start()
+                while !Task.isCancelled {
+                    controller.refreshPosition()
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+            .onChange(of: controller.streamPosition, initial: true) { _, newValue in
                 if !isScrubbing {
                     seekPosition = newValue
                 }
