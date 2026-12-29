@@ -1,4 +1,5 @@
 import XCTest
+import AVFoundation
 import CastCore
 @testable import OpenScreenTV
 
@@ -151,5 +152,10 @@ final class TVPlaybackOptionsTests: XCTestCase {
         XCTAssertTrue(TVPlaybackOptions.isNeeded(for: host))
         host.execute(.load(try video("captioned"), title: "Captioned", subtitles: try tracks()))
         XCTAssertTrue(TVPlaybackOptions.isNeeded(for: host))
+
+        let choices = host.subtitleChoices
+        XCTAssertEqual(TVPlaybackOptions.selectedName(host.selectedSubtitleIndex, in: choices), "English (en)")
+        XCTAssertEqual(TVPlaybackOptions.selectedName(nil, in: choices), "Off")
+        XCTAssertEqual(TVPlaybackOptions.selectedName(2, in: choices), "Off", "A track that is gone must not be read out")
     }
 }
