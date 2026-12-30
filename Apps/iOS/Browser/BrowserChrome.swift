@@ -93,18 +93,19 @@ struct BrowserSessionBarContent<Controls: View>: View {
                 miniControls
             }
             if !sessionActions.isEmpty {
-                if isCompactHeight {
-                    // One row saves height in landscape. Large text falls back to a stack.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { actionButtons }
+                OpenScreenGlassContainer(spacing: 8) {
+                    if isCompactHeight {
+                        // One row saves height in landscape. Large text falls back to a stack.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { actionButtons }
+                            VStack(spacing: 8) { actionButtons }
+                        }
+                    } else {
                         VStack(spacing: 8) { actionButtons }
                     }
-                } else {
-                    VStack(spacing: 8) { actionButtons }
                 }
             }
         }
-        .buttonStyle(.bordered)
         .buttonBorderShape(.capsule)
         .controlSize(.large)
         .padding(.horizontal)
@@ -114,7 +115,23 @@ struct BrowserSessionBarContent<Controls: View>: View {
 
     private var actionButtons: some View {
         ForEach(sessionActions) { item in
+            styledHorizontalButton(item)
+        }
+    }
+
+    @ViewBuilder
+    private func styledHorizontalButton(_ item: BrowserSessionAction) -> some View {
+        if #available(iOS 26.0, *) {
+            if item.isProminent {
+                horizontalButton(item)
+                    .buttonStyle(.glassProminent)
+            } else {
+                horizontalButton(item)
+                    .buttonStyle(.glass)
+            }
+        } else {
             horizontalButton(item)
+                .buttonStyle(.bordered)
         }
     }
 

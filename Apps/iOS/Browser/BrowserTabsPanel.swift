@@ -17,29 +17,24 @@ struct BrowserTabsPanel: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var filteredTabs: [BrowserTab] {
-        Self.filter(tabs, matching: trimmedQuery)
-    }
-
-    private var privateTabCount: Int {
-        tabs.filter(\.isPrivate).count
-    }
-
-    private var tabsSectionHeader: String {
-        if trimmedQuery.isEmpty {
-            return "Open Tabs (\(tabs.count))"
-        }
-        return "Open Tabs (\(filteredTabs.count) of \(tabs.count))"
-    }
-
     var body: some View {
+        let query = trimmedQuery
+        let visibleTabs = Self.filterTrimmed(tabs, matching: query)
+        let privateCount = tabs.reduce(into: 0) { count, tab in
+            if tab.isPrivate { count += 1 }
+        }
+        let currentTab = tabs.count > 1 ? tabs.first(where: { $0.id == selectedID }) : nil
+        let sectionHeader = query.isEmpty
+            ? "Open Tabs (\(tabs.count))"
+            : "Open Tabs (\(visibleTabs.count) of \(tabs.count))"
+
         NavigationStack {
             List {
-                Section(tabsSectionHeader) {
-                    if filteredTabs.isEmpty && !trimmedQuery.isEmpty {
-                        ContentUnavailableView.search(text: trimmedQuery)
+                Section(sectionHeader) {
+                    if visibleTabs.isEmpty && !query.isEmpty {
+                        ContentUnavailableView.search(text: query)
                     } else {
-                        ForEach(filteredTabs) { tab in
+                        ForEach(visibleTabs) { tab in
                             tabRow(tab)
                         }
                     }
@@ -49,17 +44,17 @@ struct BrowserTabsPanel: View {
                     Button("New Private Tab", systemImage: "hand.raised.fill") { onNewTab(true) }
                         .tint(.purple)
                 }
-                if privateTabCount > 0 || tabs.count > 1 {
+                if privateCount > 0 || tabs.count > 1 {
                     Section {
-                        if privateTabCount > 0 {
+                        if privateCount > 0 {
                             Button(
-                                "Close Private Tabs (\(privateTabCount))",
+                                "Close Private Tabs (\(privateCount))",
                                 systemImage: "hand.raised.slash",
                                 role: .destructive,
                                 action: onClosePrivateTabs
                             )
                         }
-                        if tabs.count > 1, let current = tabs.first(where: { $0.id == selectedID }) {
+                        if let current = currentTab {
                             Button("Close Other Tabs", systemImage: "xmark.square", role: .destructive) {
                                 onCloseOtherTabs(current)
                             }
@@ -84,7 +79,8 @@ struct BrowserTabsPanel: View {
     }
 
     private func tabRow(_ tab: BrowserTab) -> some View {
-        HStack(spacing: 12) {
+        let candidateCount = tab.candidates.count
+        return HStack(spacing: 12) {
             Button {
                 onSelect(tab)
             } label: {
@@ -102,6 +98,15 @@ struct BrowserTabsPanel: View {
                         }
                     }
                     Spacer()
+                    if candidateCount > 0 {
+                        Label("\(candidateCount)", systemImage: "play.rectangle.fill")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                            .foregroundStyle(.tint)
+                            .accessibilityHidden(true)
+                    }
                     if tab.id == selectedID {
                         Image(systemName: "checkmark")
                             .font(.subheadline.weight(.semibold))
@@ -113,6 +118,11 @@ struct BrowserTabsPanel: View {
             .foregroundStyle(.primary)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(tab.isPrivate ? "Private tab, \(tab.title)" : tab.title)
+            .accessibilityValue(
+                candidateCount == 0
+                    ? ""
+                    : (candidateCount == 1 ? "1 detected stream" : "\(candidateCount) detected streams")
+            )
             .accessibilityAddTraits(tab.id == selectedID ? .isSelected : [])
 
             Button("Close", systemImage: "xmark.circle.fill") { onClose(tab) }
@@ -126,7 +136,10 @@ struct BrowserTabsPanel: View {
     }
 
     static func filter(_ tabs: [BrowserTab], matching query: String) -> [BrowserTab] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        filterTrimmed(tabs, matching: query.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private static func filterTrimmed(_ tabs: [BrowserTab], matching trimmed: String) -> [BrowserTab] {
         guard !trimmed.isEmpty else { return tabs }
         return tabs.filter { tab in
             tab.title.localizedCaseInsensitiveContains(trimmed)
