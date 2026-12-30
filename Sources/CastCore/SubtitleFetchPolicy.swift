@@ -345,7 +345,11 @@ public enum SubtitleFetcher {
             guard getnameinfo(addr, current.pointee.ai_addrlen, &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else {
                 throw SubtitleFetchError.resolutionFailed
             }
-            results.append(String(cString: buffer))
+            let length = buffer.firstIndex(of: 0) ?? buffer.count
+            let decoded = buffer.withUnsafeBytes { raw in
+                String(decoding: raw.prefix(length), as: UTF8.self)
+            }
+            results.append(decoded)
             node = current.pointee.ai_next
         }
         return results
