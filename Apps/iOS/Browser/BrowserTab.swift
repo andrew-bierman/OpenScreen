@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import UIKit
+import UniformTypeIdentifiers
 import WebKit
 import CastCore
 
@@ -20,6 +22,9 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     var estimatedProgress: Double = 0
     var canGoBack = false
     var canGoForward = false
+    /// The page's address for Share and Copy Link, or nil on the start page. Observed rather than read from
+    /// the web view, because a site can change its address without loading a page.
+    private(set) var shareableURL: URL?
     var candidates: [MediaCandidate] = []
     var limitation: String?
     var errorMessage: String?
@@ -61,6 +66,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
+        webView.isFindInteractionEnabled = true
         configuration.userContentController.add(WeakDiscoveryHandler(owner: self), name: "discovery")
         kvoObservations = [
             webView.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
@@ -74,6 +80,9 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
             },
             webView.observe(\.canGoForward, options: [.new]) { [weak self] view, _ in
                 Task { @MainActor in self?.canGoForward = view.canGoForward }
+            },
+            webView.observe(\.url, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in self?.shareableURL = view.url.flatMap { SafeURL.isNetworkMedia($0) ? $0 : nil } }
             },
             // WebKit can deliver the title after the navigation finishes.
             webView.observe(\.title, options: [.new]) { [weak self] _, _ in
@@ -137,6 +146,23 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     }
 
     func toggleDesktop() { desktop.toggle(); webView.reload() }
+
+    func findOnPage() { webView.findInteraction?.presentFindNavigator(showingReplace: false) }
+
+    func dismissFind() { webView.findInteraction?.dismissFindNavigator() }
+
+    func copyAddress(to pasteboard: UIPasteboard = .general) {
+        guard let url = shareableURL else { return }
+        pasteboard.setItems(
+            [[UTType.url.identifier: url, UTType.utf8PlainText.identifier: url.absoluteString]],
+            options: Self.pasteboardOptions(isPrivate: isPrivate)
+        )
+    }
+
+    /// Keeps a private address off the person's other devices, and off this one after five minutes.
+    static func pasteboardOptions(isPrivate: Bool, now: Date = .now) -> [UIPasteboard.OptionsKey: Any] {
+        isPrivate ? [.localOnly: true, .expirationDate: now.addingTimeInterval(5 * 60)] : [:]
+    }
 
     func close() {
         documentRevision += 1

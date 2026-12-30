@@ -21,6 +21,11 @@ struct NativeReceiverView: View {
                         } ?? ""))
                     #endif
                     if !model.awaitingApproval && !model.connected {
+                        if model.canReconnect, let lostTV = model.lostTV {
+                            Button("Reconnect to \(lostTV.name)", systemImage: "arrow.clockwise") { model.reconnect() }
+                                .accessibilityHint("Brings back the TV controls without starting playback")
+                                .accessibilityIdentifier("receiverReconnect")
+                        }
                         Button("Search again") { model.search() }
                         Button("Open Settings") {
                             if let url = URL(string: "app-settings:") { openURL(url) }
