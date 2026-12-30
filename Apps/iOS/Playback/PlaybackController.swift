@@ -30,6 +30,9 @@ final class PlaybackController {
     @ObservationIgnored var subtitleTask: Task<Void, Never>?
     @ObservationIgnored var timeObserver: Any?
     @ObservationIgnored var pendingResumeTime: CMTime?
+    @ObservationIgnored private var audioSessionConfigured = false
+    @ObservationIgnored private var pendingSkipTarget: (target: Double, setAt: ContinuousClock.Instant)?
+    @ObservationIgnored private var skipGeneration = 0
     /// The failed item the person went back to its page to find again.
     @ObservationIgnored private var rediscovering: MediaCandidate?
     var destination: String { player.isExternalPlaybackActive ? "AirPlay" : "This iPhone or iPad" }
@@ -67,12 +70,17 @@ final class PlaybackController {
         guard let source = queue.current else { stop(); return }
         message = nil
         rediscovering = nil
+        pendingSkipTarget = nil
+        skipGeneration += 1
         resetQualityAndLiveState()
         queue.setPhase(.loading)
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch { message = "Audio playback could not start. Try again." }
+        if !audioSessionConfigured {
+            do {
+                try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+                try AVAudioSession.sharedInstance().setActive(true)
+                audioSessionConfigured = true
+            } catch { message = "Audio playback could not start. Try again." }
+        }
         start(source.url)
         availableSubtitles = source.subtitles
         selectSubtitle(source.subtitles.first?.id)
@@ -88,6 +96,8 @@ final class PlaybackController {
     func start(_ url: URL, resumeAt: CMTime? = nil, shouldPlay: Bool = true) {
         let item = AVPlayerItem(url: DemoMedia.playbackURL(for: url))
         pendingResumeTime = resumeAt
+        pendingSkipTarget = nil
+        skipGeneration += 1
         statusObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] item, _ in
             let state = item.status
             Task { @MainActor in
@@ -146,22 +156,36 @@ final class PlaybackController {
 
     func setPlaybackRate(_ rate: Float) {
         let clamped = Self.supportedPlaybackRates.contains(rate) ? rate : 1.0
-        playbackRate = clamped
-        if player.timeControlStatus == .playing {
+        if playbackRate != clamped {
+            playbackRate = clamped
+        }
+        if player.timeControlStatus == .playing, player.rate != clamped {
             player.rate = clamped
         }
     }
 
     func skip(by delta: Double) {
-        guard !isLiveStream, let item = player.currentItem else { return }
+        guard !isLiveStream, let item = player.currentItem, delta.isFinite else { return }
+        let now = ContinuousClock.now
         let current = player.currentTime().seconds
-        let base = current.isFinite ? current : 0
+        let safeCurrent = current.isFinite && current > 0 ? current : 0
+        let base: Double
+        if let pending = pendingSkipTarget, now - pending.setAt < .seconds(2) {
+            base = pending.target
+        } else {
+            base = safeCurrent
+        }
         let rawDuration = item.duration.seconds
         let duration: Double? = (rawDuration.isFinite && rawDuration > 0) ? rawDuration : nil
         let target = SeekBounds.clamped(base + delta, duration: duration)
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+        pendingSkipTarget = (target: target, setAt: now)
+        skipGeneration += 1
+        let generation = skipGeneration
+        updateActiveSubtitle(at: target)
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.skipGeneration == generation else { return }
+                if finished { self.pendingSkipTarget = nil }
                 self.updateActiveSubtitle(at: self.player.currentTime().seconds)
             }
         }
@@ -192,14 +216,17 @@ final class PlaybackController {
     func stop() {
         message = nil
         rediscovering = nil
+        pendingSkipTarget = nil
+        skipGeneration += 1
+        audioSessionConfigured = false
         recovery.cancel()
         clearSubtitles()
         removeTimeObserver()
         resetQualityAndLiveState()
-        availableSubtitles = []
-        selectedSubtitleID = nil
-        subtitleError = nil
-        playbackRate = 1.0
+        if !availableSubtitles.isEmpty { availableSubtitles = [] }
+        if selectedSubtitleID != nil { selectedSubtitleID = nil }
+        if subtitleError != nil { subtitleError = nil }
+        if playbackRate != 1.0 { playbackRate = 1.0 }
         player.pause(); player.replaceCurrentItem(with: nil)
         statusObservation = nil; seekableRangesObservation = nil; endTask?.cancel(); failTask?.cancel()
         queue.clear()

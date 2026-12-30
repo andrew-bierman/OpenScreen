@@ -58,10 +58,9 @@ final class ReceiverHost {
     func observeEnd() {
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] notification in
-            let item = notification.object as? AVPlayerItem
-            Task { @MainActor in
-                guard let self, let item else { return }
-                self.finishQueueItem(item)
+            guard let item = notification.object as? AVPlayerItem else { return }
+            MainActor.assumeIsolated {
+                self?.finishQueueItem(item)
             }
         }
     }
@@ -120,17 +119,21 @@ final class ReceiverHost {
         return items.indices.contains(sessionAuthority.playbackIndex) ? items[sessionAuthority.playbackIndex] : nil
     }
 
+    func setHasMedia(_ value: Bool) {
+        if hasMedia != value { hasMedia = value }
+    }
+
     func loadCurrent() {
         queueLoadDeferred = false
         guard let candidate = currentCandidate else {
             clearSubtitles()
             player.replaceCurrentItem(with: nil)
-            hasMedia = false
+            setHasMedia(false)
             return
         }
         player.isMuted = false
         player.replaceCurrentItem(with: AVPlayerItem(url: DemoMedia.playbackURL(for: candidate.url)))
-        hasMedia = true
+        setHasMedia(true)
         player.play()
         loadSubtitles(at: candidate.subtitles.isEmpty ? nil : 0, of: candidate)
         recoverCurrentIfStalled()
@@ -147,8 +150,8 @@ final class ReceiverHost {
         subtitleTask?.cancel()
         subtitleTask = nil
         subtitleCues = []
-        activeSubtitleText = nil
-        selectedSubtitleIndex = nil
+        if activeSubtitleText != nil { activeSubtitleText = nil }
+        if selectedSubtitleIndex != nil { selectedSubtitleIndex = nil }
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
             self.timeObserver = nil
@@ -162,9 +165,9 @@ final class ReceiverHost {
         let track = candidate.subtitles[index]
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            Task { @MainActor in
-                guard let self else { return }
-                self.showSubtitle(at: time.seconds)
+            let seconds = time.seconds
+            MainActor.assumeIsolated {
+                self?.showSubtitle(at: seconds)
             }
         }
         subtitleTask = Task { [weak self] in
@@ -180,6 +183,10 @@ final class ReceiverHost {
     }
 
     func showSubtitle(at seconds: Double) {
+        guard !subtitleCues.isEmpty else {
+            if activeSubtitleText != nil { activeSubtitleText = nil }
+            return
+        }
         let next = SubtitleConverter.activeCueText(at: seconds, in: subtitleCues)
         if activeSubtitleText != next {
             activeSubtitleText = next
@@ -196,11 +203,16 @@ final class ReceiverHost {
             result.phase = ReceiverPhase.multiview.rawValue
             result.message = nil
             result.duration = nil
-            let privateTiles = redact ? multiview.privateTileIDs : []
-            result.tiles = multiview.statuses().map { tile in
-                privateTiles.contains(tile.id)
-                    ? ReceiverTileStatus(id: tile.id, title: Self.redactedTitle, phase: tile.phase, message: tile.message, hasAudio: tile.hasAudio)
-                    : tile
+            let tiles = multiview.statuses()
+            if redact {
+                let privateTiles = multiview.privateTileIDs
+                result.tiles = privateTiles.isEmpty ? tiles : tiles.map { tile in
+                    privateTiles.contains(tile.id)
+                        ? ReceiverTileStatus(id: tile.id, title: Self.redactedTitle, phase: tile.phase, message: tile.message, hasAudio: tile.hasAudio)
+                        : tile
+                }
+            } else {
+                result.tiles = tiles
             }
             result.expandedTileID = multiview.expandedTileID
         }
@@ -216,12 +228,17 @@ final class ReceiverHost {
             }
         }
         let range = ReceiverQueueWindow.range(count: items.count, current: sessionAuthority.playbackIndex)
-        result.queue = ReceiverQueueWindow(firstIndex: range.lowerBound, items: range.compactMap { index in
-            sessionAuthority.itemID(at: index).map {
-                ReceiverQueueEntry(id: $0, title: redact && items[index].isPrivate
-                    ? Self.redactedTitle : ReceiverStatus.shortened(items[index].title))
-            }
-        })
+        var queueEntries: [ReceiverQueueEntry] = []
+        queueEntries.reserveCapacity(range.count)
+        for index in range {
+            guard let id = sessionAuthority.itemID(at: index) else { continue }
+            let item = items[index]
+            queueEntries.append(ReceiverQueueEntry(
+                id: id,
+                title: redact && item.isPrivate ? Self.redactedTitle : ReceiverStatus.shortened(item.title)
+            ))
+        }
+        result.queue = ReceiverQueueWindow(firstIndex: range.lowerBound, items: queueEntries)
         return result
     }
 }
