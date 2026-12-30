@@ -103,4 +103,37 @@ final class DeviceIdentityTests: XCTestCase {
         try first.remember(fingerprint: String(repeating: "b", count: 64), name: "Phone")
         XCTAssertTrue(second.records.isEmpty)
     }
+
+    func testSHA256HexMatchesCanonicalLowercaseDigest() {
+        // SHA-256("") and SHA-256("abc") NIST vectors
+        XCTAssertEqual(
+            DeviceIdentity.sha256Hex(Data()),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        )
+        XCTAssertEqual(
+            DeviceIdentity.sha256Hex(Data("abc".utf8)),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        )
+    }
+
+    func testReceiverStatusShortenedAndWireFramingPreserveBoundaries() throws {
+        let short = "Short title"
+        XCTAssertEqual(ReceiverStatus.shortened(short), short)
+
+        let exact80 = String(repeating: "a", count: 80)
+        XCTAssertEqual(ReceiverStatus.shortened(exact80), exact80)
+
+        let over80 = String(repeating: "b", count: 95)
+        let shortened = ReceiverStatus.shortened(over80)
+        XCTAssertEqual(shortened.count, 80)
+        XCTAssertTrue(shortened.hasSuffix("…"))
+
+        let packet = ReceiverPacket(status: ReceiverStatus(phase: "Playing", position: 42, duration: 120, currentTitle: short))
+        let encoded = try ReceiverWire.encode(packet)
+        let payloadLength = try XCTUnwrap(ReceiverWire.length(Data(encoded.prefix(4))))
+        XCTAssertEqual(payloadLength, encoded.count - 4)
+        let decoded = try XCTUnwrap(ReceiverWire.decodePacket(Data(encoded.dropFirst(4))))
+        XCTAssertEqual(decoded.status?.currentTitle, short)
+        XCTAssertEqual(decoded.status?.position, 42)
+    }
 }

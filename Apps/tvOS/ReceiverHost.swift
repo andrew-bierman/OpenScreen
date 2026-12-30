@@ -179,8 +179,11 @@ final class ReceiverHost {
         }
     }
 
-    private func showSubtitle(at seconds: Double) {
-        activeSubtitleText = SubtitleConverter.activeCueText(at: seconds, in: subtitleCues)
+    func showSubtitle(at seconds: Double) {
+        let next = SubtitleConverter.activeCueText(at: seconds, in: subtitleCues)
+        if activeSubtitleText != next {
+            activeSubtitleText = next
+        }
     }
 
     /// Status as seen by `viewer`. Private titles are shown only to the session owner; a nil viewer is

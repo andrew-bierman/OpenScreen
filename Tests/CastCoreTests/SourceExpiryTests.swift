@@ -45,4 +45,22 @@ struct SourceExpiryTests {
         // A signature with an unreadable lifetime does not hide an expiry that can be read.
         #expect(try expiry("?X-Amz-Date=20270115T080000Z&X-Amz-Expires=soon&exp=1800000100") == Date(timeIntervalSince1970: 1_800_000_100))
     }
+
+    @Test func presignedUTCParserValidatesLeapYearsAndCalendarBounds() throws {
+        // 2024-02-29T12:30:45Z + 60s = 1_709_209_905
+        #expect(try expiry("?X-Amz-Date=20240229T123045Z&X-Amz-Expires=60") == Date(timeIntervalSince1970: 1_709_209_905))
+        // Non-leap Feb 29, out-of-range hour/minute/month, and wrong separators must return nil.
+        for bad in [
+            "20250229T000000Z",
+            "21000229T000000Z",
+            "20271301T000000Z",
+            "20270431T000000Z",
+            "20270115T240000Z",
+            "20270115T086000Z",
+            "20270115X080000Z",
+            "20270115T080000"
+        ] {
+            #expect(try expiry("?X-Amz-Date=\(bad)&X-Amz-Expires=600") == nil, "Expected nil for \(bad)")
+        }
+    }
 }
