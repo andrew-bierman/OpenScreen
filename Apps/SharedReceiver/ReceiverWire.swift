@@ -78,11 +78,20 @@ struct ReceiverStatus: Codable, Sendable, Equatable {
 
     /// At most 80 characters. One character can hold many bytes, so those are limited too.
     static func shortened(_ title: String) -> String {
+        // UTF-8 byte count is always >= grapheme count, so <= 80 bytes guarantees <= 80 chars in O(1).
+        if title.utf8.count <= 80 { return title }
         guard title.count > 80 || title.utf8.count > 320 else { return title }
         var result = ""
-        for character in title.prefix(79) {
-            guard result.utf8.count + String(character).utf8.count <= 317 else { break }
+        result.reserveCapacity(min(title.utf8.count, 320))
+        var byteCount = 0
+        var charCount = 0
+        for character in title {
+            guard charCount < 79 else { break }
+            let charBytes = character.utf8.count
+            guard byteCount + charBytes <= 317 else { break }
             result.append(character)
+            byteCount += charBytes
+            charCount += 1
         }
         return result + "…"
     }
@@ -169,7 +178,10 @@ enum ReceiverWire {
         }
         guard body.count <= maximum else { throw CocoaError(.coderInvalidValue) }
         var length = UInt32(body.count).bigEndian
-        return withUnsafeBytes(of: &length) { Data($0) } + body
+        var frame = Data(capacity: 4 + body.count)
+        withUnsafeBytes(of: &length) { frame.append(contentsOf: $0) }
+        frame.append(body)
+        return frame
     }
 
     static func decodePacket(_ data: Data) -> ReceiverPacket? {
