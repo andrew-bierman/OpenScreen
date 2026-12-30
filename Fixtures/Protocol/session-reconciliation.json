@@ -1,0 +1,1187 @@
+{
+  "protocolVersion": 2,
+  "description": "Each scenario starts with a new receiver session at revision 0. Steps run in order. A step without sessionCommand comes from a sender with no session support. CastCoreTests and WebReceiver both replay this file.",
+  "scenarios": [
+    {
+      "name": "status reads change nothing and claim nothing",
+      "sessionID": "session-1",
+      "steps": [
+        {
+          "controller": "phone-a",
+          "command": {
+            "status": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "operationID": {
+              "rawValue": "op-1"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 0,
+            "activeController": null,
+            "queueCount": 0,
+            "acknowledgedOperationID": "op-1"
+          }
+        },
+        {
+          "controller": "phone-b",
+          "command": {
+            "status": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 99
+            },
+            "operationID": {
+              "rawValue": "op-1"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 0,
+            "activeController": null,
+            "queueCount": 0,
+            "acknowledgedOperationID": "op-1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "the first accepted command claims the session",
+      "sessionID": "session-1",
+      "steps": [
+        {
+          "controller": "phone-a",
+          "command": {
+            "load": {
+              "_0": "https://cdn.example.org/one.m3u8",
+              "title": "one"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": "op-1"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1,
+            "acknowledgedOperationID": "op-1"
+          }
+        },
+        {
+          "controller": "phone-b",
+          "command": {
+            "pause": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 1
+            },
+            "operationID": {
+              "rawValue": "op-2"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "rejected": {
+                "_0": {
+                  "controllerConflict": {
+                    "activeController": {
+                      "rawValue": "phone-a"
+                    },
+                    "requestingController": {
+                      "rawValue": "phone-b"
+                    }
+                  }
+                }
+              }
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1,
+            "acknowledgedOperationID": "op-2"
+          }
+        },
+        {
+          "controller": "phone-b",
+          "command": {
+            "status": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "operationID": {
+              "rawValue": "op-3"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1,
+            "acknowledgedOperationID": "op-3"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repeated operation runs once, per controller",
+      "sessionID": "session-1",
+      "steps": [
+        {
+          "controller": "phone-a",
+          "command": {
+            "load": {
+              "_0": "https://cdn.example.org/one.m3u8",
+              "title": "one"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": "op-1"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "load": {
+              "_0": "https://cdn.example.org/one.m3u8",
+              "title": "one"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": "op-1"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "duplicate": {}
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1,
+            "acknowledgedOperationID": "op-1"
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "enqueue": {
+              "_0": "https://cdn.example.org/two.m3u8",
+              "title": "two"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 1
+            },
+            "operationID": {
+              "rawValue": "op-2"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 2,
+            "activeController": "phone-a",
+            "queueCount": 2
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "load": {
+              "_0": "https://cdn.example.org/one.m3u8",
+              "title": "one"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": "op-1"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "duplicate": {}
+            },
+            "revision": 2,
+            "activeController": "phone-a",
+            "queueCount": 2
+          }
+        },
+        {
+          "controller": "phone-b",
+          "command": {
+            "enqueue": {
+              "_0": "https://cdn.example.org/three.m3u8",
+              "title": "three"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 2
+            },
+            "operationID": {
+              "rawValue": "op-2"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "rejected": {
+                "_0": {
+                  "controllerConflict": {
+                    "activeController": {
+                      "rawValue": "phone-a"
+                    },
+                    "requestingController": {
+                      "rawValue": "phone-b"
+                    }
+                  }
+                }
+              }
+            },
+            "revision": 2,
+            "activeController": "phone-a",
+            "queueCount": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "a stale revision is rejected and can be sent again",
+      "sessionID": "session-1",
+      "steps": [
+        {
+          "controller": "phone-a",
+          "command": {
+            "load": {
+              "_0": "https://cdn.example.org/one.m3u8",
+              "title": "one"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": "op-1"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "enqueue": {
+              "_0": "https://cdn.example.org/two.m3u8",
+              "title": "two"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": "op-2"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "rejected": {
+                "_0": {
+                  "staleRevision": {
+                    "current": {
+                      "value": 1
+                    },
+                    "expected": {
+                      "value": 0
+                    }
+                  }
+                }
+              }
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1,
+            "acknowledgedOperationID": "op-2"
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "enqueue": {
+              "_0": "https://cdn.example.org/two.m3u8",
+              "title": "two"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 1
+            },
+            "operationID": {
+              "rawValue": "op-2"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 2,
+            "activeController": "phone-a",
+            "queueCount": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "commands that change nothing keep the revision",
+      "sessionID": "session-1",
+      "steps": [
+        {
+          "controller": "phone-a",
+          "command": {
+            "play": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": "op-1"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 0,
+            "activeController": "phone-a",
+            "queueCount": 0
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "next": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": "op-2"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 0,
+            "activeController": "phone-a",
+            "queueCount": 0
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "load": {
+              "_0": "https://cdn.example.org/one.m3u8",
+              "title": "one"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": "op-3"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "next": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 1
+            },
+            "operationID": {
+              "rawValue": "op-4"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "enqueue": {
+              "_0": "https://cdn.example.org/one.m3u8",
+              "title": "one"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 1
+            },
+            "operationID": {
+              "rawValue": "op-5"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "playItem": {
+              "_0": "550E8400-E29B-41D4-A716-446655440000"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 1
+            },
+            "operationID": {
+              "rawValue": "op-6"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "stop": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 1
+            },
+            "operationID": {
+              "rawValue": "op-7"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 2,
+            "activeController": "phone-a",
+            "queueCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "commands for another session are refused",
+      "sessionID": "session-1",
+      "steps": [
+        {
+          "controller": "phone-a",
+          "command": {
+            "load": {
+              "_0": "https://cdn.example.org/one.m3u8",
+              "title": "one"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-0"
+            },
+            "operationID": {
+              "rawValue": "op-1"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "rejected": {
+                "_0": {
+                  "sessionMismatch": {
+                    "expected": {
+                      "rawValue": "session-1"
+                    },
+                    "received": {
+                      "rawValue": "session-0"
+                    }
+                  }
+                }
+              }
+            },
+            "revision": 0,
+            "activeController": null,
+            "queueCount": 0,
+            "acknowledgedOperationID": "op-1"
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "status": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-0"
+            },
+            "operationID": {
+              "rawValue": "op-2"
+            },
+            "takeover": true
+          },
+          "expect": {
+            "outcome": {
+              "rejected": {
+                "_0": {
+                  "sessionMismatch": {
+                    "expected": {
+                      "rawValue": "session-1"
+                    },
+                    "received": {
+                      "rawValue": "session-0"
+                    }
+                  }
+                }
+              }
+            },
+            "revision": 0,
+            "activeController": null,
+            "queueCount": 0,
+            "acknowledgedOperationID": "takeover:op-2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "empty identifiers are invalid",
+      "sessionID": "session-1",
+      "steps": [
+        {
+          "controller": "phone-a",
+          "command": {
+            "load": {
+              "_0": "https://cdn.example.org/one.m3u8",
+              "title": "one"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": ""
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "rejected": {
+                "_0": {
+                  "invalidCommand": {}
+                }
+              }
+            },
+            "revision": 0,
+            "activeController": null,
+            "queueCount": 0
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "load": {
+              "_0": "https://cdn.example.org/one.m3u8",
+              "title": "one"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": ""
+            },
+            "operationID": {
+              "rawValue": "op-1"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "rejected": {
+                "_0": {
+                  "invalidCommand": {}
+                }
+              }
+            },
+            "revision": 0,
+            "activeController": null,
+            "queueCount": 0,
+            "acknowledgedOperationID": "op-1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a sender without session metadata still respects ownership",
+      "sessionID": "session-1",
+      "steps": [
+        {
+          "controller": "phone-a",
+          "command": {
+            "load": {
+              "_0": "https://cdn.example.org/one.m3u8",
+              "title": "one"
+            }
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1
+          }
+        },
+        {
+          "controller": "phone-b",
+          "command": {
+            "stop": {}
+          },
+          "expect": {
+            "outcome": {
+              "rejected": {
+                "_0": {
+                  "controllerConflict": {
+                    "activeController": {
+                      "rawValue": "phone-a"
+                    },
+                    "requestingController": {
+                      "rawValue": "phone-b"
+                    }
+                  }
+                }
+              }
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "takeover moves ownership once and removes the previous owner's private items",
+      "sessionID": "session-1",
+      "steps": [
+        {
+          "controller": "phone-a",
+          "command": {
+            "load": {
+              "_0": "https://cdn.example.org/one.m3u8",
+              "title": "one"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": "op-1"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "enqueue": {
+              "_0": "https://cdn.example.org/secret.m3u8",
+              "title": "secret",
+              "isPrivate": true
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 1
+            },
+            "operationID": {
+              "rawValue": "op-2"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 2,
+            "activeController": "phone-a",
+            "queueCount": 2
+          }
+        },
+        {
+          "controller": "phone-b",
+          "command": {
+            "status": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "operationID": {
+              "rawValue": "op-3"
+            },
+            "takeover": true
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 4,
+            "activeController": "phone-b",
+            "queueCount": 1,
+            "acknowledgedOperationID": "op-3"
+          }
+        },
+        {
+          "controller": "phone-b",
+          "command": {
+            "status": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "operationID": {
+              "rawValue": "op-3"
+            },
+            "takeover": true
+          },
+          "expect": {
+            "outcome": {
+              "duplicate": {}
+            },
+            "revision": 4,
+            "activeController": "phone-b",
+            "queueCount": 1,
+            "acknowledgedOperationID": "takeover:op-3"
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "stop": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 4
+            },
+            "operationID": {
+              "rawValue": "op-4"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "rejected": {
+                "_0": {
+                  "controllerConflict": {
+                    "activeController": {
+                      "rawValue": "phone-b"
+                    },
+                    "requestingController": {
+                      "rawValue": "phone-a"
+                    }
+                  }
+                }
+              }
+            },
+            "revision": 4,
+            "activeController": "phone-b",
+            "queueCount": 1
+          }
+        },
+        {
+          "controller": "phone-b",
+          "command": {
+            "enqueue": {
+              "_0": "https://cdn.example.org/two.m3u8",
+              "title": "two"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 4
+            },
+            "operationID": {
+              "rawValue": "op-5"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 5,
+            "activeController": "phone-b",
+            "queueCount": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "taking over one's own session keeps private items",
+      "sessionID": "session-1",
+      "steps": [
+        {
+          "controller": "phone-a",
+          "command": {
+            "load": {
+              "_0": "https://cdn.example.org/secret.m3u8",
+              "title": "secret",
+              "isPrivate": true
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": "op-1"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "pause": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": "op-2"
+            },
+            "takeover": true
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 3,
+            "activeController": "phone-a",
+            "queueCount": 1,
+            "acknowledgedOperationID": "op-2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "the owner leaving frees the session and removes private items",
+      "sessionID": "session-1",
+      "steps": [
+        {
+          "controller": "phone-a",
+          "command": {
+            "load": {
+              "_0": "https://cdn.example.org/one.m3u8",
+              "title": "one"
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 0
+            },
+            "operationID": {
+              "rawValue": "op-1"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 1,
+            "activeController": "phone-a",
+            "queueCount": 1
+          }
+        },
+        {
+          "controller": "phone-a",
+          "command": {
+            "enqueue": {
+              "_0": "https://cdn.example.org/secret.m3u8",
+              "title": "secret",
+              "isPrivate": true
+            }
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 1
+            },
+            "operationID": {
+              "rawValue": "op-2"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 2,
+            "activeController": "phone-a",
+            "queueCount": 2
+          }
+        },
+        {
+          "controller": "phone-b",
+          "disconnect": true
+        },
+        {
+          "controller": "phone-b",
+          "command": {
+            "status": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "operationID": {
+              "rawValue": "op-3"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 2,
+            "activeController": "phone-a",
+            "queueCount": 2
+          }
+        },
+        {
+          "controller": "phone-a",
+          "disconnect": true
+        },
+        {
+          "controller": "phone-b",
+          "command": {
+            "pause": {}
+          },
+          "sessionCommand": {
+            "sessionID": {
+              "rawValue": "session-1"
+            },
+            "expectedRevision": {
+              "value": 4
+            },
+            "operationID": {
+              "rawValue": "op-4"
+            },
+            "takeover": false
+          },
+          "expect": {
+            "outcome": {
+              "applied": {}
+            },
+            "revision": 5,
+            "activeController": "phone-b",
+            "queueCount": 1,
+            "acknowledgedOperationID": "op-4"
+          }
+        }
+      ]
+    }
+  ]
+}

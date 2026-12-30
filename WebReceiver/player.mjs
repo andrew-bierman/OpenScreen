@@ -10,27 +10,31 @@ export class ReceiverPlayer {
   #view;
   #slotOptions;
   #onStatus;
+  #onAdvance;
   #primary;
   #tileSlots = new Map();
   #applying = false;
 
-  constructor(view, { onStatus = () => {}, ...slotOptions } = {}) {
+  constructor(view, { onStatus = () => {}, onAdvance = () => {}, ...slotOptions } = {}) {
     this.#view = view;
     this.#slotOptions = slotOptions;
     this.#onStatus = onStatus;
+    this.#onAdvance = onAdvance;
     this.machine = new ReceiverStateMachine((event) => this.#handle(event));
     this.#primary = this.#makeSlot(view.primaryVideo);
   }
 
   /** Applies a wire command and returns the resulting status. Throws on an invalid command. */
   dispatch(command) {
-    this.#applying = true;
-    try {
-      this.machine.apply(command);
-    } finally {
-      this.#applying = false;
-    }
+    this.#change(() => this.machine.apply(command));
     return this.refresh();
+  }
+
+  /** Removes private queue items and tiles. Returns how many queue items went. */
+  removePrivateContent() {
+    const removed = this.#change(() => this.machine.removePrivateContent());
+    this.refresh();
+    return removed;
   }
 
   /** Drives stall recovery. Call about once a second. */
@@ -46,14 +50,21 @@ export class ReceiverPlayer {
   refresh() {
     if (this.#applying) return this.machine.snapshot();
     this.#observe();
-    this.#applying = true;
-    const advanced = this.machine.advanceIfEnded();
-    this.#applying = false;
-    if (advanced) this.#observe();
+    if (this.#change(() => this.machine.advanceIfEnded())) this.#observe();
     const status = this.machine.snapshot();
     this.#view.render(status, this.machine.tiles ?? []);
     this.#onStatus(status);
     return status;
+  }
+
+  /** Media elements report back while a change is under way. Those reports wait for the final state. */
+  #change(action) {
+    this.#applying = true;
+    try {
+      return action();
+    } finally {
+      this.#applying = false;
+    }
   }
 
   #observe() {
@@ -80,6 +91,9 @@ export class ReceiverPlayer {
   #handle(event) {
     const { machine } = this;
     switch (event.type) {
+      case 'advance':
+        this.#onAdvance();
+        break;
       case 'load':
         this.#view.showSubtitles(event.item.subtitles, machine.selectedSubtitle);
         this.#primary.setMuted(false);
