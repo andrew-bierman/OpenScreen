@@ -27,18 +27,26 @@ export const HELD_DURING_MULTIVIEW = new Set([
   'selectSubtitle',
 ]);
 
+const HEX_TABLE = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, '0').toUpperCase());
+
 /** Uppercase UUID, as Swift encodes it. `randomUUID` is missing on plain-HTTP LAN origins, `getRandomValues` is not. */
 export function generateId(crypto = globalThis.crypto) {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID().toUpperCase();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+  return (
+    `${HEX_TABLE[bytes[0]]}${HEX_TABLE[bytes[1]]}${HEX_TABLE[bytes[2]]}${HEX_TABLE[bytes[3]]}-` +
+    `${HEX_TABLE[bytes[4]]}${HEX_TABLE[bytes[5]]}-` +
+    `${HEX_TABLE[bytes[6]]}${HEX_TABLE[bytes[7]]}-` +
+    `${HEX_TABLE[bytes[8]]}${HEX_TABLE[bytes[9]]}-` +
+    `${HEX_TABLE[bytes[10]]}${HEX_TABLE[bytes[11]]}${HEX_TABLE[bytes[12]]}${HEX_TABLE[bytes[13]]}${HEX_TABLE[bytes[14]]}${HEX_TABLE[bytes[15]]}`
+  );
 }
 
 // Swift compares UUIDs by value, so either letter case identifies the same item.
-export const sameId = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toUpperCase() === b.toUpperCase();
+export const sameId = (a, b) =>
+  typeof a === 'string' && typeof b === 'string' && (a === b || a.toUpperCase() === b.toUpperCase());
 
 function makeItem(payload) {
   return {
@@ -217,7 +225,11 @@ export class ReceiverStateMachine {
   /** Removes private queue items and tiles. Returns how many queue items went. */
   removePrivateContent() {
     const playing = this.currentItem;
-    const publicBefore = this.queue.slice(0, Math.max(0, this.currentIndex)).filter((item) => !item.isPrivate).length;
+    let publicBefore = 0;
+    const stopIndex = Math.max(0, this.currentIndex);
+    for (let index = 0; index < stopIndex; index += 1) {
+      if (!this.queue[index].isPrivate) publicBefore += 1;
+    }
     const before = this.queue.length;
     const privateTiles = this.tiles?.filter((tile) => tile.isPrivate) ?? [];
     if (this.tiles) this.tiles = this.tiles.filter((tile) => !tile.isPrivate);

@@ -104,8 +104,10 @@ export class MediaSlot {
   }
 
   setMuted(muted) {
+    const nextVideoMuted = muted || this.#soundBlocked;
+    if (this.#muted === muted && this.#video.muted === nextVideoMuted) return;
     this.#muted = muted;
-    this.#video.muted = muted || this.#soundBlocked;
+    this.#video.muted = nextVideoMuted;
     // Browsers pause a video that is unmuted without a gesture. Playing again falls back to muted playback.
     if (!this.#video.muted && this.#wantsPlay && this.#url !== null && !this.#video.ended) this.#start();
   }

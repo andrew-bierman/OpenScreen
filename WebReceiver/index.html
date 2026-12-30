@@ -21,9 +21,49 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
       padding: 12px 20px;
-      background: rgba(255, 255, 255, 0.05);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(20, 26, 38, 0.72);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    #status-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #status-phase {
+      flex-shrink: 0;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #d8e1ee;
+    }
+    #status-phase[data-phase="playing"] {
+      background: rgba(52, 199, 89, 0.2);
+      border-color: rgba(52, 199, 89, 0.4);
+      color: #8ce99a;
+    }
+    #status-phase[data-phase="multiview"] {
+      background: rgba(110, 168, 254, 0.2);
+      border-color: rgba(110, 168, 254, 0.45);
+      color: #a5c9ff;
+    }
+    #status-phase[data-phase="loading"],
+    #status-phase[data-phase="buffering"] {
+      background: rgba(255, 193, 7, 0.18);
+      border-color: rgba(255, 193, 7, 0.4);
+      color: #ffe082;
+    }
+    #status-phase[data-phase="failed"] {
+      background: rgba(255, 69, 58, 0.22);
+      border-color: rgba(255, 69, 58, 0.45);
+      color: #ff9c94;
     }
     [hidden] {
       display: none !important;
@@ -49,11 +89,19 @@
     .card {
       margin: 0;
       background: #111620;
-      border-radius: 10px;
+      border-radius: 12px;
       overflow: hidden;
+      transition: outline-color 150ms ease, box-shadow 150ms ease;
+    }
+    main.grid .card {
+      cursor: pointer;
+    }
+    main.grid .card:hover {
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
     }
     main.grid .has-audio {
       outline: 2px solid #6ea8fe;
+      box-shadow: 0 0 24px rgba(110, 168, 254, 0.22);
     }
     figcaption {
       padding: 8px 12px;
@@ -74,12 +122,23 @@
     main.grid video {
       max-height: 40vh;
     }
+    #multiview-hint {
+      margin: 0;
+      padding: 8px 20px;
+      font-size: 12px;
+      color: rgba(244, 246, 248, 0.65);
+      text-align: center;
+      background: rgba(20, 26, 38, 0.62);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
   </style>
 </head>
 <body>
   <header>
     <strong id="status-title">Ready for OpenScreen</strong>
-    <span id="status-phase">Idle</span>
+    <span id="status-phase" data-phase="idle">Idle</span>
   </header>
   <p id="status-message" role="status"></p>
   <main id="stage">
@@ -88,6 +147,7 @@
       <figcaption></figcaption>
     </figure>
   </main>
+  <p id="multiview-hint" hidden>Click tile for audio &middot; Double-click to expand &middot; 1&ndash;4 audio &middot; A cycle audio &middot; Space play/pause &middot; Esc grid</p>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"
     integrity="sha384-R2JqybiEexSXz60H6Zz28MdsqWWnMQlP+NDb7nIhDHWxx6sM7Otw7OWCq9EBCPsz" crossorigin="anonymous"></script>
   <script type="module" src="./receiver-app.mjs"></script>

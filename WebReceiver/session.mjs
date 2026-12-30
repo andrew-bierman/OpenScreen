@@ -42,8 +42,10 @@ export function commandEffect(machine, command) {
       return changesIf(machine.currentItem !== null);
     case 'next':
       return changesIf(machine.currentIndex + 1 < machine.queue.length);
-    case 'playItem':
-      return changesIf(indexOf(payload._0) >= 0 && indexOf(payload._0) !== machine.currentIndex);
+    case 'playItem': {
+      const index = indexOf(payload._0);
+      return changesIf(index >= 0 && index !== machine.currentIndex);
+    }
     case 'removeItem':
       return changesIf(indexOf(payload._0) >= 0);
     case 'selectSubtitle': {
@@ -135,8 +137,9 @@ export class ReceiverSession {
   executeLocal(command) {
     if (!validateCommand(command)) throw new Error('Invalid ReceiverCommand');
     const { machine } = this.#player;
-    const held = machine.tiles !== null && HELD_DURING_MULTIVIEW.has(Object.keys(command)[0]);
-    if (!held && !('status' in command) && commandEffect(machine, command) === 'changes') this.advanceRevision();
+    const [name] = Object.keys(command);
+    const held = machine.tiles !== null && HELD_DURING_MULTIVIEW.has(name);
+    if (!held && name !== 'status' && commandEffect(machine, command) === 'changes') this.advanceRevision();
     return this.#player.dispatch(command);
   }
 
