@@ -55,12 +55,28 @@ struct ReceiverStatus: Codable, Sendable, Equatable {
     /// Makes the status smaller by one step, or returns false when nothing optional is left. Long titles are
     /// cut first, then the queue items farthest from the current one go, then the subtitle labels.
     mutating func shrink() -> Bool {
-        let original = self
-        currentTitle = currentTitle.map(Self.shortened)
-        for index in (tiles ?? []).indices {
-            if let title = tiles?[index].title { tiles?[index].title = Self.shortened(title) }
+        var changed = false
+        if let title = currentTitle {
+            let shortened = Self.shortened(title)
+            if shortened != title {
+                currentTitle = shortened
+                changed = true
+            }
         }
-        if self != original { return true }
+        if let existingTiles = tiles {
+            var updatedTiles: [ReceiverTileStatus]?
+            for index in existingTiles.indices {
+                let title = existingTiles[index].title
+                let shortened = Self.shortened(title)
+                if shortened != title {
+                    if updatedTiles == nil { updatedTiles = existingTiles }
+                    updatedTiles?[index].title = shortened
+                    changed = true
+                }
+            }
+            if let updatedTiles { tiles = updatedTiles }
+        }
+        if changed { return true }
         if var window = queue, !window.items.isEmpty {
             let current = window.items.firstIndex { $0.id == currentID } ?? 0
             if current > window.items.count - 1 - current {
@@ -80,20 +96,30 @@ struct ReceiverStatus: Codable, Sendable, Equatable {
     static func shortened(_ title: String) -> String {
         // UTF-8 byte count is always >= grapheme count, so <= 80 bytes guarantees <= 80 chars in O(1).
         if title.utf8.count <= 80 { return title }
-        guard title.count > 80 || title.utf8.count > 320 else { return title }
-        var result = ""
-        result.reserveCapacity(min(title.utf8.count, 320))
-        var byteCount = 0
         var charCount = 0
-        for character in title {
-            guard charCount < 79 else { break }
-            let charBytes = character.utf8.count
-            guard byteCount + charBytes <= 317 else { break }
-            result.append(character)
-            byteCount += charBytes
-            charCount += 1
+        var byteCount = 0
+        var cutIndex = title.startIndex
+        var index = title.startIndex
+        while index < title.endIndex {
+            let next = title.index(after: index)
+            let charBytes = title.utf8.distance(from: index, to: next)
+            let nextChars = charCount + 1
+            let nextBytes = byteCount + charBytes
+            if nextChars > 80 || nextBytes > 320 {
+                var result = String()
+                result.reserveCapacity(title.utf8.distance(from: title.startIndex, to: cutIndex) + 3)
+                result.append(contentsOf: title[..<cutIndex])
+                result.append("…")
+                return result
+            }
+            charCount = nextChars
+            byteCount = nextBytes
+            index = next
+            if charCount <= 79 && byteCount <= 317 {
+                cutIndex = index
+            }
         }
-        return result + "…"
+        return title
     }
 }
 
@@ -189,7 +215,11 @@ enum ReceiverWire {
     }
     static func length(_ header: Data) -> Int? {
         guard header.count == 4 else { return nil }
-        let size = header.reduce(0) { ($0 << 8) | Int($1) }
+        let b0 = header.startIndex
+        let b1 = header.index(after: b0)
+        let b2 = header.index(after: b1)
+        let b3 = header.index(after: b2)
+        let size = (Int(header[b0]) << 24) | (Int(header[b1]) << 16) | (Int(header[b2]) << 8) | Int(header[b3])
         return (1...maximum).contains(size) ? size : nil
     }
 }

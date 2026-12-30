@@ -12,9 +12,20 @@ struct TVNowPlayingSection: View {
 
     private var phase: ReceiverPhase? { ReceiverPhase(rawValue: status.phase) }
     private var hasVideo: Bool { status.currentID != nil || status.isMultiview }
-    private var isActive: Bool {
-        let phases = (status.tiles?.map(\.phase) ?? [status.phase]).compactMap(ReceiverPhase.init(rawValue:))
-        return phases.contains { [.playing, .buffering, .loading].contains($0) }
+    private var isActive: Bool { Self.isActive(status: status) }
+
+    nonisolated static func isActive(status: ReceiverStatus) -> Bool {
+        if let tiles = status.tiles {
+            return tiles.contains { isActivePhase($0.phase) }
+        }
+        return isActivePhase(status.phase)
+    }
+
+    nonisolated private static func isActivePhase(_ raw: String) -> Bool {
+        switch ReceiverPhase(rawValue: raw) {
+        case .playing, .buffering, .loading: true
+        default: false
+        }
     }
     /// An older TV reports no list, so Next stays available there.
     private var hasNext: Bool {
@@ -193,13 +204,23 @@ struct TVNowPlayingSection: View {
         .accessibilityLabel(title)
     }
 
-    static func clock(_ seconds: Double) -> String {
+    nonisolated static func clock(_ seconds: Double) -> String {
         RemoteSeekState.formatClock(seconds)
     }
 
-    static func spoken(_ seconds: Double) -> String {
-        Duration.seconds(seconds.rounded(.down))
-            .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+    nonisolated static func spoken(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds > 0 else { return "0 seconds" }
+        let clamped = min(seconds.rounded(.down), Double(Int.max / 2))
+        let total = Int(clamped)
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        var parts: [String] = []
+        parts.reserveCapacity(3)
+        if hours > 0 { parts.append(hours == 1 ? "1 hour" : "\(hours) hours") }
+        if minutes > 0 { parts.append(minutes == 1 ? "1 minute" : "\(minutes) minutes") }
+        if secs > 0 || parts.isEmpty { parts.append(secs == 1 ? "1 second" : "\(secs) seconds") }
+        return parts.joined(separator: ", ")
     }
 }
 
