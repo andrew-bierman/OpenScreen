@@ -482,7 +482,7 @@ final class NativeReceiverModelTests: XCTestCase {
     func testADroppedTVIsOneTapAwayWithoutApprovalOrPlayback() async throws {
         var authority = try authorityWithThreeVideos()
         var recorded: [ReceiverCommand] = []
-        let fixture = try await startRemote(tag: "reconnect", reportsQueue: true, authority: { authority },
+        let fixture = try await startRemote(tag: "rc", reportsQueue: true, authority: { authority },
                                             update: { authority = $0 }, record: { recorded.append($0) })
         let model = fixture.model
         defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
@@ -509,7 +509,7 @@ final class NativeReceiverModelTests: XCTestCase {
     }
 
     func testReconnectFindsATVThatIsNoLongerSelected() async throws {
-        let fixture = try await startPlayingTV(tag: "reconnect-search")
+        let fixture = try await startPlayingTV(tag: "rc-search")
         let model = fixture.model
         defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
         try await dropTV(fixture)
@@ -530,7 +530,7 @@ final class NativeReceiverModelTests: XCTestCase {
     }
 
     func testReconnectSaysWhenTheTVCannotBeFound() async throws {
-        let fixture = try await startPlayingTV(tag: "reconnect-missing")
+        let fixture = try await startPlayingTV(tag: "rc-missing")
         let model = fixture.model
         defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
         try await dropTV(fixture)
@@ -546,7 +546,7 @@ final class NativeReceiverModelTests: XCTestCase {
     }
 
     func testDisconnectingOrForgettingTheTVEndsTheReconnectOffer() async throws {
-        let left = try await startPlayingTV(tag: "reconnect-left")
+        let left = try await startPlayingTV(tag: "rc-left")
         defer { left.model.cancelPairing(); left.model.stopDiscovery(); left.server.stop() }
         try await dropTV(left)
         XCTAssertTrue(left.model.canReconnect)
@@ -555,7 +555,7 @@ final class NativeReceiverModelTests: XCTestCase {
         left.model.reconnect()
         XCTAssertFalse(left.model.awaitingApproval, "There is no TV to go back to")
 
-        let forgotten = try await startPlayingTV(tag: "reconnect-forgotten")
+        let forgotten = try await startPlayingTV(tag: "rc-forgot")
         defer { forgotten.model.cancelPairing(); forgotten.model.stopDiscovery(); forgotten.server.stop() }
         let fingerprint = try XCTUnwrap(forgotten.model.selectedFingerprint)
         try await dropTV(forgotten)
@@ -566,7 +566,7 @@ final class NativeReceiverModelTests: XCTestCase {
     }
 
     func testLeavingByChoiceDoesNotOfferReconnect() async throws {
-        let fixture = try await startPlayingTV(tag: "reconnect-chosen")
+        let fixture = try await startPlayingTV(tag: "rc-chosen")
         let model = fixture.model
         defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
 
@@ -580,7 +580,7 @@ final class NativeReceiverModelTests: XCTestCase {
     }
 
     func testAPrivateSessionNeverOffersReconnect() async throws {
-        let fixture = try await startPlayingTV(tag: "reconnect-private")
+        let fixture = try await startPlayingTV(tag: "rc-private")
         let model = fixture.model
         defer { model.cancelPairing(); model.stopDiscovery(); fixture.server.stop() }
         let url = try XCTUnwrap(URL(string: "https://example.org/private.mp4"))
