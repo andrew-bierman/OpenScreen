@@ -27,7 +27,7 @@ public enum SubtitleFetchPolicy {
 
     /// Lexical check: https to a host that is not an internal literal or reserved name.
     public static func isFetchable(_ url: URL) -> Bool {
-        guard SafeURL.isNetworkMedia(url), url.scheme?.lowercased() == "https",
+        guard SafeURL.isNetworkMedia(url), isScheme(url.scheme, equalToASCII: "https"),
               let host = normalizedHost(url) else { return false }
         return isPublicHost(host)
     }
@@ -35,7 +35,22 @@ public enum SubtitleFetchPolicy {
     /// Re-applied on every redirect hop. `hops` counts this redirect (first redirect is 1).
     public static func isRedirectAllowed(from current: URL, to next: URL, hops: Int) -> Bool {
         hops <= maxRedirects && isFetchable(next)
-            && !(current.scheme?.lowercased() == "https" && next.scheme?.lowercased() == "http")
+            && !(isScheme(current.scheme, equalToASCII: "https") && isScheme(next.scheme, equalToASCII: "http"))
+    }
+
+    private static func isScheme(_ scheme: String?, equalToASCII lowercased: StaticString) -> Bool {
+        guard let scheme else { return false }
+        let expectedCount = lowercased.utf8CodeUnitCount
+        guard scheme.utf8.count == expectedCount else { return false }
+        return lowercased.withUTF8Buffer { expected in
+            var index = 0
+            for byte in scheme.utf8 {
+                let folded = (byte >= 65 && byte <= 90) ? byte &+ 32 : byte
+                if folded != expected[index] { return false }
+                index &+= 1
+            }
+            return true
+        }
     }
 
     /// Lexical check plus name resolution: every resolved address must be a numeric literal
@@ -92,24 +107,41 @@ public enum SubtitleFetchPolicy {
             let bare = host.split(separator: "%", maxSplits: 1).first.map(String.init) ?? host
             var addr = in6_addr()
             guard inet_pton(AF_INET6, bare, &addr) == 1 else { return false }
-            return withUnsafeBytes(of: &addr) { isPublicIPv6(Array($0)) }
+            return withUnsafeBytes(of: &addr) { isPublicIPv6($0) }
         }
         var v4 = in_addr()
         if inet_aton(host, &v4) != 0 {   // also covers legacy forms such as 127.1 and 2130706433
             let value = UInt32(bigEndian: v4.s_addr)
             return isPublicIPv4(UInt8(value >> 24), UInt8((value >> 16) & 255), UInt8((value >> 8) & 255), UInt8(value & 255))
         }
-        guard host.unicodeScalars.allSatisfy({ ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "." || $0 == "-" || $0 == "_" })
-        else { return false }
-        if host.allSatisfy({ $0.isNumber || $0 == "." || $0 == "x" }) && host.first?.isNumber == true { return false }
-        for suffix in reservedSuffixes where host == suffix || host.hasSuffix("." + suffix) { return false }
-        return host.contains(".")
+        var allNumericLike = true
+        var firstByte: UInt8 = 0
+        var hasDot = false
+        for byte in host.utf8 {
+            if firstByte == 0 { firstByte = byte }
+            let isLowerAlpha = byte >= 97 && byte <= 122   // 'a'...'z'
+            let isDigit = byte >= 48 && byte <= 57         // '0'...'9'
+            let isDot = byte == 46                         // '.'
+            let isDashOrUnderscore = byte == 45 || byte == 95
+            guard isLowerAlpha || isDigit || isDot || isDashOrUnderscore else { return false }
+            if isDot { hasDot = true }
+            if allNumericLike && !isDigit && !isDot && byte != 120 { // 'x'
+                allNumericLike = false
+            }
+        }
+        if allNumericLike && firstByte >= 48 && firstByte <= 57 { return false }
+        for index in reservedSuffixes.indices {
+            if host == reservedSuffixes[index] || host.hasSuffix(reservedDotSuffixes[index]) { return false }
+        }
+        return hasDot
     }
 
     static let reservedSuffixes = [
         "localhost", "local", "localdomain", "home", "corp", "intranet", "private", "lan", "internal",
         "home.arpa", "fritz.box",
     ]
+
+    private static let reservedDotSuffixes = reservedSuffixes.map { "." + $0 }
 
     static func isPublicIPv4(_ a: UInt8, _ b: UInt8, _ c: UInt8, _ d: UInt8) -> Bool {
         switch (a, b) {
@@ -132,24 +164,33 @@ public enum SubtitleFetchPolicy {
     }
 
     static func isPublicIPv6(_ b: [UInt8]) -> Bool {
+        b.withUnsafeBytes { isPublicIPv6($0) }
+    }
+
+    private static func isAllZero(_ b: UnsafeRawBufferPointer, range: Range<Int>) -> Bool {
+        for index in range where b[index] != 0 { return false }
+        return true
+    }
+
+    static func isPublicIPv6(_ b: UnsafeRawBufferPointer) -> Bool {
         guard b.count == 16 else { return false }
-        if b.allSatisfy({ $0 == 0 }) { return false }                                        // ::
-        if b[0..<15].allSatisfy({ $0 == 0 }) && b[15] == 1 { return false }                   // ::1
-        if b[0] == 0xfe && (b[1] & 0xc0) == 0x80 { return false }                             // fe80::/10
-        if (b[0] & 0xfe) == 0xfc { return false }                                             // fc00::/7
-        if b[0] == 0xff { return false }                                                      // multicast
-        if b[0] == 0xfe && (b[1] & 0xc0) == 0xc0 { return false }                             // fec0::/10 site-local
-        if b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0 { return false }            // 2001::/32 Teredo
-        if b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8 { return false }      // 2001:db8::/32
+        if isAllZero(b, range: 0..<16) { return false }                                        // ::
+        if isAllZero(b, range: 0..<15) && b[15] == 1 { return false }                          // ::1
+        if b[0] == 0xfe && (b[1] & 0xc0) == 0x80 { return false }                              // fe80::/10
+        if (b[0] & 0xfe) == 0xfc { return false }                                              // fc00::/7
+        if b[0] == 0xff { return false }                                                       // multicast
+        if b[0] == 0xfe && (b[1] & 0xc0) == 0xc0 { return false }                              // fec0::/10 site-local
+        if b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0 { return false }             // 2001::/32 Teredo
+        if b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8 { return false }       // 2001:db8::/32
         if b[0] == 0 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && b[4] == 0 && b[5] == 1 { return false } // 64:ff9b:1::/48
-        if b[0] == 0x01 && b[1..<8].allSatisfy({ $0 == 0 }) { return false }                  // 100::/64
+        if b[0] == 0x01 && isAllZero(b, range: 1..<8) { return false }                         // 100::/64
         if b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && (b[3] & 0xf0) == 0x10 { return false } // 2001:10::/28
         if b[0] == 0x26 && b[1] == 0x20 && b[2] == 0 && b[3] == 0x4f && b[4] == 0x80 && b[5] == 0 { return false } // 2620:4f:8000::/48
-        let mapped = b[0..<10].allSatisfy { $0 == 0 } && b[10] == 0xff && b[11] == 0xff       // ::ffff:a.b.c.d
-        let compatible = b[0..<12].allSatisfy { $0 == 0 }                                     // ::a.b.c.d
-        let nat64 = b[0] == 0 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && b[4..<12].allSatisfy { $0 == 0 }
+        let mapped = isAllZero(b, range: 0..<10) && b[10] == 0xff && b[11] == 0xff             // ::ffff:a.b.c.d
+        let compatible = isAllZero(b, range: 0..<12)                                           // ::a.b.c.d
+        let nat64 = b[0] == 0 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && isAllZero(b, range: 4..<12)
         if mapped || compatible || nat64 { return isPublicIPv4(b[12], b[13], b[14], b[15]) }
-        if b[0] == 0x20 && b[1] == 0x02 { return isPublicIPv4(b[2], b[3], b[4], b[5]) }       // 6to4
+        if b[0] == 0x20 && b[1] == 0x02 { return isPublicIPv4(b[2], b[3], b[4], b[5]) }        // 6to4
         return true
     }
 
@@ -160,9 +201,21 @@ public enum SubtitleFetchPolicy {
         maxCount: Int = maxTracksPerCommand,
         fits: ([ReceiverSubtitle]) -> Bool
     ) -> [ReceiverSubtitle] {
-        var kept = Array(subtitles.prefix(max(0, maxCount)))
-        while !kept.isEmpty && !fits(kept) { kept.removeLast() }
-        return kept
+        let limit = min(subtitles.count, max(0, maxCount))
+        guard limit > 0 else { return [] }
+        let capped = Array(subtitles.prefix(limit))
+        if fits(capped) { return capped }
+        var low = 0
+        var high = limit - 1
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if fits(Array(capped.prefix(mid))) {
+                low = mid
+            } else {
+                high = mid - 1
+            }
+        }
+        return low == 0 ? [] : Array(capped.prefix(low))
     }
 }
 
@@ -239,6 +292,7 @@ public enum SubtitleFetcher {
         private let lock = NSLock()
         private var waiters: [String: [ResumeOnce<[String]>]] = [:]
         private var order: [String] = []
+        private var orderHead = 0
         private var running = 0
 
         func submit(_ host: String, _ once: ResumeOnce<[String]>) {
@@ -251,8 +305,17 @@ public enum SubtitleFetcher {
 
         private func pump() {
             lock.lock()
-            while running < Self.maxConcurrent, !order.isEmpty {
-                let host = order.removeFirst(); running += 1
+            while running < Self.maxConcurrent, orderHead < order.count {
+                let host = order[orderHead]
+                orderHead += 1
+                if orderHead == order.count {
+                    order.removeAll(keepingCapacity: true)
+                    orderHead = 0
+                } else if orderHead >= 32, orderHead * 2 >= order.count {
+                    order.removeFirst(orderHead)
+                    orderHead = 0
+                }
+                running += 1
                 queue.async { [self] in
                     let result = Result { try SubtitleFetcher.lookup(host) }
                     lock.lock(); let all = waiters.removeValue(forKey: host) ?? []; running -= 1; lock.unlock()
@@ -272,13 +335,13 @@ public enum SubtitleFetcher {
         guard getaddrinfo(host, nil, &hints, &head) == 0, let first = head else { throw SubtitleFetchError.resolutionFailed }
         defer { freeaddrinfo(head) }
         var results: [String] = []
+        var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
         var node: UnsafeMutablePointer<addrinfo>? = first
         while let current = node {
             let family = current.pointee.ai_family
             guard family == AF_INET || family == AF_INET6, let addr = current.pointee.ai_addr else {
                 throw SubtitleFetchError.resolutionFailed
             }
-            var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             guard getnameinfo(addr, current.pointee.ai_addrlen, &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else {
                 throw SubtitleFetchError.resolutionFailed
             }
