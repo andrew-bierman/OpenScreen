@@ -146,7 +146,8 @@ extension ReceiverHost {
             player.replaceCurrentItem(with: nil)
         case .seek(let position):
             guard let duration = player.currentItem?.duration.seconds, duration.isFinite, position <= duration else { break }
-            player.seek(to: CMTime(seconds: position, preferredTimescale: 600))
+            player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            showSubtitle(at: position)
         case .status: break
         }
         hasMedia = player.currentItem != nil

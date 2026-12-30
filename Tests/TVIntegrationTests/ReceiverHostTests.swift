@@ -453,4 +453,70 @@ final class ReceiverHostTests: XCTestCase {
         XCTAssertEqual(host.status().queueCount, 1, "Takeover must clear previous controller's private items")
         XCTAssertEqual(host.status().currentTitle, "Public")
     }
+
+    func testSeekWhilePausedImmediatelyUpdatesActiveSubtitle() async throws {
+        SubtitleSource.allowsLocalFixtures = true
+        defer { SubtitleSource.allowsLocalFixtures = false }
+        let host = ReceiverHost(legacyPairingForTests: true)
+        defer { host.revoke() }
+        let track = ReceiverSubtitle(
+            url: try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/captions-en.vtt")),
+            language: "en",
+            label: "English"
+        )
+        let long = try XCTUnwrap(URL(string: "http://127.0.0.1:8765/media/long.m3u8"))
+        host.execute(.load(long, title: "Captioned", subtitles: [track]))
+        try await wait(for: "Caption loaded and ready") {
+            host.activeSubtitleText == "English fixture caption"
+                && (host.player.currentItem?.duration.seconds.isFinite == true)
+        }
+
+        host.execute(.pause)
+        try await wait(for: "Paused") { host.player.timeControlStatus == .paused }
+
+        // Simulate being outside the 20-minute caption window while paused.
+        host.showSubtitle(at: 1201)
+        XCTAssertNil(host.activeSubtitleText)
+
+        // Seeking back into the cue window must immediately refresh activeSubtitleText even while paused.
+        host.execute(.seek(1))
+        XCTAssertEqual(host.activeSubtitleText, "English fixture caption")
+    }
+
+    func testStartApprovalLoadsIdentityAndTrustRecordsOffMainActor() async throws {
+        final class ThreadProbe: @unchecked Sendable {
+            private let lock = NSLock()
+            private var identityMain: Bool?
+            private var trustMain: Bool?
+
+            func recordIdentity(_ isMain: Bool) { lock.withLock { identityMain = isMain } }
+            func recordTrust(_ isMain: Bool) { lock.withLock { trustMain = isMain } }
+            var results: (identity: Bool?, trust: Bool?) { lock.withLock { (identityMain, trustMain) } }
+        }
+
+        let probe = ThreadProbe()
+        let trusted = TrustedDevice(
+            fingerprint: String(repeating: "a", count: 64),
+            name: "Paired Phone",
+            approvedAt: Date()
+        )
+        let host = ReceiverHost(
+            identityLoader: { _ in
+                probe.recordIdentity(Thread.isMainThread)
+                return try DeviceIdentity.ephemeral(commonName: "OpenScreen Test TV")
+            },
+            trustRecordsLoader: { _ in
+                probe.recordTrust(Thread.isMainThread)
+                return [trusted]
+            }
+        )
+        defer { host.revoke() }
+
+        host.start()
+        try await wait(for: "Approval server installed") { host.approvalServer != nil }
+        let results = probe.results
+        XCTAssertEqual(results.identity, false)
+        XCTAssertEqual(results.trust, false)
+        XCTAssertEqual(host.pairedDevices.map(\.fingerprint), [trusted.fingerprint])
+    }
 }
