@@ -121,6 +121,7 @@ extension PlaybackController {
                 guard let self else { return }
                 let seconds = time.seconds
                 self.updateActiveSubtitle(at: seconds)
+                self.updateActiveChapter(at: seconds)
                 if self.player.currentItem?.duration.isIndefinite == true {
                     self.updateLiveState()
                 }
@@ -165,8 +166,7 @@ extension PlaybackController {
                 let cues = try SubtitleConverter.cues(from: text, format: track.format)
                 let timeline = SubtitleTimeline(cues: cues)
                 guard !Task.isCancelled, let self, self.selectedSubtitleID == id else { return }
-                self.subtitleCues = cues
-                self.subtitleTimeline = timeline
+                self.applySubtitleTrack(cues: cues, timeline: timeline)
                 self.updateActiveSubtitle(at: self.player.currentTime().seconds)
             } catch {
                 guard !Task.isCancelled, let self, self.selectedSubtitleID == id else { return }
@@ -179,8 +179,7 @@ extension PlaybackController {
     func clearSubtitles() {
         subtitleTask?.cancel()
         subtitleTask = nil
-        subtitleCues = []
-        subtitleTimeline = SubtitleTimeline(cues: [])
+        applySubtitleTrack(cues: [], timeline: SubtitleTimeline(cues: []))
         if activeSubtitleText != nil { activeSubtitleText = nil }
         if !activeSubtitleSpans.isEmpty { activeSubtitleSpans = [] }
     }

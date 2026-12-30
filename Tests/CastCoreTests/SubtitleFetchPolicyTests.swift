@@ -206,4 +206,10 @@ struct SubtitleFetchPolicyTests {
         #expect(!SubtitleFetchPolicy.isPublicHost("::ffff:127.0.0.1"))
         #expect(SubtitleFetchPolicy.isPublicHost("::ffff:1.1.1.1"))
     }
+
+    @Test func numericLookupDecodesCleanUTF8WithoutTrailingNulls() throws {
+        let addresses = try SubtitleFetcher.lookup("127.0.0.1")
+        #expect(addresses == ["127.0.0.1"])
+        #expect(addresses.allSatisfy { !$0.contains("\u{0}") })
+    }
 }
