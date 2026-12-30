@@ -9,6 +9,8 @@ struct PlaybackView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var containerWidth: CGFloat = 0
+    @State private var showRemainingTime = false
+    @ScaledMetric(relativeTo: .title2) private var playIconSize: CGFloat = 38
 
     var body: some View {
         NavigationStack {
@@ -94,11 +96,16 @@ struct PlaybackView: View {
     }
 
     private var liveStatusLabel: some View {
-        Label(
-            playback.isAtLiveEdge ? "Live" : "Behind Live",
-            systemImage: "dot.radiowaves.left.and.right"
-        )
-        .foregroundStyle(playback.isAtLiveEdge ? .red : .secondary)
+        HStack(spacing: 8) {
+            Circle()
+                .fill(playback.isAtLiveEdge ? Color.red : Color.secondary)
+                .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
+            Text(playback.isAtLiveEdge ? "Live" : "Behind Live")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(playback.isAtLiveEdge ? Color.red : Color.secondary)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var jumpToLiveButton: some View {
@@ -142,9 +149,13 @@ struct PlaybackView: View {
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .openScreenGlassSurface(
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous),
+                        tint: Color.black.opacity(0.68),
+                        includeLegacyRim: true
+                    )
                     .padding(.bottom, 16)
                     .accessibilityIdentifier("localSubtitleOverlay")
             }
@@ -210,13 +221,8 @@ struct PlaybackView: View {
             }
             if playback.queue.current != nil && !playback.isLiveStream {
                 Section("Playback Controls") {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) {
-                            skipButtons
-                        }
-                        VStack(spacing: 8) {
-                            skipButtons
-                        }
+                    TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                        localTransportView
                     }
                     Picker("Speed", selection: Binding(
                         get: { playback.playbackRate },
@@ -286,8 +292,8 @@ struct PlaybackView: View {
                     Button("Play queue", systemImage: "play.fill", action: playback.retry)
                         .accessibilityHint("Starts playing the queued videos")
                 }
-                ForEach(playback.queue.items) { item in
-                    queueRow(item)
+                ForEach(Array(playback.queue.items.enumerated()), id: \.element.id) { offset, item in
+                    queueRow(item, number: offset + 1)
                 }
                 if playback.queue.items.isEmpty {
                     Text("No videos queued").foregroundStyle(.secondary)
@@ -308,35 +314,46 @@ struct PlaybackView: View {
         .accessibilityHint("Shows the current playback destination")
     }
 
-    private func queueRow(_ item: MediaCandidate) -> some View {
+    private func queueRow(_ item: MediaCandidate, number: Int) -> some View {
         let title = item.title.isEmpty ? "Video" : item.title
         let isCurrent = item.id == playback.queue.current?.id
         // A queue that has not started has a first video but nothing playing.
         let status: String? = !isCurrent ? nil : playback.queue.phase == .idle ? "Up next" : "Now playing"
-        return VStack(alignment: .leading, spacing: 4) {
-            if let status {
-                Label(status, systemImage: "play.fill")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tint)
-            }
-            Text(title)
-                .font(.headline)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                .fixedSize(horizontal: false, vertical: true)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    queueQualityBadge(for: item)
-                    Text(item.safeDescription)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("\(number)")
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(isCurrent ? Color.white : Color.secondary)
+                .frame(minWidth: 24, minHeight: 24)
+                .background(
+                    isCurrent ? Color.accentColor : Color.secondary.opacity(0.14),
+                    in: Circle()
+                )
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                if let status {
+                    Label(status, systemImage: "play.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tint)
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    queueQualityBadge(for: item)
-                    Text(item.safeDescription)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        queueQualityBadge(for: item)
+                        Text(item.safeDescription)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        queueQualityBadge(for: item)
+                        Text(item.safeDescription)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    }
                 }
             }
         }
@@ -352,20 +369,97 @@ struct PlaybackView: View {
         }
     }
 
-    @ViewBuilder
-    private var skipButtons: some View {
-        Button("Back 15s", systemImage: "gobackward.15") {
-            playback.skip(by: -15)
+    private var localTransportView: some View {
+        let isPlaying = playback.player.timeControlStatus != .paused
+        let rawCurrent = playback.player.currentTime().seconds
+        let current = rawCurrent.isFinite && rawCurrent > 0 ? rawCurrent : 0
+        let rawDuration = playback.player.currentItem?.duration.seconds
+        let duration: Double? = rawDuration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let hasNext = playback.queue.items.count > 1
+
+        return VStack(spacing: 10) {
+            if let duration {
+                let clampedPosition = min(current, duration)
+                VStack(spacing: 4) {
+                    ProgressView(value: clampedPosition, total: duration)
+                        .tint(.accentColor)
+                        .accessibilityHidden(true)
+                    HStack {
+                        Text(RemoteSeekState.formatClock(clampedPosition))
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Elapsed \(RemoteSeekState.formatClock(clampedPosition))")
+                        Spacer()
+                        Button {
+                            showRemainingTime.toggle()
+                        } label: {
+                            Text(showRemainingTime
+                                ? RemoteSeekState.formatRemaining(position: clampedPosition, duration: duration)
+                                : RemoteSeekState.formatClock(duration))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(showRemainingTime ? "Remaining time" : "Total duration")
+                        .accessibilityHint("Toggles between remaining and total time")
+                    }
+                    .font(.caption.monospacedDigit())
+                }
+            }
+
+            HStack {
+                Button {
+                    playback.skip(by: -15)
+                } label: {
+                    Image(systemName: "gobackward.15")
+                        .font(.title2)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .accessibilityLabel("Skip back 15 seconds")
+
+                Spacer()
+
+                Button {
+                    togglePlayPause()
+                } label: {
+                    Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: playIconSize))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .accessibilityLabel(isPlaying ? "Pause" : "Play")
+
+                Spacer()
+
+                Button {
+                    playback.skip(by: 15)
+                } label: {
+                    Image(systemName: "goforward.15")
+                        .font(.title2)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .accessibilityLabel("Skip forward 15 seconds")
+
+                Spacer()
+
+                Button {
+                    playback.skip()
+                } label: {
+                    Image(systemName: "forward.end.fill")
+                        .font(.title2)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .disabled(!hasNext)
+                .accessibilityLabel("Next queued video")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .openScreenGlassSurface(in: Capsule(), includeLegacyRim: true)
+            .buttonStyle(.borderless)
         }
-        .buttonStyle(.bordered)
-        .frame(maxWidth: .infinity)
-        .accessibilityLabel("Skip back 15 seconds")
-        Button("Forward 15s", systemImage: "goforward.15") {
-            playback.skip(by: 15)
-        }
-        .buttonStyle(.bordered)
-        .frame(maxWidth: .infinity)
-        .accessibilityLabel("Skip forward 15 seconds")
+        .padding(.vertical, 2)
     }
 
     private static func rateLabel(for rate: Float) -> String {
