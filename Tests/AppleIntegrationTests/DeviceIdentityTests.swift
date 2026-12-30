@@ -128,12 +128,49 @@ final class DeviceIdentityTests: XCTestCase {
         XCTAssertEqual(shortened.count, 80)
         XCTAssertTrue(shortened.hasSuffix("…"))
 
+        let emoji80 = String(repeating: "🎬", count: 80)
+        XCTAssertEqual(ReceiverStatus.shortened(emoji80), emoji80)
+        let emoji81 = String(repeating: "🎬", count: 81)
+        let shortenedEmoji = ReceiverStatus.shortened(emoji81)
+        XCTAssertEqual(shortenedEmoji.count, 80)
+        XCTAssertLessThanOrEqual(shortenedEmoji.utf8.count, 320)
+        XCTAssertTrue(shortenedEmoji.hasSuffix("…"))
+
+        // Zalgo grapheme cluster (>317 UTF-8 bytes in a single Character) must cap below 320 bytes.
+        let zalgo = "a" + "e" + String(repeating: "\u{0301}", count: 200)
+        let shortenedZalgo = ReceiverStatus.shortened(zalgo)
+        XCTAssertEqual(shortenedZalgo, "a…")
+        XCTAssertLessThanOrEqual(shortenedZalgo.utf8.count, 320)
+
+        // Sliced Data header verifies ReceiverWire.length handles non-zero startIndex safely.
         let packet = ReceiverPacket(status: ReceiverStatus(phase: "Playing", position: 42, duration: 120, currentTitle: short))
         let encoded = try ReceiverWire.encode(packet)
-        let payloadLength = try XCTUnwrap(ReceiverWire.length(Data(encoded.prefix(4))))
+        let padded = Data([0xAA, 0xBB]) + encoded
+        let slicedHeader = padded[2..<6]
+        let payloadLength = try XCTUnwrap(ReceiverWire.length(slicedHeader))
         XCTAssertEqual(payloadLength, encoded.count - 4)
         let decoded = try XCTUnwrap(ReceiverWire.decodePacket(Data(encoded.dropFirst(4))))
         XCTAssertEqual(decoded.status?.currentTitle, short)
         XCTAssertEqual(decoded.status?.position, 42)
+    }
+
+    func testTVNowPlayingSectionActivePhaseAndSpokenFormatting() {
+        XCTAssertTrue(TVNowPlayingSection.isActive(status: ReceiverStatus(phase: "Playing")))
+        XCTAssertTrue(TVNowPlayingSection.isActive(status: ReceiverStatus(phase: "Loading")))
+        XCTAssertTrue(TVNowPlayingSection.isActive(status: ReceiverStatus(phase: "Buffering")))
+        XCTAssertFalse(TVNowPlayingSection.isActive(status: ReceiverStatus(phase: "Paused")))
+        XCTAssertFalse(TVNowPlayingSection.isActive(status: ReceiverStatus(phase: "Idle")))
+
+        let pausedTile = ReceiverTileStatus(id: UUID(), title: "Cam 1", phase: "Paused", message: nil, hasAudio: true)
+        let playingTile = ReceiverTileStatus(id: UUID(), title: "Cam 2", phase: "Playing", message: nil, hasAudio: false)
+        XCTAssertFalse(TVNowPlayingSection.isActive(status: ReceiverStatus(phase: "Multiview", tiles: [pausedTile])))
+        XCTAssertTrue(TVNowPlayingSection.isActive(status: ReceiverStatus(phase: "Multiview", tiles: [pausedTile, playingTile])))
+
+        XCTAssertEqual(TVNowPlayingSection.spoken(0), "0 seconds")
+        XCTAssertEqual(TVNowPlayingSection.spoken(.nan), "0 seconds")
+        XCTAssertEqual(TVNowPlayingSection.spoken(1), "1 second")
+        XCTAssertEqual(TVNowPlayingSection.spoken(60), "1 minute")
+        XCTAssertEqual(TVNowPlayingSection.spoken(61), "1 minute, 1 second")
+        XCTAssertEqual(TVNowPlayingSection.spoken(3665), "1 hour, 1 minute, 5 seconds")
     }
 }
