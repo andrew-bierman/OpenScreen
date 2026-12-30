@@ -319,3 +319,61 @@ test('mutation bursts coalesce via microtask and RAF before scheduling a single 
     ]);
   }
 });
+
+test('network hints discover fetched, XHR, and resource-timed VTT/SRT subtitles without query false positives', async () => {
+  const track = (src, kind, srclang, label) => ({
+    src, kind, srclang, label,
+    getAttribute: name => (name === 'src' ? src : name === 'srclang' ? srclang : name === 'label' ? label : null)
+  });
+  const b = browser([track('dom-en.vtt?sig=1', 'subtitles', 'en', 'English CC')]);
+
+  // Re-fetching the DOM track must deduplicate without overwriting the DOM label.
+  await b.window.fetch({url: 'https://fixture.test/path/dom-en.vtt?sig=1', status: 200, headers: {get: () => 'text/vtt'}});
+  // HTTP error responses and query/fragment-only mentions are ignored.
+  await b.window.fetch({url: 'https://fixture.test/subs/expired.vtt', status: 403, headers: {get: () => 'text/vtt'}});
+  b.timing([
+    'https://fixture.test/beacon?ref=captions.vtt',
+    'https://fixture.test/page#captions.srt',
+    'https://fixture.test/subs/spanish_cc.VTT?token=a%2Fb'
+  ]);
+  await b.window.fetch({url: 'https://fixture.test/subs/french-subs.vtt?sig=xyz', status: 200, headers: {get: () => 'text/vtt; charset=utf-8'}});
+  b.xhr('https://fixture.test/subs/german%20track.srt?exp=9', 'application/x-subrip', 200);
+
+  assert.deepEqual(b.messages.filter(m => m.subtitle).map(m => ({
+    url: m.subtitle.url,
+    language: m.subtitle.language,
+    label: m.subtitle.label
+  })), [
+    {url: 'https://fixture.test/path/dom-en.vtt?sig=1', language: 'en', label: 'English CC'},
+    {url: 'https://fixture.test/subs/spanish_cc.VTT?token=a%2Fb', language: 'en', label: 'spanish cc'},
+    {url: 'https://fixture.test/subs/french-subs.vtt?sig=xyz', language: 'en', label: 'french subs'},
+    {url: 'https://fixture.test/subs/german%20track.srt?exp=9', language: 'en', label: 'german track'}
+  ]);
+});
+
+test('saturated budgets skip redundant DOM scans on mutations until rescan resets them', async () => {
+  const nodes = [
+    media('blob:https://fixture.test/local'),
+    ...Array.from({length: 165}, (_, i) => media(`video-${i}.mp4`))
+  ];
+  const b = browser(nodes);
+  for (let i = 0; i < 40; i++) {
+    await b.window.fetch({url: `https://fixture.test/subs/t-${i}.vtt`, status: 200, headers: {get: () => 'text/vtt'}});
+  }
+  assert.equal(b.messages.filter(m => m.url).length, 160);
+  assert.equal(b.messages.filter(m => m.subtitle).length, 32);
+  assert.equal(b.messages.filter(m => m.limitation).length, 1);
+
+  const queriesBeforeMutations = b.queryCount;
+  for (let i = 0; i < 20; i++) {
+    b.mutate();
+    b.events.play();
+    b.flush();
+  }
+  assert.equal(b.queryCount, queriesBeforeMutations);
+
+  // Explicit rescan clears budgets and resumes DOM scanning.
+  b.window.__openScreenDiscovery.rescan();
+  assert.ok(b.queryCount > queriesBeforeMutations);
+  assert.equal(b.messages.filter(m => m.url).length, 320);
+});
