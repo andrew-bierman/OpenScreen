@@ -43,6 +43,12 @@ export class ReceiverPlayer {
     this.refresh();
   }
 
+  /** The chosen caption track could not be loaded. The video itself carries on. */
+  reportCaptionFailure() {
+    this.machine.captionFailed();
+    this.refresh();
+  }
+
   unblockSound() {
     for (const slot of this.#slots()) slot.unblockSound();
   }

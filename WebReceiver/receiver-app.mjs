@@ -1,4 +1,5 @@
 import { ReceiverBridge, isBridgeUrl } from './bridge.mjs';
+import { CaptionLoader, attachCaptionTrack } from './captions.mjs';
 import { ReceiverPlayer } from './player.mjs';
 import { WEB_RECEIVER_CAPABILITIES } from './protocol.mjs';
 import { ReceiverSession } from './session.mjs';
@@ -14,6 +15,11 @@ const tileCards = new Map();
 function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
 }
+
+const captions = new CaptionLoader({
+  attach: (vtt, subtitle) => attachCaptionTrack(primaryVideoEl, vtt, subtitle),
+  onFailure: () => player.reportCaptionFailure(),
+});
 
 /**
  * Cards are updated in place and never moved. Rebuilding or reparenting a `<video>` restarts or pauses it,
@@ -40,23 +46,11 @@ const view = {
   },
 
   showSubtitles(subtitles, selectedIndex) {
-    for (const track of primaryVideoEl.querySelectorAll('track')) track.remove();
-    for (const subtitle of subtitles) {
-      const track = document.createElement('track');
-      track.kind = 'subtitles';
-      track.label = subtitle.label;
-      track.srclang = subtitle.language;
-      track.src = subtitle.url;
-      primaryVideoEl.append(track);
-    }
-    view.selectSubtitle(selectedIndex);
+    captions.show(subtitles, selectedIndex);
   },
 
   selectSubtitle(selectedIndex) {
-    // Only our own tracks: hls.js can add more to `video.textTracks`, which would shift the indices.
-    [...primaryVideoEl.querySelectorAll('track')].forEach((element, index) => {
-      element.track.mode = index === selectedIndex ? 'showing' : 'disabled';
-    });
+    captions.select(selectedIndex);
   },
 
   render(status, tiles) {
