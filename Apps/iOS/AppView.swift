@@ -214,6 +214,23 @@ struct AppView: View {
                     action: { activePanel = .receiver(nil) }
                 )
             )
+        } else if receiver.canReconnect {
+            actions.append(
+                BrowserSessionAction(
+                    id: "receiver-reconnect",
+                    title: "Reconnect TV",
+                    horizontalTitle: "Reconnect TV",
+                    systemImage: "tv",
+                    badgeCount: nil,
+                    isProminent: false,
+                    fillsHorizontalBar: false,
+                    accessibilityLabel: nil,
+                    action: {
+                        activePanel = .receiver(nil)
+                        receiver.reconnect()
+                    }
+                )
+            )
         }
         if showsNowPlaying {
             let count = playback.queue.items.count

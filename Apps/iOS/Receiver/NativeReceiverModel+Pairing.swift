@@ -62,6 +62,7 @@ extension NativeReceiverModel {
                     guard channel.peerFingerprint == fingerprint else { self.fail("TV identity did not match. Search again or forget the previous pairing."); return }
                     channel.send(ReceiverPacket(hello: PairingHello(requestID: request, displayName: "OpenScreen phone", requiresApproval: !remembered)))
                 } else {
+                    if self.connected && !self.hasPrivateSources { self.lostTV = (fingerprint: fingerprint, name: Self.name(destination)) }
                     self.fail("Connection ended. Select your TV to reconnect.")
                 }
             }
@@ -133,6 +134,7 @@ extension NativeReceiverModel {
         approvalDeadline?.cancel()
         awaitingApproval = false
         connected = true
+        if lostTV != nil { lostTV = nil }
         if status.currentID != self.status?.currentID { seek = RemoteSeekState() }
         seek.receive(position: status.position, at: Date())
         self.status = status
@@ -202,6 +204,10 @@ extension NativeReceiverModel {
             guard let trust else { throw DeviceTrustError.invalidRecord }
             try trust.forget(fingerprint: fingerprint)
             if selectedFingerprint == fingerprint { resetConnection() }
+            if lostTV?.fingerprint == fingerprint {
+                lostTV = nil
+                isFindingLostTV = false
+            }
             message = "TV forgotten. Select it and approve on the TV to reconnect."
         } catch { message = "Could not forget this TV. Unlock your phone and try again." }
     }
@@ -210,6 +216,7 @@ extension NativeReceiverModel {
 
     func cancelPairing() {
         resetConnection()
+        lostTV = nil
         message = "Disconnected. Your selected source is retained."
     }
 
@@ -225,6 +232,7 @@ extension NativeReceiverModel {
         sessionReplyDeadline?.cancel()
         pendingDropNotice = nil
         requestID = nil
+        isFindingLostTV = false
         accepted = false
         accepting = false
         pendingStatus = nil
