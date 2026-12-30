@@ -200,7 +200,7 @@ private struct BrowserMediaCandidateRow: View, Equatable {
     let onPlay: (MediaCandidate) -> Void
     let onEnqueue: (MediaCandidate) -> Void
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.candidate == rhs.candidate
             && lhs.isQueued == rhs.isQueued
             && lhs.isAccessibilitySize == rhs.isAccessibilitySize
