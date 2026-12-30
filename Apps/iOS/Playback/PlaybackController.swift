@@ -29,8 +29,21 @@ final class PlaybackController {
     @ObservationIgnored var manifestTask: Task<Void, Never>?
     @ObservationIgnored let recovery = StalledLoadRecovery()
     @ObservationIgnored let stallAfter: Duration
-    @ObservationIgnored var subtitleCues: [SubtitleCue] = []
+    @ObservationIgnored var subtitleCues: [SubtitleCue] = [] {
+        didSet {
+            guard !isApplyingPrebuiltSubtitleTimeline else { return }
+            subtitleTimeline = SubtitleTimeline(cues: subtitleCues)
+        }
+    }
     @ObservationIgnored var subtitleTimeline = SubtitleTimeline(cues: [])
+    @ObservationIgnored private var isApplyingPrebuiltSubtitleTimeline = false
+
+    func applySubtitleTrack(cues: [SubtitleCue], timeline: SubtitleTimeline) {
+        isApplyingPrebuiltSubtitleTimeline = true
+        subtitleCues = cues
+        subtitleTimeline = timeline
+        isApplyingPrebuiltSubtitleTimeline = false
+    }
     @ObservationIgnored var subtitleTask: Task<Void, Never>?
     @ObservationIgnored var timeObserver: Any?
     @ObservationIgnored var pendingResumeTime: CMTime?

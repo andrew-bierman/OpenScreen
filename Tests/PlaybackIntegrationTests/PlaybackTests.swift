@@ -101,8 +101,13 @@ import CastCore
         XCTAssertNil(model.activeSubtitleText)
         model.updateActiveSubtitle(at: 6.0)
         XCTAssertEqual(model.activeSubtitleText, "Second")
+        model.stepSubtitleSync(by: 4) // +1.0s shift: cue [1...3] now displays at [2...4]
+        model.updateActiveSubtitle(at: 3.5)
+        XCTAssertEqual(model.activeSubtitleText, "First")
+        model.resetSubtitleSync()
         model.clearSubtitles()
         XCTAssertNil(model.activeSubtitleText)
+        XCTAssertTrue(model.activeSubtitleSpans.isEmpty)
     }
 }
 
