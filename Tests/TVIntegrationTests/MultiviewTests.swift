@@ -582,5 +582,21 @@ final class MultiviewTests: XCTestCase {
         XCTAssertTrue(playback.isUserPaused)
         playback.togglePlayPause()
         XCTAssertFalse(playback.isUserPaused)
+
+        // Idempotent focusAudio keeps target unmuted without muting/unmuting churn,
+        // and restoreGrid when already in grid mode does not schedule redundant resume checks.
+        let focused = playback.tiles[0]
+        playback.focusAudio(focused.id)
+        XCTAssertFalse(focused.player.isMuted)
+        playback.focusAudio(focused.id)
+        XCTAssertFalse(focused.player.isMuted)
+        XCTAssertTrue(playback.tiles[1].player.isMuted)
+
+        playback.restoreGrid()
+        XCTAssertNil(playback.expandedTileID)
+        playback.pause()
+        XCTAssertFalse(playback.hasPendingResumeChecks)
+        playback.restoreGrid()
+        XCTAssertFalse(playback.hasPendingResumeChecks)
     }
 }

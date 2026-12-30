@@ -78,6 +78,33 @@ import XCTest
         XCTAssertNil(tv.player.currentItem)
     }
 
+    func testSimulatedTVQueueCommandsAdvanceAndRemoveCleanly() async throws {
+        let tv = SimulatedReceiver(discoveryDelay: .zero)
+        defer { tv.stop() }
+        let first = DemoMedia.Clip.aurora
+        let second = DemoMedia.Clip.fractal
+        tv.search()
+        try await waitUntil { tv.phase == .found }
+        tv.connect()
+        tv.approve()
+
+        tv.send(.enqueue(first.url, title: first.title))
+        tv.send(.enqueue(first.url, title: first.title)) // Duplicate ignored.
+        tv.send(.enqueue(second.url, title: second.title))
+        try await waitUntil { tv.status.phase == "Playing" }
+        XCTAssertEqual(tv.status.currentTitle, first.title)
+        XCTAssertEqual(tv.status.queueCount, 2)
+
+        tv.send(.next)
+        try await waitUntil { tv.status.currentTitle == second.title && tv.status.phase == "Playing" }
+        XCTAssertEqual(tv.status.queueCount, 1)
+
+        tv.send(.removeCurrent)
+        XCTAssertEqual(tv.status.phase, "Idle")
+        XCTAssertEqual(tv.status.queueCount, 0)
+        XCTAssertNil(tv.currentTitle)
+    }
+
     private func waitUntil(_ condition: () -> Bool) async throws {
         for _ in 0..<300 {
             if condition() { return }
