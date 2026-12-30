@@ -1,21 +1,42 @@
 import SwiftUI
 
-/// Applies native Liquid Glass on iOS 26 / tvOS 26+ with an `.ultraThinMaterial` fallback on earlier releases.
+/// Applies native Liquid Glass on iOS 26 / tvOS 26+ with an `.ultraThinMaterial` fallback on earlier releases,
+/// honoring `@Environment(\.accessibilityReduceTransparency)` with accessible high-contrast opaque surfaces.
 struct OpenScreenGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let shape: S
     let tint: Color?
     let includeLegacyRim: Bool
+    let interactive: Bool
 
-    init(in shape: S, tint: Color? = nil, includeLegacyRim: Bool = false) {
+    init(in shape: S, tint: Color? = nil, includeLegacyRim: Bool = false, interactive: Bool = false) {
         self.shape = shape
         self.tint = tint
         self.includeLegacyRim = includeLegacyRim
+        self.interactive = interactive
     }
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, tvOS 26.0, *) {
+        if reduceTransparency {
+            content
+                .background {
+                    shape.fill(tint.map { $0.opacity(0.88) } ?? Color.secondary.opacity(0.26))
+                }
+                .overlay {
+                    shape.strokeBorder(
+                        tint ?? Color.secondary.opacity(0.5),
+                        lineWidth: 1
+                    )
+                }
+        } else if #available(iOS 26.0, tvOS 26.0, *) {
             if let tint {
-                content.glassEffect(.regular.tint(tint), in: shape)
+                if interactive {
+                    content.glassEffect(.regular.tint(tint).interactive(), in: shape)
+                } else {
+                    content.glassEffect(.regular.tint(tint), in: shape)
+                }
+            } else if interactive {
+                content.glassEffect(.regular.interactive(), in: shape)
             } else {
                 content.glassEffect(.regular, in: shape)
             }
@@ -71,8 +92,16 @@ extension View {
     func openScreenGlassSurface<S: InsettableShape>(
         in shape: S,
         tint: Color? = nil,
-        includeLegacyRim: Bool = false
+        includeLegacyRim: Bool = false,
+        interactive: Bool = false
     ) -> some View {
-        modifier(OpenScreenGlassSurfaceModifier(in: shape, tint: tint, includeLegacyRim: includeLegacyRim))
+        modifier(
+            OpenScreenGlassSurfaceModifier(
+                in: shape,
+                tint: tint,
+                includeLegacyRim: includeLegacyRim,
+                interactive: interactive
+            )
+        )
     }
 }
