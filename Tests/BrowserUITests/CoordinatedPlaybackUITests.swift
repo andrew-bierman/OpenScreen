@@ -52,9 +52,10 @@ final class CoordinatedPlaybackUITests: XCTestCase {
         // A drag must start on the thumb. The page's videos last 20 minutes.
         let slider = app.sliders["Position"]
         reveal(slider, in: app)
-        let thumb = 0.055 + 0.89 * skipped.milliseconds / 1_200_000
         for attempt in 0..<3 {
             if attempt > 0 { reveal(slider, in: app) }
+            // A drag that fell short still moved the thumb, so aim the next one at where it is now.
+            let thumb = 0.055 + 0.89 * (readStatus(status)?.milliseconds ?? skipped.milliseconds) / 1_200_000
             slider.coordinate(withNormalizedOffset: CGVector(dx: thumb, dy: 0.5))
                 .press(forDuration: 0.4, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
             if attempt < 2,

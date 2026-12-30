@@ -14,6 +14,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    if: ${{ github.event_name == 'pull_request' && toJSON(github.event.repository.private) == 'false' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/apple-changes.yml
   qa-lint:
     if: ${{ toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
     runs-on: ubuntu-latest
@@ -27,7 +33,8 @@ jobs:
           python3 scripts/validate-release-config.py
   # `core` is a required status check. A job skipped by `if` satisfies it.
   core:
-    if: ${{ github.event_name != 'pull_request' && (toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.apple != 'false' && (toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) }}
     # Same-repository runs use the Mac mini; fork pull requests stay on GitHub's Macs.
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macmini"]') || 'macos-latest' }}
     timeout-minutes: 90
@@ -95,7 +102,8 @@ jobs:
           node-version: '22'
       - run: python3 Tools/browser-protection/prepare.py --check
   apple:
-    if: ${{ github.event_name != 'pull_request' && (toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.apple != 'false' && (toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) }}
     runs-on: macos-latest
     # Healthy runs take 44 to 48 minutes. A cut-off run is reported as cancelled, which hides any failed test.
     timeout-minutes: 75

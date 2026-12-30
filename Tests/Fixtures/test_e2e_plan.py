@@ -106,12 +106,18 @@ class WorkflowTests(unittest.TestCase):
     def test_both_lanes_start_under_one_rule_and_wait_for_no_missing_job(self):
         # GitHub rejects the whole workflow when a job waits for one that does not exist.
         jobs = dict(re.findall(r'^  ([\w-]+):\n((?:    .*\n|\n)+)', WORKFLOW[WORKFLOW.index('\njobs:\n'):], re.M))
-        self.assertEqual(set(jobs), {'e2e', 'layouts'})
-        rules = {re.search(r'^    if: >-\n((?:      .*\n)+)', body, re.M)[1] for body in jobs.values()}
+        self.assertEqual(set(jobs), {'changes', 'e2e', 'layouts'})
+        self.assertIn('./.github/workflows/apple-changes.yml', jobs['changes'])
+        lanes = {name: jobs[name] for name in ('e2e', 'layouts')}
+        rules = {re.search(r'^    if: >-\n((?:      .*\n)+)', body, re.M)[1] for body in lanes.values()}
         self.assertEqual(len(rules), 1)
-        self.assertIn("github.event_name != 'pull_request'", rules.pop())
-        for body in jobs.values():
-            self.assertNotRegex(body, r'(?m)^    needs:')
+        rule = rules.pop()
+        self.assertIn("needs.changes.outputs.apple != 'false'", rule)
+        self.assertNotIn("github.event_name != 'pull_request'", rule)
+        for body in lanes.values():
+            needs = re.search(r'^    needs:\s*(\S+)', body, re.M)
+            self.assertIsNotNone(needs)
+            self.assertIn(needs[1], jobs)
 
 
 if __name__ == '__main__':
