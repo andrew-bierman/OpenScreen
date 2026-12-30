@@ -57,6 +57,50 @@ final class BrowserRecordCodableTests: XCTestCase {
         XCTAssertEqual(BrowserLibrary(defaults: defaults).bookmarks.map(\.title), ["Kept"])
     }
 
+    @MainActor func testLibraryIndexTracksBookmarksHistoryEvictionAndClear() throws {
+        let suite = "BrowserLibraryIndexTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let library = BrowserLibrary(defaults: defaults)
+        let signedURL = try XCTUnwrap(URL(string: "https://cinema.example.org/watch?token=secret#frag"))
+        let cleanURL = try XCTUnwrap(URL(string: "https://cinema.example.org/watch"))
+
+        XCTAssertFalse(library.isBookmarked(url: signedURL))
+        library.bookmark(url: signedURL, title: "Cinema")
+        XCTAssertTrue(library.isBookmarked(url: signedURL))
+        XCTAssertTrue(library.isBookmarked(url: cleanURL))
+        XCTAssertEqual(library.bookmarks.count, 1)
+
+        // Re-bookmarking deduplicates and updates title while preserving index membership.
+        library.bookmark(url: cleanURL, title: "Cinema Updated")
+        XCTAssertEqual(library.bookmarks.count, 1)
+        XCTAssertEqual(library.bookmarks.first?.title, "Cinema Updated")
+
+        let bookmarkID = try XCTUnwrap(library.bookmarks.first?.id)
+        library.removeBookmark(id: bookmarkID)
+        XCTAssertFalse(library.isBookmarked(url: cleanURL))
+
+        // History respects 200-item cap and updates index on eviction and fillMissingTitle.
+        let oldestURL = try XCTUnwrap(URL(string: "https://example.org/page/0"))
+        library.visited(url: oldestURL, title: "")
+        library.fillMissingTitle("Zero", for: oldestURL)
+        XCTAssertEqual(library.history.first?.title, "Zero")
+
+        for idx in 1...205 {
+            let page = try XCTUnwrap(URL(string: "https://example.org/page/\(idx)"))
+            library.visited(url: page, title: "Page \(idx)")
+        }
+        XCTAssertEqual(library.history.count, 200)
+        XCTAssertFalse(library.history.contains(where: { $0.url == oldestURL }))
+
+        library.clearHistory()
+        XCTAssertTrue(library.history.isEmpty)
+        // Clearing already-empty history is a clean no-op.
+        library.clearHistory()
+        XCTAssertTrue(library.history.isEmpty)
+    }
+
     func testDecodeTruncatesTitleTo256Characters() throws {
         let id = UUID()
         let longTitle = String(repeating: "a", count: 300)
