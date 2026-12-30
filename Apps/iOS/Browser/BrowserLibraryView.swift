@@ -47,7 +47,7 @@ struct BrowserLibraryView: View {
                                         Button("Delete", systemImage: "trash", role: .destructive) {
                                             library.removeBookmark(id: record.id)
                                         }
-                                        .accessibilityLabel("Delete bookmark \(displayTitle(for: record))")
+                                        .accessibilityLabel("Delete bookmark \(record.displayTitle)")
                                     }
                             }
                         }
@@ -61,11 +61,20 @@ struct BrowserLibraryView: View {
                             }
                             ForEach(filteredHistory) { record in
                                 recordRow(record, icon: "clock", tint: .secondary)
+                                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                        if !library.isBookmarked(url: record.url) {
+                                            Button("Bookmark", systemImage: "bookmark.fill") {
+                                                library.bookmark(url: record.url, title: record.displayTitle)
+                                            }
+                                            .tint(.blue)
+                                            .accessibilityLabel("Bookmark \(record.displayTitle)")
+                                        }
+                                    }
                                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                         Button("Delete", systemImage: "trash", role: .destructive) {
                                             library.removeHistoryItem(id: record.id)
                                         }
-                                        .accessibilityLabel("Delete history item \(displayTitle(for: record))")
+                                        .accessibilityLabel("Delete history item \(record.displayTitle)")
                                     }
                             }
                         } else {
@@ -112,12 +121,12 @@ struct BrowserLibraryView: View {
                     .frame(width: iconWidth)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(displayTitle(for: record))
+                    Text(record.displayTitle)
                         .font(.body)
                         .foregroundStyle(.primary)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let host = record.url.host {
+                    if let host = record.displayHost {
                         Text(host)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -129,9 +138,5 @@ struct BrowserLibraryView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens this page in the browser")
-    }
-
-    private func displayTitle(for record: BrowserRecord) -> String {
-        record.title.isEmpty ? (record.url.host ?? "Website") : record.title
     }
 }
