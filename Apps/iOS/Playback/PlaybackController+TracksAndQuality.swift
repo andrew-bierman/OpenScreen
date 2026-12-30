@@ -121,6 +121,7 @@ extension PlaybackController {
                 guard let self else { return }
                 let seconds = time.seconds
                 self.updateActiveSubtitle(at: seconds)
+                self.updateActiveChapter(at: seconds)
                 if self.player.currentItem?.duration.isIndefinite == true {
                     self.updateLiveState()
                 }

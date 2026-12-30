@@ -8,6 +8,7 @@ struct PlaybackView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @State private var containerWidth: CGFloat = 0
     @State private var showRemainingTime = false
     @State private var showingDiagnostics = false
@@ -89,6 +90,11 @@ struct PlaybackView: View {
                     variants: playback.orderedVariants
                 )
             }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active && playback.queue.current?.isPrivate == true {
+                    playback.handlePiPEvent(.enterPrivateCover)
+                }
+            }
             .sheet(isPresented: $showingDiagnostics) {
                 PlaybackDiagnosticsSheet(monitor: diagnosticsMonitor, playback: playback)
             }
@@ -104,6 +110,10 @@ struct PlaybackView: View {
                 .keyboardShortcut(.leftArrow, modifiers: [])
             Button("Skip Forward 15 Seconds") { playback.skip(by: 15) }
                 .keyboardShortcut(.rightArrow, modifiers: [])
+            Button("Previous Chapter") { playback.previousChapter() }
+                .keyboardShortcut(.leftArrow, modifiers: .option)
+            Button("Next Chapter") { playback.nextChapter() }
+                .keyboardShortcut(.rightArrow, modifiers: .option)
             Button("Playback Diagnostics") { showingDiagnostics = true }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
             Button("Close Now Playing") { dismiss() }
@@ -321,6 +331,30 @@ struct PlaybackView: View {
                             .foregroundStyle(.orange)
                             .accessibilityIdentifier("subtitleErrorLabel")
                             .accessibilityLabel("Subtitle warning: \(subtitleError)")
+                    }
+                }
+            }
+            if !playback.chapters.isEmpty {
+                Section("Chapters (\(playback.chapters.count))") {
+                    HStack(spacing: 12) {
+                        Button("Previous Chapter", systemImage: "backward.end.fill") {
+                            playback.previousChapter()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityIdentifier("previousChapterButton")
+
+                        Spacer()
+
+                        Button("Next Chapter", systemImage: "forward.end.fill") {
+                            playback.nextChapter()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityIdentifier("nextChapterButton")
+                    }
+                    ForEach(playback.chapters) { chapter in
+                        chapterRow(chapter)
                     }
                 }
             }
@@ -584,6 +618,39 @@ struct PlaybackView: View {
             return "\(Int(rate))×"
         }
         return "\(rate)×"
+    }
+
+    private func chapterRow(_ chapter: MediaChapter) -> some View {
+        let isActive = playback.activeChapter?.id == chapter.id
+        return Button {
+            playback.jumpToChapter(chapter)
+        } label: {
+            HStack(spacing: 12) {
+                Text("\(chapter.index + 1)")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(isActive ? Color.white : Color.secondary)
+                    .frame(minWidth: 24, minHeight: 24)
+                    .background(
+                        isActive ? Color.accentColor : Color.secondary.opacity(0.14),
+                        in: Circle()
+                    )
+                    .accessibilityHidden(true)
+                Text(chapter.title)
+                    .font(isActive ? .subheadline.weight(.semibold) : .subheadline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                Spacer()
+                Text(RemoteSeekState.formatClock(chapter.startSeconds))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(chapter.index + 1), \(chapter.title), starts at \(RemoteSeekState.formatClock(chapter.startSeconds))")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .accessibilityIdentifier("chapterRow")
     }
 
     private func queueQualityBadge(for item: MediaCandidate) -> some View {
