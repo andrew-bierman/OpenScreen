@@ -132,8 +132,11 @@ struct PlaybackView: View {
                 .fill(playback.isAtLiveEdge ? Color.red : Color.secondary)
                 .frame(width: 8, height: 8)
                 .accessibilityHidden(true)
-            Text(playback.isAtLiveEdge ? "Live" : "Behind Live")
+            Text(playback.isAtLiveEdge
+                 ? "Live"
+                 : "Behind Live (\(LiveDVRWindow.formatBehindLive(playback.liveEdgeDistanceSeconds)))")
                 .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
                 .foregroundStyle(playback.isAtLiveEdge ? Color.red : Color.secondary)
         }
         .accessibilityElement(children: .combine)
@@ -176,7 +179,7 @@ struct PlaybackView: View {
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .background(Color.black, ignoresSafeAreaEdges: [])
             if let subtitle = playback.activeSubtitleText {
-                Text(subtitle)
+                Text(Self.attributedSubtitle(spans: playback.activeSubtitleSpans, fallback: subtitle))
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
@@ -309,6 +312,9 @@ struct PlaybackView: View {
                         onSelect: { [playback] in playback.selectSubtitle($0.isEmpty ? nil : $0) }
                     )
                     .equatable()
+                    if playback.selectedSubtitleID != nil {
+                        subtitleSyncRow
+                    }
                     if let subtitleError = playback.subtitleError {
                         Label(subtitleError, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption)
@@ -501,6 +507,76 @@ struct PlaybackView: View {
             .buttonStyle(.borderless)
         }
         .padding(.vertical, 2)
+    }
+
+    private var subtitleSyncRow: some View {
+        let adjuster = playback.subtitleSyncAdjuster
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                Label("Subtitle Sync", systemImage: "timer")
+                    .font(.subheadline)
+                Spacer()
+                subtitleSyncControls(adjuster: adjuster)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Subtitle Sync", systemImage: "timer")
+                    .font(.subheadline)
+                subtitleSyncControls(adjuster: adjuster)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func subtitleSyncControls(adjuster: SubtitleTimingAdjuster) -> some View {
+        HStack(spacing: 6) {
+            Button("-0.25s") {
+                playback.stepSubtitleSync(by: -1)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(adjuster.offsetSeconds <= SubtitleTimingAdjuster.minOffset)
+            .accessibilityIdentifier("subtitleSyncEarlierButton")
+            .accessibilityLabel("Show subtitles 0.25 seconds earlier")
+
+            Button(adjuster.formattedOffset) {
+                playback.resetSubtitleSync()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .monospacedDigit()
+            .disabled(adjuster.isZero)
+            .accessibilityIdentifier("subtitleSyncResetButton")
+            .accessibilityLabel("Subtitle sync offset \(adjuster.formattedOffset)")
+            .accessibilityHint("Resets subtitle sync to zero")
+
+            Button("+0.25s") {
+                playback.stepSubtitleSync(by: 1)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(adjuster.offsetSeconds >= SubtitleTimingAdjuster.maxOffset)
+            .accessibilityIdentifier("subtitleSyncLaterButton")
+            .accessibilityLabel("Delay subtitles by 0.25 seconds")
+        }
+    }
+
+    private static func attributedSubtitle(spans: [SubtitleSpan], fallback: String) -> AttributedString {
+        guard !spans.isEmpty else { return AttributedString(fallback) }
+        var combined = AttributedString()
+        for span in spans {
+            var segment = AttributedString(span.text)
+            var intent: InlinePresentationIntent = []
+            if span.style.contains(.bold) { intent.insert(.stronglyEmphasized) }
+            if span.style.contains(.italic) { intent.insert(.emphasized) }
+            if !intent.isEmpty {
+                segment.inlinePresentationIntent = intent
+            }
+            if span.style.contains(.underline) {
+                segment.underlineStyle = .single
+            }
+            combined.append(segment)
+        }
+        return combined.characters.isEmpty ? AttributedString(fallback) : combined
     }
 
     private static func rateLabel(for rate: Float) -> String {
