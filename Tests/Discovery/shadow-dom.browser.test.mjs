@@ -16,6 +16,11 @@ const sample = read('Fixtures/media/sample.mp4');
 const pages = new Map();
 let server, origin, chrome, profile, debuggerURL;
 
+// Chrome leads its own process group, so this also ends the helpers that write to its profile.
+function killChrome() {
+  try { process.kill(-chrome.pid, 'SIGKILL'); } catch {}
+}
+
 before(async () => {
   if (options.skip) return;
   server = http.createServer((request, response) => {
@@ -28,7 +33,8 @@ before(async () => {
   origin = `http://127.0.0.1:${server.address().port}`;
   profile = mkdtempSync(path.join(import.meta.dirname, '.chrome-'));
   chrome = spawn(chromePath, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-    '--no-first-run', '--no-sandbox', 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe']});
+    '--no-first-run', '--no-sandbox', 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe'], detached: true});
+  process.once('exit', killChrome);
   debuggerURL = await new Promise((resolve, reject) => {
     let log = '';
     chrome.stderr.on('data', chunk => {
@@ -44,13 +50,21 @@ before(async () => {
 after(async () => {
   if (chrome && chrome.exitCode === null) {
     const exited = new Promise(resolve => chrome.once('exit', resolve));
-    chrome.kill();
+    killChrome();
     await exited;
   }
   server?.closeAllConnections();
   server?.close();
-  // Chrome's helpers can still be writing for a moment after it exits.
-  if (profile) rmSync(profile, {recursive: true, force: true, maxRetries: 20, retryDelay: 150});
+  // A helper can take a moment to go, and `maxRetries` would retry every nested folder in turn.
+  for (let attempt = 1; profile; attempt++) {
+    try {
+      rmSync(profile, {recursive: true, force: true});
+      break;
+    } catch (error) {
+      if (attempt === 20) throw error;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+  }
 });
 
 async function open(name, html) {
