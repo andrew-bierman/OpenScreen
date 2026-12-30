@@ -41,9 +41,15 @@ final class MultiviewPlayback {
     }
     func focusAudio(_ id: UUID) {
         guard tiles.contains(where: { $0.id == id }) else { return }
-        tiles.forEach { $0.player.isMuted = true }
-        audioFocusID = id
-        tiles.first(where: { $0.id == id })?.player.isMuted = false
+        if audioFocusID != id {
+            audioFocusID = id
+        }
+        for tile in tiles {
+            let shouldMute = tile.id != id
+            if tile.player.isMuted != shouldMute {
+                tile.player.isMuted = shouldMute
+            }
+        }
     }
     /// Advances audio focus to the next tile, wrapping around to the first.
     func cycleAudio() {
@@ -57,7 +63,7 @@ final class MultiviewPlayback {
         focusAudio(tiles[nextIndex].id)
     }
     func expand(_ id: UUID) {
-        guard tiles.contains(where: { $0.id == id }) else { return }
+        guard tiles.contains(where: { $0.id == id }), expandedTileID != id else { return }
         expandedTileID = id
         resumeUnpausedTiles()
     }
@@ -70,7 +76,11 @@ final class MultiviewPlayback {
         let nextTile = tiles[(index + step) % tiles.count]
         expand(nextTile.id)
     }
-    func restoreGrid() { expandedTileID = nil; resumeUnpausedTiles() }
+    func restoreGrid() {
+        guard expandedTileID != nil else { return }
+        expandedTileID = nil
+        resumeUnpausedTiles()
+    }
     /// Detaching and reattaching video layers on an expand or restore can leave players that the user
     /// never paused in the paused state (observed on tvOS CI: two of four tiles Paused after restore).
     /// The system pause can land after SwiftUI has rebuilt the layers, so check again a few times, then stop.
@@ -118,14 +128,15 @@ final class MultiviewPlayback {
     /// caller must leave Multiview.
     @discardableResult
     func removePrivateTiles() -> Bool {
-        let privateIDs = tiles.filter(\.isPrivate)
-        guard !privateIDs.isEmpty else { return false }
-        for tile in privateIDs {
+        var removedAny = false
+        for tile in tiles where tile.isPrivate {
+            removedAny = true
             // The queue player is stopped by the queue cleanup, which owns it.
             if !tile.usesQueuePlayer { tile.stop() }
-            tiles.removeAll { $0.id == tile.id }
             if expandedTileID == tile.id { expandedTileID = nil }
         }
+        guard removedAny else { return false }
+        tiles.removeAll(where: \.isPrivate)
         if let focus = audioFocusID, !tiles.contains(where: { $0.id == focus }) {
             audioFocusID = nil
             if let first = tiles.first { focusAudio(first.id) }
@@ -133,8 +144,15 @@ final class MultiviewPlayback {
         notice = nil
         return tiles.allSatisfy(\.usesQueuePlayer)
     }
-    func play() { isUserPaused = false; tiles.forEach { $0.player.play() } }
-    func pause() { isUserPaused = true; resumeTask?.cancel(); resumeTask = nil; tiles.forEach { $0.player.pause() } }
+    func play() {
+        if isUserPaused { isUserPaused = false }
+        tiles.forEach { $0.player.play() }
+    }
+    func pause() {
+        if !isUserPaused { isUserPaused = true }
+        resumeTask?.cancel(); resumeTask = nil
+        tiles.forEach { $0.player.pause() }
+    }
     func togglePlayPause() { if isUserPaused { play() } else { pause() } }
     func exit(preservingQueuePlayer: Bool) {
         resumeTask?.cancel(); resumeTask = nil; isUserPaused = false
