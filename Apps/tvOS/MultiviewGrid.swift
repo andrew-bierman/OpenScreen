@@ -147,58 +147,21 @@ struct MultiviewGrid: View {
             } label: {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     let status = ReceiverPlaybackStatus.observe(tile.player)
-                    let subtitleText = Self.tileSubtitle(for: status)
-                    HStack(spacing: 12) {
-                        Text("\(streamNumber)")
-                            .font(.caption.weight(.bold).monospacedDigit())
-                            .foregroundStyle(isAudioSelected ? Color.white : Color.primary)
-                            .frame(width: 26, height: 26)
-                            .background(
-                                isAudioSelected ? Color.accentColor : Color.white.opacity(0.14),
-                                in: Circle()
-                            )
-                            .accessibilityHidden(true)
-                        Image(systemName: isAudioSelected ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                            .foregroundStyle(isAudioSelected ? Color.accentColor : Color.secondary)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(tile.title)
-                                .font(.headline)
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(Self.phaseIndicatorColor(for: status.phase))
-                                    .frame(width: 7, height: 7)
-                                    .accessibilityHidden(true)
-                                Text(subtitleText)
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .openScreenGlassSurface(
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                        tint: isAudioSelected ? Color.accentColor.opacity(0.28) : nil,
-                        includeLegacyRim: true
+                    MultiviewTileHUD(
+                        streamNumber: streamNumber,
+                        title: tile.title,
+                        subtitleText: Self.tileSubtitle(for: status),
+                        phase: status.phase,
+                        isAudioSelected: isAudioSelected,
+                        isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                        accessibilityLabelText: "\(tile.title), \(status.message ?? status.phase), \(isAudioSelected ? "Audio selected" : "Audio muted")"
                     )
-                    .accessibilityLabel("\(tile.title), \(status.message ?? status.phase), \(isAudioSelected ? "Audio selected" : "Audio muted")")
+                    .equatable()
                 }
             }
             .accessibilityIdentifier("multiviewMenu-\(tile.id.uuidString)")
             .accessibilityHint("Opens playback options for \(tile.title)")
             .padding(18)
-        }
-    }
-
-    private static func phaseIndicatorColor(for phase: String) -> Color {
-        switch ReceiverPhase(rawValue: phase) {
-        case .playing: .green
-        case .loading, .buffering: .orange
-        case .failed: .red
-        default: .secondary
         }
     }
 
@@ -225,5 +188,64 @@ struct MultiviewGrid: View {
             return "\(hours):\(minText):\(secText)"
         }
         return "\(minutes):\(secText)"
+    }
+}
+
+private struct MultiviewTileHUD: View, Equatable {
+    let streamNumber: Int
+    let title: String
+    let subtitleText: String
+    let phase: String
+    let isAudioSelected: Bool
+    let isAccessibilitySize: Bool
+    let accessibilityLabelText: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("\(streamNumber)")
+                .font(.caption.weight(.bold).monospacedDigit())
+                .foregroundStyle(isAudioSelected ? Color.white : Color.primary)
+                .frame(width: 26, height: 26)
+                .background(
+                    isAudioSelected ? Color.accentColor : Color.white.opacity(0.14),
+                    in: Circle()
+                )
+                .accessibilityHidden(true)
+            Image(systemName: isAudioSelected ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                .foregroundStyle(isAudioSelected ? Color.accentColor : Color.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(isAccessibilitySize ? nil : 1)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(Self.phaseIndicatorColor(for: phase))
+                        .frame(width: 7, height: 7)
+                        .accessibilityHidden(true)
+                    Text(subtitleText)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(isAccessibilitySize ? nil : 1)
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .openScreenGlassSurface(
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous),
+            tint: isAudioSelected ? Color.accentColor.opacity(0.28) : nil,
+            includeLegacyRim: true
+        )
+        .accessibilityLabel(accessibilityLabelText)
+    }
+
+    private static func phaseIndicatorColor(for phase: String) -> Color {
+        switch ReceiverPhase(rawValue: phase) {
+        case .playing: .green
+        case .loading, .buffering: .orange
+        case .failed: .red
+        default: .secondary
+        }
     }
 }

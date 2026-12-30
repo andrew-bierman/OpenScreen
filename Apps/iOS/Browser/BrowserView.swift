@@ -119,10 +119,28 @@ struct BrowserView<MiniControls: View>: View {
                 .keyboardShortcut("l", modifiers: .command)
             Button("New Tab") { addTab(isPrivate: false) }
                 .keyboardShortcut("t", modifiers: .command)
+            Button("New Private Tab") { addTab(isPrivate: true) }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("Close Tab") { close(selected) }
                 .keyboardShortcut("w", modifiers: .command)
             Button("Reload") { selected.reloadForDiscovery() }
                 .keyboardShortcut("r", modifiers: .command)
+            Button("Back") { if selected.canGoBack { selected.webView.goBack() } }
+                .keyboardShortcut("[", modifiers: .command)
+            Button("Forward") { if selected.canGoForward { selected.webView.goForward() } }
+                .keyboardShortcut("]", modifiers: .command)
+            Button("Bookmark Page") { if !selected.isPrivate { library.bookmark(selected) } }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+            Button("Toggle Media") { activePanel = activePanel == .media ? nil : .media }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
+            Button("Toggle Tabs") { activePanel = activePanel == .tabs ? nil : .tabs }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
+            Button("Toggle Library") { activePanel = activePanel == .library ? nil : .library }
+                .keyboardShortcut("y", modifiers: .command)
+            ForEach(1...9, id: \.self) { slot in
+                Button("Tab \(slot)") { selectTab(at: slot - 1) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(slot)")), modifiers: .command)
+            }
         }
         .frame(width: 0, height: 0)
         .opacity(0.001)
@@ -397,30 +415,38 @@ struct BrowserView<MiniControls: View>: View {
         selectedID = keepTab.id
     }
 
+    private func selectTab(at index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        selectedID = tabs[index].id
+        activePanel = nil
+    }
+
     private func focusAddressBar() {
         activePanel = nil
         Task { @MainActor in
             await Task.yield()
-            let textFields = UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .flatMap(\.windows)
-                .filter(\.isKeyWindow)
-                .flatMap { Self.findTextFields(in: $0) }
-            if let field = textFields.first {
-                field.becomeFirstResponder()
-                field.selectAll(nil)
+            for scene in UIApplication.shared.connectedScenes {
+                guard let windowScene = scene as? UIWindowScene else { continue }
+                for window in windowScene.windows where window.isKeyWindow {
+                    if let field = Self.findFirstTextField(in: window) {
+                        field.becomeFirstResponder()
+                        field.selectAll(nil)
+                        return
+                    }
+                }
             }
         }
     }
 
-    private static func findTextFields(in view: UIView) -> [UITextField] {
-        var result: [UITextField] = []
+    private static func findFirstTextField(in view: UIView) -> UITextField? {
         if let field = view as? UITextField {
-            result.append(field)
+            return field
         }
         for subview in view.subviews {
-            result.append(contentsOf: findTextFields(in: subview))
+            if let found = findFirstTextField(in: subview) {
+                return found
+            }
         }
-        return result
+        return nil
     }
 }
