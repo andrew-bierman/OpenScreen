@@ -8,6 +8,7 @@ struct PlaybackView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @State private var containerWidth: CGFloat = 0
     @State private var showRemainingTime = false
     @State private var showingDiagnostics = false
@@ -89,6 +90,11 @@ struct PlaybackView: View {
                     variants: playback.orderedVariants
                 )
             }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active && playback.queue.current?.isPrivate == true {
+                    playback.handlePiPEvent(.enterPrivateCover)
+                }
+            }
             .sheet(isPresented: $showingDiagnostics) {
                 PlaybackDiagnosticsSheet(monitor: diagnosticsMonitor, playback: playback)
             }
@@ -104,6 +110,10 @@ struct PlaybackView: View {
                 .keyboardShortcut(.leftArrow, modifiers: [])
             Button("Skip Forward 15 Seconds") { playback.skip(by: 15) }
                 .keyboardShortcut(.rightArrow, modifiers: [])
+            Button("Previous Chapter") { playback.previousChapter() }
+                .keyboardShortcut(.leftArrow, modifiers: .option)
+            Button("Next Chapter") { playback.nextChapter() }
+                .keyboardShortcut(.rightArrow, modifiers: .option)
             Button("Playback Diagnostics") { showingDiagnostics = true }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
             Button("Close Now Playing") { dismiss() }
@@ -132,8 +142,11 @@ struct PlaybackView: View {
                 .fill(playback.isAtLiveEdge ? Color.red : Color.secondary)
                 .frame(width: 8, height: 8)
                 .accessibilityHidden(true)
-            Text(playback.isAtLiveEdge ? "Live" : "Behind Live")
+            Text(playback.isAtLiveEdge
+                 ? "Live"
+                 : "Behind Live (\(LiveDVRWindow.formatBehindLive(playback.liveEdgeDistanceSeconds)))")
                 .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
                 .foregroundStyle(playback.isAtLiveEdge ? Color.red : Color.secondary)
         }
         .accessibilityElement(children: .combine)
@@ -176,7 +189,7 @@ struct PlaybackView: View {
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .background(Color.black, ignoresSafeAreaEdges: [])
             if let subtitle = playback.activeSubtitleText {
-                Text(subtitle)
+                Text(Self.attributedSubtitle(spans: playback.activeSubtitleSpans, fallback: subtitle))
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
@@ -309,12 +322,39 @@ struct PlaybackView: View {
                         onSelect: { [playback] in playback.selectSubtitle($0.isEmpty ? nil : $0) }
                     )
                     .equatable()
+                    if playback.selectedSubtitleID != nil {
+                        subtitleSyncRow
+                    }
                     if let subtitleError = playback.subtitleError {
                         Label(subtitleError, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption)
                             .foregroundStyle(.orange)
                             .accessibilityIdentifier("subtitleErrorLabel")
                             .accessibilityLabel("Subtitle warning: \(subtitleError)")
+                    }
+                }
+            }
+            if !playback.chapters.isEmpty {
+                Section("Chapters (\(playback.chapters.count))") {
+                    HStack(spacing: 12) {
+                        Button("Previous Chapter", systemImage: "backward.end.fill") {
+                            playback.previousChapter()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityIdentifier("previousChapterButton")
+
+                        Spacer()
+
+                        Button("Next Chapter", systemImage: "forward.end.fill") {
+                            playback.nextChapter()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityIdentifier("nextChapterButton")
+                    }
+                    ForEach(playback.chapters) { chapter in
+                        chapterRow(chapter)
                     }
                 }
             }
@@ -503,11 +543,114 @@ struct PlaybackView: View {
         .padding(.vertical, 2)
     }
 
+    private var subtitleSyncRow: some View {
+        let adjuster = playback.subtitleSyncAdjuster
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                Label("Subtitle Sync", systemImage: "timer")
+                    .font(.subheadline)
+                Spacer()
+                subtitleSyncControls(adjuster: adjuster)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Subtitle Sync", systemImage: "timer")
+                    .font(.subheadline)
+                subtitleSyncControls(adjuster: adjuster)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func subtitleSyncControls(adjuster: SubtitleTimingAdjuster) -> some View {
+        HStack(spacing: 6) {
+            Button("-0.25s") {
+                playback.stepSubtitleSync(by: -1)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(adjuster.offsetSeconds <= SubtitleTimingAdjuster.minOffset)
+            .accessibilityIdentifier("subtitleSyncEarlierButton")
+            .accessibilityLabel("Show subtitles 0.25 seconds earlier")
+
+            Button(adjuster.formattedOffset) {
+                playback.resetSubtitleSync()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .monospacedDigit()
+            .disabled(adjuster.isZero)
+            .accessibilityIdentifier("subtitleSyncResetButton")
+            .accessibilityLabel("Subtitle sync offset \(adjuster.formattedOffset)")
+            .accessibilityHint("Resets subtitle sync to zero")
+
+            Button("+0.25s") {
+                playback.stepSubtitleSync(by: 1)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(adjuster.offsetSeconds >= SubtitleTimingAdjuster.maxOffset)
+            .accessibilityIdentifier("subtitleSyncLaterButton")
+            .accessibilityLabel("Delay subtitles by 0.25 seconds")
+        }
+    }
+
+    private static func attributedSubtitle(spans: [SubtitleSpan], fallback: String) -> AttributedString {
+        guard !spans.isEmpty else { return AttributedString(fallback) }
+        var combined = AttributedString()
+        for span in spans {
+            var segment = AttributedString(span.text)
+            var intent: InlinePresentationIntent = []
+            if span.style.contains(.bold) { intent.insert(.stronglyEmphasized) }
+            if span.style.contains(.italic) { intent.insert(.emphasized) }
+            if !intent.isEmpty {
+                segment.inlinePresentationIntent = intent
+            }
+            if span.style.contains(.underline) {
+                segment.underlineStyle = .single
+            }
+            combined.append(segment)
+        }
+        return combined.characters.isEmpty ? AttributedString(fallback) : combined
+    }
+
     private static func rateLabel(for rate: Float) -> String {
         if rate == Float(Int(rate)) {
             return "\(Int(rate))×"
         }
         return "\(rate)×"
+    }
+
+    private func chapterRow(_ chapter: MediaChapter) -> some View {
+        let isActive = playback.activeChapter?.id == chapter.id
+        return Button {
+            playback.jumpToChapter(chapter)
+        } label: {
+            HStack(spacing: 12) {
+                Text("\(chapter.index + 1)")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(isActive ? Color.white : Color.secondary)
+                    .frame(minWidth: 24, minHeight: 24)
+                    .background(
+                        isActive ? Color.accentColor : Color.secondary.opacity(0.14),
+                        in: Circle()
+                    )
+                    .accessibilityHidden(true)
+                Text(chapter.title)
+                    .font(isActive ? .subheadline.weight(.semibold) : .subheadline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                Spacer()
+                Text(RemoteSeekState.formatClock(chapter.startSeconds))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(chapter.index + 1), \(chapter.title), starts at \(RemoteSeekState.formatClock(chapter.startSeconds))")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .accessibilityIdentifier("chapterRow")
     }
 
     private func queueQualityBadge(for item: MediaCandidate) -> some View {

@@ -101,8 +101,67 @@ import CastCore
         XCTAssertNil(model.activeSubtitleText)
         model.updateActiveSubtitle(at: 6.0)
         XCTAssertEqual(model.activeSubtitleText, "Second")
+        model.stepSubtitleSync(by: 4) // +1.0s shift: cue [1...3] now displays at [2...4]
+        model.updateActiveSubtitle(at: 3.5)
+        XCTAssertEqual(model.activeSubtitleText, "First")
+        model.resetSubtitleSync()
         model.clearSubtitles()
         XCTAssertNil(model.activeSubtitleText)
+        XCTAssertTrue(model.activeSubtitleSpans.isEmpty)
+    }
+
+    func testChaptersQueuePersistenceAndPiPHandoffLiveWiring() throws {
+        let suiteName = "app.openscreen.tests.queue-persistence.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = PlaybackQueueStore(defaults: defaults)
+        let model = PlaybackController(queueStore: store)
+        defer { model.stop() }
+
+        // 1. Live WebVTT chapter loading + O(log N) updates without churn.
+        model.loadChapters(from: """
+        WEBVTT
+
+        00:00:00.000 --> 00:00:30.000
+        Intro
+
+        00:00:30.000 --> 00:01:00.000
+        Act I
+        """)
+        XCTAssertEqual(model.chapters.count, 2)
+        model.updateActiveChapter(at: 10)
+        XCTAssertEqual(model.activeChapter?.title, "Intro")
+        model.updateActiveChapter(at: 45)
+        XCTAssertEqual(model.activeChapter?.title, "Act I")
+
+        // 2. Queue persistence excludes private & expired items across controller launches.
+        let page = try XCTUnwrap(URL(string: "https://example.org"))
+        let publicSource = try MediaCandidate(
+            url: XCTUnwrap(URL(string: "https://cdn.example.org/public.mp4")),
+            pageURL: page,
+            title: "Public Video"
+        )
+        let privateSource = try MediaCandidate(
+            url: XCTUnwrap(URL(string: "https://cdn.example.org/private.mp4")),
+            pageURL: page,
+            title: "Private Video",
+            isPrivate: true
+        )
+        model.enqueue(publicSource)
+        model.enqueue(privateSource)
+
+        let relaunched = PlaybackController(queueStore: PlaybackQueueStore(defaults: defaults))
+        defer { relaunched.stop() }
+        XCTAssertEqual(relaunched.queue.items.map(\.title), ["Public Video"])
+
+        // 3. PiP state machine enforces TV handoff pause + private cover dismissal.
+        let startEffects = model.handlePiPEvent(.requestStart(isPrivate: false, isCastingToReceiver: false, wasPlaying: true))
+        XCTAssertEqual(startEffects, [.startSystemPiP])
+        _ = model.handlePiPEvent(.didStart)
+        let handoffEffects = model.handlePiPEvent(.beginReceiverHandoff)
+        XCTAssertEqual(handoffEffects, [.pauseLocalAudio, .stopSystemPiP])
+        XCTAssertEqual(model.pipState.phase, .handingOffToReceiver)
     }
 }
 

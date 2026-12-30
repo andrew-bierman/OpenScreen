@@ -14,34 +14,32 @@ struct BrowserMediaView: View {
     @State private var kindFilter: MediaKindFilter = .all
     @State private var sortOrder: MediaSortOrder = .detected
 
-    private var availableFilters: [MediaKindFilter] {
-        MediaCandidateFilter.availableFilters(for: tab.candidates)
-    }
-
-    private var filteredCandidates: [MediaCandidate] {
-        MediaCandidateFilter.apply(
-            to: tab.candidates,
-            query: searchText,
-            kind: kindFilter,
-            sort: sortOrder
-        )
-    }
-
     private var isFiltered: Bool {
         kindFilter != .all || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var streamsSectionTitle: String {
+    private func streamsSectionTitle(filteredCount: Int, totalCount: Int) -> String {
         if isFiltered {
-            return "Available Streams (\(filteredCandidates.count) of \(tab.candidates.count))"
+            return "Available Streams (\(filteredCount) of \(totalCount))"
         }
-        return "Available Streams (\(tab.candidates.count))"
+        return "Available Streams (\(totalCount))"
     }
 
     var body: some View {
+        let allCandidates = tab.candidates
+        let filters = MediaCandidateFilter.availableFilters(for: allCandidates)
+        let candidates = MediaCandidateFilter.apply(
+            to: allCandidates,
+            query: searchText,
+            kind: kindFilter,
+            sort: sortOrder
+        )
+        let unqueuedCandidates = candidates.filter { !isQueued($0) }
+        let isAccessibilitySize = dynamicTypeSize.isAccessibilitySize
+
         NavigationStack {
             List {
-                if tab.candidates.isEmpty {
+                if allCandidates.isEmpty {
                     Section {
                         ContentUnavailableView(
                             "No sources yet",
@@ -50,15 +48,15 @@ struct BrowserMediaView: View {
                         )
                     }
                 } else {
-                    if tab.candidates.count > 1 && availableFilters.count > 2 {
+                    if allCandidates.count > 1 && filters.count > 2 {
                         Section {
-                            filterChipsBar
+                            filterChipsBar(filters: filters)
                         }
                         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                         .listRowBackground(Color.clear)
                     }
 
-                    if filteredCandidates.isEmpty {
+                    if candidates.isEmpty {
                         Section {
                             let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
                             if !trimmed.isEmpty {
@@ -77,9 +75,36 @@ struct BrowserMediaView: View {
                             }
                         }
                     } else {
-                        Section(streamsSectionTitle) {
-                            ForEach(filteredCandidates) { candidate in
-                                candidateRow(candidate)
+                        Section {
+                            ForEach(candidates) { candidate in
+                                BrowserMediaCandidateRow(
+                                    candidate: candidate,
+                                    isQueued: isQueued(candidate),
+                                    isAccessibilitySize: isAccessibilitySize,
+                                    badgeIconSize: badgeIconSize,
+                                    onPlay: onPlay,
+                                    onEnqueue: onEnqueue
+                                )
+                                .equatable()
+                            }
+                        } header: {
+                            HStack {
+                                Text(streamsSectionTitle(filteredCount: candidates.count, totalCount: allCandidates.count))
+                                Spacer()
+                                if unqueuedCandidates.count >= 2 {
+                                    Button("Queue All (\(unqueuedCandidates.count))") {
+                                        for candidate in unqueuedCandidates {
+                                            onEnqueue(candidate)
+                                        }
+                                        AccessibilityNotification.Announcement(
+                                            "Added \(unqueuedCandidates.count) streams to the queue"
+                                        ).post()
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .textCase(nil)
+                                    .accessibilityIdentifier("queueAllStreamsButton")
+                                    .accessibilityHint("Adds all \(unqueuedCandidates.count) matching streams to the playback queue")
+                                }
                             }
                         }
                     }
@@ -103,7 +128,7 @@ struct BrowserMediaView: View {
             .navigationTitle("Detected Media")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if tab.candidates.count > 1 {
+                if allCandidates.count > 1 {
                     ToolbarItem(placement: .topBarLeading) {
                         Menu {
                             Picker("Sort Streams", selection: $sortOrder) {
@@ -124,7 +149,7 @@ struct BrowserMediaView: View {
                         .accessibilityHint("Closes Detected Media")
                 }
             }
-            .onChange(of: availableFilters) { _, updated in
+            .onChange(of: filters) { _, updated in
                 if !updated.contains(kindFilter) {
                     kindFilter = .all
                 }
@@ -133,11 +158,11 @@ struct BrowserMediaView: View {
         .presentationDetents([.medium, .large])
     }
 
-    private var filterChipsBar: some View {
+    private func filterChipsBar(filters: [MediaKindFilter]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             OpenScreenGlassContainer(spacing: 8) {
                 HStack(spacing: 8) {
-                    ForEach(availableFilters) { filter in
+                    ForEach(filters) { filter in
                         let isSelected = kindFilter == filter
                         Button {
                             kindFilter = filter
@@ -153,26 +178,39 @@ struct BrowserMediaView: View {
         }
     }
 
-    @ViewBuilder
     private func filterChipLabel(_ filter: MediaKindFilter, isSelected: Bool) -> some View {
-        let base = Text(filter.displayName)
+        Text(filter.displayName)
             .font(.caption.weight(.semibold))
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-        if #available(iOS 26.0, *) {
-            base
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
-                .glassEffect(isSelected ? .regular.tint(.accentColor) : .regular, in: Capsule())
-        } else {
-            base
-                .background(Color.accentColor.opacity(isSelected ? 1 : 0.14), in: Capsule())
-                .foregroundStyle(isSelected ? .white : Color.accentColor)
-        }
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .openScreenGlassSurface(
+                in: Capsule(),
+                tint: isSelected ? .accentColor : nil,
+                interactive: true
+            )
+    }
+}
+
+private struct BrowserMediaCandidateRow: View, Equatable {
+    let candidate: MediaCandidate
+    let isQueued: Bool
+    let isAccessibilitySize: Bool
+    let badgeIconSize: CGFloat
+    let onPlay: (MediaCandidate) -> Void
+    let onEnqueue: (MediaCandidate) -> Void
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.candidate == rhs.candidate
+            && lhs.isQueued == rhs.isQueued
+            && lhs.isAccessibilitySize == rhs.isAccessibilitySize
+            && lhs.badgeIconSize == rhs.badgeIconSize
     }
 
-    private func candidateRow(_ candidate: MediaCandidate) -> some View {
+    var body: some View {
         let title = candidate.title.isEmpty ? "Video" : candidate.title
-        return VStack(alignment: .leading, spacing: 10) {
+        let routing = CastDestinationRouter.route(candidate: candidate)
+        VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: candidate.kind == .hls ? "dot.radiowaves.left.and.right" : "film")
@@ -184,11 +222,11 @@ struct BrowserMediaView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title)
                             .font(.headline)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                            .lineLimit(isAccessibilitySize ? nil : 2)
                             .fixedSize(horizontal: false, vertical: true)
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 6) {
-                                qualityBadge(for: candidate)
+                                qualityBadge
                                 if !candidate.subtitles.isEmpty {
                                     captionsBadge(count: candidate.subtitles.count)
                                 }
@@ -198,7 +236,7 @@ struct BrowserMediaView: View {
                             }
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 6) {
-                                    qualityBadge(for: candidate)
+                                    qualityBadge
                                     if !candidate.subtitles.isEmpty {
                                         captionsBadge(count: candidate.subtitles.count)
                                     }
@@ -213,7 +251,7 @@ struct BrowserMediaView: View {
                 Text(candidate.safeDescription)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .lineLimit(isAccessibilitySize ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
                 if candidate.kind == .dash {
                     Label("DASH requires a compatible receiver; Apple playback does not support this source.", systemImage: "info.circle")
@@ -221,19 +259,26 @@ struct BrowserMediaView: View {
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let best = routing.recommended {
+                    Label(routing.conciseSummary, systemImage: best.destination.kind.systemImage)
+                        .font(.caption)
+                        .foregroundStyle(candidate.isPrivate ? .purple : .secondary)
+                        .lineLimit(isAccessibilitySize ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(candidateSummaryLabel(for: candidate, title: title))
+            .accessibilityLabel(summaryLabel(title: title, routingSummary: routing.conciseSummary))
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
-                    playButton(for: candidate, title: title)
-                    enqueueButton(for: candidate, title: title)
+                    playButton(title: title)
+                    enqueueButton(title: title)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    playButton(for: candidate, title: title)
+                    playButton(title: title)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    enqueueButton(for: candidate, title: title)
+                    enqueueButton(title: title)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -242,7 +287,7 @@ struct BrowserMediaView: View {
         .padding(.vertical, 6)
     }
 
-    private func qualityBadge(for candidate: MediaCandidate) -> some View {
+    private var qualityBadge: some View {
         Text(candidate.qualityLabel)
             .font(.caption.weight(.semibold))
             .padding(.horizontal, 8)
@@ -260,7 +305,7 @@ struct BrowserMediaView: View {
             .foregroundStyle(.secondary)
     }
 
-    private func playButton(for candidate: MediaCandidate, title: String) -> some View {
+    private func playButton(title: String) -> some View {
         Button("Play", systemImage: "play.fill") { onPlay(candidate) }
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)
@@ -269,21 +314,20 @@ struct BrowserMediaView: View {
             .accessibilityHint("Starts playing this video")
     }
 
-    private func enqueueButton(for candidate: MediaCandidate, title: String) -> some View {
-        let queued = isQueued(candidate)
-        return Button(queued ? "In Queue" : "Add to Queue", systemImage: queued ? "checkmark" : "text.badge.plus") {
+    private func enqueueButton(title: String) -> some View {
+        Button(isQueued ? "In Queue" : "Add to Queue", systemImage: isQueued ? "checkmark" : "text.badge.plus") {
             onEnqueue(candidate)
             AccessibilityNotification.Announcement("\(title) is in the queue").post()
         }
         .buttonStyle(.bordered)
         .controlSize(.regular)
-        .disabled(queued)
-        .accessibilityIdentifier(queued ? "In Queue" : "Add to Queue")
-        .accessibilityLabel(queued ? "\(title), In Queue" : "Add \(title) to Queue")
-        .accessibilityHint(queued ? "" : "Adds this video to the playback queue")
+        .disabled(isQueued)
+        .accessibilityIdentifier(isQueued ? "In Queue" : "Add to Queue")
+        .accessibilityLabel(isQueued ? "\(title), In Queue" : "Add \(title) to Queue")
+        .accessibilityHint(isQueued ? "" : "Adds this video to the playback queue")
     }
 
-    private func candidateSummaryLabel(for candidate: MediaCandidate, title: String) -> String {
+    private func summaryLabel(title: String, routingSummary: String) -> String {
         var parts = [title, candidate.qualityLabel]
         if !candidate.subtitles.isEmpty {
             parts.append(candidate.subtitles.count == 1 ? "1 subtitle track" : "\(candidate.subtitles.count) subtitle tracks")
@@ -293,6 +337,7 @@ struct BrowserMediaView: View {
         if candidate.kind == .dash {
             parts.append("DASH requires a compatible receiver; Apple playback does not support this source.")
         }
+        parts.append(routingSummary)
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }

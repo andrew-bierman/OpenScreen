@@ -100,13 +100,17 @@ extension PlaybackController {
                     if liveSeekWindow != window { liveSeekWindow = window }
                     let currentSeconds = player.currentTime().seconds
                     let atEdge = currentSeconds.isFinite ? window.isAtLiveEdge(currentSeconds) : true
+                    let distance = currentSeconds.isFinite ? (window.distanceFromLiveEdge(currentSeconds) ?? 0) : 0
+                    let roundedDistance = atEdge ? 0 : distance.rounded()
                     if isAtLiveEdge != atEdge { isAtLiveEdge = atEdge }
+                    if liveEdgeDistanceSeconds != roundedDistance { liveEdgeDistanceSeconds = roundedDistance }
                     return
                 }
             }
         }
         if liveSeekWindow != nil { liveSeekWindow = nil }
         if !isAtLiveEdge { isAtLiveEdge = true }
+        if liveEdgeDistanceSeconds != 0 { liveEdgeDistanceSeconds = 0 }
     }
 
     func ensureTimeObserver() {
@@ -117,6 +121,7 @@ extension PlaybackController {
                 guard let self else { return }
                 let seconds = time.seconds
                 self.updateActiveSubtitle(at: seconds)
+                self.updateActiveChapter(at: seconds)
                 if self.player.currentItem?.duration.isIndefinite == true {
                     self.updateLiveState()
                 }
@@ -125,11 +130,28 @@ extension PlaybackController {
     }
 
     func updateActiveSubtitle(at seconds: Double) {
-        guard !subtitleCues.isEmpty || activeSubtitleText != nil else { return }
-        let next = subtitleCues.isEmpty ? nil : SubtitleConverter.activeCueText(at: seconds, in: subtitleCues)
-        if activeSubtitleText != next {
-            activeSubtitleText = next
+        guard !subtitleTimeline.isEmpty || activeSubtitleText != nil else { return }
+        let nextRaw = subtitleTimeline.isEmpty
+            ? nil
+            : subtitleSyncAdjuster.activeCueText(at: seconds, in: subtitleTimeline)
+        if activeSubtitleText != nextRaw {
+            activeSubtitleText = nextRaw
+            activeSubtitleSpans = nextRaw.map(WebVTTStyleParser.parseSpans(from:)) ?? []
         }
+    }
+
+    func stepSubtitleSync(by steps: Int) {
+        var next = subtitleSyncAdjuster
+        next.step(by: steps)
+        guard next != subtitleSyncAdjuster else { return }
+        subtitleSyncAdjuster = next
+        updateActiveSubtitle(at: player.currentTime().seconds)
+    }
+
+    func resetSubtitleSync() {
+        guard !subtitleSyncAdjuster.isZero else { return }
+        subtitleSyncAdjuster.reset()
+        updateActiveSubtitle(at: player.currentTime().seconds)
     }
 
     func selectSubtitle(_ id: String?) {
@@ -142,8 +164,9 @@ extension PlaybackController {
             do {
                 let text = try await SubtitleSource.text(from: track.url)
                 let cues = try SubtitleConverter.cues(from: text, format: track.format)
+                let timeline = SubtitleTimeline(cues: cues)
                 guard !Task.isCancelled, let self, self.selectedSubtitleID == id else { return }
-                self.subtitleCues = cues
+                self.applySubtitleTrack(cues: cues, timeline: timeline)
                 self.updateActiveSubtitle(at: self.player.currentTime().seconds)
             } catch {
                 guard !Task.isCancelled, let self, self.selectedSubtitleID == id else { return }
@@ -156,8 +179,9 @@ extension PlaybackController {
     func clearSubtitles() {
         subtitleTask?.cancel()
         subtitleTask = nil
-        subtitleCues = []
+        applySubtitleTrack(cues: [], timeline: SubtitleTimeline(cues: []))
         if activeSubtitleText != nil { activeSubtitleText = nil }
+        if !activeSubtitleSpans.isEmpty { activeSubtitleSpans = [] }
     }
 
     func removeTimeObserver() {

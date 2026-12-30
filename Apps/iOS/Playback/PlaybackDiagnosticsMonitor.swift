@@ -16,8 +16,8 @@ final class PlaybackDiagnosticsMonitor {
     @ObservationIgnored private weak var observedPlayer: AVPlayer?
     @ObservationIgnored private var timeControlObservation: NSKeyValueObservation?
     @ObservationIgnored private var currentItemObservation: NSKeyValueObservation?
-    @ObservationIgnored private var stalledTask: Task<Void, Never>?
-    @ObservationIgnored private var accessLogTask: Task<Void, Never>?
+    @ObservationIgnored private var stalledObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var accessLogObserver: (any NSObjectProtocol)?
 
     @ObservationIgnored private var currentSource: MediaCandidate?
     @ObservationIgnored private var activeStallStart: Date?
@@ -49,16 +49,26 @@ final class PlaybackDiagnosticsMonitor {
             }
         }
 
-        stalledTask = Task { [weak self] in
-            for await _ in NotificationCenter.default.notifications(named: .AVPlayerItemPlaybackStalled) {
-                guard !Task.isCancelled, let self else { return }
+        stalledObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemPlaybackStalled,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let item = notification.object as? AVPlayerItem else { return }
+            MainActor.assumeIsolated {
+                guard let self, self.observedPlayer?.currentItem === item else { return }
                 self.recordStallStartIfNeeded()
             }
         }
 
-        accessLogTask = Task { [weak self] in
-            for await _ in NotificationCenter.default.notifications(named: .AVPlayerItemNewAccessLogEntry) {
-                guard !Task.isCancelled, let self else { return }
+        accessLogObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemNewAccessLogEntry,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let item = notification.object as? AVPlayerItem else { return }
+            MainActor.assumeIsolated {
+                guard let self, self.observedPlayer?.currentItem === item else { return }
                 self.ingestLatestAccessLogEvent()
             }
         }
@@ -79,16 +89,16 @@ final class PlaybackDiagnosticsMonitor {
         activeStallStart = nil
         recordedStartupForCurrentItem = false
         lastAccessLogCount = 0
-        observedBitrateBps = nil
-        indicatedBitrateBps = nil
+        if observedBitrateBps != nil { observedBitrateBps = nil }
+        if indicatedBitrateBps != nil { indicatedBitrateBps = nil }
         recoveryAttempts = 0
         if source != nil {
             let now = Date()
-            sessionStartDate = sessionStartDate ?? now
+            if sessionStartDate == nil { sessionStartDate = now }
             loadStartedAt = now
         } else {
             loadStartedAt = nil
-            sessionStartDate = nil
+            if sessionStartDate != nil { sessionStartDate = nil }
         }
     }
 
@@ -137,10 +147,11 @@ final class PlaybackDiagnosticsMonitor {
     func clear() {
         log.clear()
         activeStallStart = nil
-        observedBitrateBps = nil
-        indicatedBitrateBps = nil
+        if observedBitrateBps != nil { observedBitrateBps = nil }
+        if indicatedBitrateBps != nil { indicatedBitrateBps = nil }
         recoveryAttempts = 0
-        sessionStartDate = currentSource != nil ? Date() : nil
+        let updatedStart = currentSource != nil ? Date() : nil
+        if sessionStartDate != updatedStart { sessionStartDate = updatedStart }
     }
 
     // MARK: - Private
@@ -152,10 +163,14 @@ final class PlaybackDiagnosticsMonitor {
     private func detachObservations() {
         timeControlObservation = nil
         currentItemObservation = nil
-        stalledTask?.cancel()
-        stalledTask = nil
-        accessLogTask?.cancel()
-        accessLogTask = nil
+        if let stalledObserver {
+            NotificationCenter.default.removeObserver(stalledObserver)
+            self.stalledObserver = nil
+        }
+        if let accessLogObserver {
+            NotificationCenter.default.removeObserver(accessLogObserver)
+            self.accessLogObserver = nil
+        }
     }
 
     private func handleCurrentItemChanged(hasItem: Bool) {
@@ -220,10 +235,10 @@ final class PlaybackDiagnosticsMonitor {
             return
         }
         lastAccessLogCount = events.count
-        if latest.observedBitrate > 0 {
+        if latest.observedBitrate > 0, observedBitrateBps != latest.observedBitrate {
             observedBitrateBps = latest.observedBitrate
         }
-        if latest.indicatedBitrate > 0 {
+        if latest.indicatedBitrate > 0, indicatedBitrateBps != latest.indicatedBitrate {
             indicatedBitrateBps = latest.indicatedBitrate
         }
         if !recordedStartupForCurrentItem, latest.startupTime > 0 {

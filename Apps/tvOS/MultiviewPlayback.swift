@@ -37,7 +37,7 @@ final class MultiviewPlayback {
         tile.retry()
         if isUserPaused { tile.player.pause() } // "Pause all" also covers a stream added afterwards.
         if audioFocusID == nil { focusAudio(tile.id) }
-        notice = nil
+        if notice != nil { notice = nil }
     }
     func focusAudio(_ id: UUID) {
         guard tiles.contains(where: { $0.id == id }) else { return }
@@ -121,9 +121,15 @@ final class MultiviewPlayback {
             audioFocusID = nil
             if let first = tiles.first { focusAudio(first.id) }
         }
-        notice = nil
+        if notice != nil { notice = nil }
     }
-    var privateTileIDs: Set<UUID> { Set(tiles.filter(\.isPrivate).map(\.id)) }
+    var privateTileIDs: Set<UUID> {
+        var ids: Set<UUID> = []
+        for tile in tiles where tile.isPrivate {
+            ids.insert(tile.id)
+        }
+        return ids
+    }
     /// True when private tiles were removed and only the queue's own tile (or nothing) remains, so the
     /// caller must leave Multiview.
     @discardableResult
@@ -141,7 +147,7 @@ final class MultiviewPlayback {
             audioFocusID = nil
             if let first = tiles.first { focusAudio(first.id) }
         }
-        notice = nil
+        if notice != nil { notice = nil }
         return tiles.allSatisfy(\.usesQueuePlayer)
     }
     func play() {
@@ -155,12 +161,18 @@ final class MultiviewPlayback {
     }
     func togglePlayPause() { if isUserPaused { play() } else { pause() } }
     func exit(preservingQueuePlayer: Bool) {
-        resumeTask?.cancel(); resumeTask = nil; isUserPaused = false
-        for tile in tiles {
-            if preservingQueuePlayer && tile.usesQueuePlayer { tile.player.isMuted = false }
-            else { tile.stop() }
+        if resumeTask != nil { resumeTask?.cancel(); resumeTask = nil }
+        if isUserPaused { isUserPaused = false }
+        if !tiles.isEmpty {
+            for tile in tiles {
+                if preservingQueuePlayer && tile.usesQueuePlayer { tile.player.isMuted = false }
+                else { tile.stop() }
+            }
+            tiles = []
         }
-        tiles = []; audioFocusID = nil; expandedTileID = nil; notice = nil
+        if audioFocusID != nil { audioFocusID = nil }
+        if expandedTileID != nil { expandedTileID = nil }
+        if notice != nil { notice = nil }
     }
     func statuses() -> [ReceiverTileStatus] {
         tiles.map { tile in

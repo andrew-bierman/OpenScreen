@@ -14,9 +14,12 @@ final class GoogleCastController: NSObject {
     private(set) var queueCount = 0
     private(set) var streamPosition: TimeInterval = 0
     private(set) var streamDuration: TimeInterval = 0
+    static let skipAccumulationWindow: TimeInterval = 2.5
     @ObservationIgnored private var started = false
     @ObservationIgnored private var client: GCKRemoteMediaClient?
     @ObservationIgnored private var requests: [ObjectIdentifier: GCKRequest] = [:]
+    @ObservationIgnored private var pendingSkipTarget: TimeInterval?
+    @ObservationIgnored private var pendingSkipDeadline: Date?
 
     func start() {
         guard !started else { return }
@@ -28,6 +31,7 @@ final class GoogleCastController: NSObject {
 
     func load(_ candidate: MediaCandidate) {
         guard let media = validated(candidate), let client = readyClient() else { return }
+        clearPendingSkip()
         let builder = GCKMediaLoadRequestDataBuilder()
         builder.mediaInformation = media
         builder.autoplay = true
@@ -37,7 +41,7 @@ final class GoogleCastController: NSObject {
     func enqueue(_ candidate: MediaCandidate) {
         guard let media = validated(candidate), let client = readyClient() else { return }
         guard client.mediaStatus?.queueHasCurrentItem == true else {
-            message = "Play a video before adding to the Cast queue."
+            setMessage("Play a video before adding to the Cast queue.")
             return
         }
         let builder = GCKMediaQueueItemBuilder()
@@ -51,34 +55,96 @@ final class GoogleCastController: NSObject {
     func togglePlayPause() {
         if phase == .playing { pause() } else { play() }
     }
-    func stop() { command { $0.stop() } }
-    func previous() { command { $0.queuePreviousItem() } }
-    func next() { command { $0.queueNextItem() } }
+    func stop() {
+        clearPendingSkip()
+        command { $0.stop() }
+    }
+    func previous() {
+        clearPendingSkip()
+        command { $0.queuePreviousItem() }
+    }
+    func next() {
+        clearPendingSkip()
+        command { $0.queueNextItem() }
+    }
     /// The SDK reports status only when playback changes, so a visible scrubber asks for the position.
     func refreshPosition() {
         guard connected, let client else { return }
-        let position = client.approximateStreamPosition()
-        streamPosition = (position.isFinite && position >= 0) ? position : 0
+        let raw = client.approximateStreamPosition()
+        let position = (raw.isFinite && raw >= 0) ? raw : 0
+        if let target = pendingSkipTarget, let deadline = pendingSkipDeadline {
+            if abs(position - target) <= RemoteSeekState.tolerance || Date() >= deadline {
+                clearPendingSkip()
+            } else {
+                setStreamPosition(target)
+                return
+            }
+        }
+        setStreamPosition(position)
     }
     func seek(to seconds: TimeInterval) {
         guard seconds.isFinite, let client = readyClient() else { return }
-        seekClamped(to: seconds, client: client)
+        clearPendingSkip()
+        let rawDuration = client.mediaStatus?.mediaInformation?.streamDuration
+        let duration: Double? = if let rawDuration, rawDuration.isFinite, rawDuration > 0 { rawDuration } else { nil }
+        sendSeek(to: SeekBounds.clamped(seconds, duration: duration), client: client)
     }
     func skip(by delta: TimeInterval) {
         guard delta.isFinite, let client = readyClient() else { return }
-        let current = client.approximateStreamPosition()
-        let base = current.isFinite ? current : 0
-        seekClamped(to: base + delta, client: client)
-    }
-    private func seekClamped(to seconds: TimeInterval, client: GCKRemoteMediaClient) {
+        let now = Date()
         let rawDuration = client.mediaStatus?.mediaInformation?.streamDuration
-        let duration: Double? = (rawDuration != nil && rawDuration!.isFinite && rawDuration! > 0) ? rawDuration : nil
-        let clamped = SeekBounds.clamped(seconds, duration: duration)
-        streamPosition = clamped
+        guard let target = Self.nextSkipTarget(
+            currentPosition: client.approximateStreamPosition(),
+            pendingTarget: pendingSkipTarget,
+            pendingDeadline: pendingSkipDeadline,
+            delta: delta,
+            duration: rawDuration,
+            now: now
+        ) else { return }
+        pendingSkipTarget = target
+        pendingSkipDeadline = now.addingTimeInterval(Self.skipAccumulationWindow)
+        sendSeek(to: target, client: client)
+    }
+
+    nonisolated static func nextSkipTarget(
+        currentPosition: TimeInterval,
+        pendingTarget: TimeInterval?,
+        pendingDeadline: Date?,
+        delta: TimeInterval,
+        duration: TimeInterval?,
+        now: Date = Date()
+    ) -> TimeInterval? {
+        guard delta.isFinite else { return nil }
+        let base: TimeInterval
+        if let pendingTarget, let pendingDeadline, now < pendingDeadline, pendingTarget.isFinite {
+            base = pendingTarget
+        } else {
+            base = currentPosition.isFinite ? currentPosition : 0
+        }
+        let validDuration: Double? = if let duration, duration.isFinite, duration > 0 { duration } else { nil }
+        return SeekBounds.clamped(base + delta, duration: validDuration)
+    }
+
+    private func sendSeek(to clamped: TimeInterval, client: GCKRemoteMediaClient) {
+        setStreamPosition(clamped)
         let options = GCKMediaSeekOptions()
         options.interval = clamped
         track(client.seek(with: options))
     }
+
+    private func clearPendingSkip() {
+        pendingSkipTarget = nil
+        pendingSkipDeadline = nil
+    }
+
+    private func setMessage(_ value: String?) {
+        if message != value { message = value }
+    }
+
+    private func setStreamPosition(_ value: TimeInterval) {
+        if streamPosition != value { streamPosition = value }
+    }
+
     func disconnect() {
         guard started else { return }
         _ = GCKCastContext.sharedInstance().sessionManager.endSessionAndStopCasting(false)
@@ -88,16 +154,16 @@ final class GoogleCastController: NSObject {
     private func validated(_ candidate: MediaCandidate) -> GCKMediaInformation? {
         do { return try GoogleCastMedia.information(for: candidate) }
         catch GoogleCastMedia.ValidationError.privateSource {
-            message = "Private browsing sources cannot be sent through Google Cast."
+            setMessage("Private browsing sources cannot be sent through Google Cast.")
         } catch {
-            message = "This source format is not supported by this Cast integration."
+            setMessage("This source format is not supported by this Cast integration.")
         }
         return nil
     }
 
     private func readyClient() -> GCKRemoteMediaClient? {
         guard connected, let client, client.connected else {
-            message = "Connect to a Google Cast device first."
+            setMessage("Connect to a Google Cast device first.")
             return nil
         }
         return client
@@ -109,7 +175,7 @@ final class GoogleCastController: NSObject {
     }
 
     private func track(_ request: GCKRequest) {
-        message = nil
+        setMessage(nil)
         requests[ObjectIdentifier(request)] = request
         request.delegate = self
     }
@@ -117,15 +183,16 @@ final class GoogleCastController: NSObject {
     private func clearClient() {
         client?.remove(self)
         client = nil
+        clearPendingSkip()
         for request in requests.values { request.delegate = nil }
         requests.removeAll()
-        connected = false
-        deviceName = nil
-        currentTitle = nil
-        phase = .disconnected
-        queueCount = 0
-        streamPosition = 0
-        streamDuration = 0
+        if connected { connected = false }
+        if deviceName != nil { deviceName = nil }
+        if currentTitle != nil { currentTitle = nil }
+        if phase != .disconnected { phase = .disconnected }
+        if queueCount != 0 { queueCount = 0 }
+        setStreamPosition(0)
+        if streamDuration != 0 { streamDuration = 0 }
     }
 
     private func refreshSession() {
@@ -135,8 +202,9 @@ final class GoogleCastController: NSObject {
               let session = manager.currentCastSession,
               let next = session.remoteMediaClient else { return }
         client = next
-        connected = next.connected
-        deviceName = session.device.friendlyName
+        if connected != next.connected { connected = next.connected }
+        let nextDeviceName = session.device.friendlyName
+        if deviceName != nextDeviceName { deviceName = nextDeviceName }
         next.add(self)
         update(next.mediaStatus)
         track(next.requestStatus())
@@ -144,31 +212,47 @@ final class GoogleCastController: NSObject {
 
     private func update(_ status: GCKMediaStatus?) {
         guard let status else {
-            phase = .idle
-            currentTitle = nil
-            queueCount = 0
-            streamPosition = 0
-            streamDuration = 0
+            clearPendingSkip()
+            if phase != .idle { phase = .idle }
+            if currentTitle != nil { currentTitle = nil }
+            if queueCount != 0 { queueCount = 0 }
+            setStreamPosition(0)
+            if streamDuration != 0 { streamDuration = 0 }
             return
         }
-        queueCount = Int(status.queueItemCount)
-        currentTitle = status.mediaInformation?.metadata?.string(forKey: kGCKMetadataKeyTitle)
-        let duration = status.mediaInformation?.streamDuration ?? 0
-        streamDuration = (duration.isFinite && duration > 0) ? duration : 0
-        let position = client?.approximateStreamPosition() ?? status.streamPosition
-        streamPosition = (position.isFinite && position >= 0) ? position : 0
+        let nextQueueCount = Int(status.queueItemCount)
+        if queueCount != nextQueueCount { queueCount = nextQueueCount }
+        let nextTitle = status.mediaInformation?.metadata?.string(forKey: kGCKMetadataKeyTitle)
+        if currentTitle != nextTitle { currentTitle = nextTitle }
+        let rawDuration = status.mediaInformation?.streamDuration ?? 0
+        let nextDuration = (rawDuration.isFinite && rawDuration > 0) ? rawDuration : 0
+        if streamDuration != nextDuration { streamDuration = nextDuration }
+        let rawPosition = client?.approximateStreamPosition() ?? status.streamPosition
+        let nextPosition = (rawPosition.isFinite && rawPosition >= 0) ? rawPosition : 0
+        if let target = pendingSkipTarget, let deadline = pendingSkipDeadline {
+            if abs(nextPosition - target) <= RemoteSeekState.tolerance || Date() >= deadline {
+                clearPendingSkip()
+                setStreamPosition(nextPosition)
+            } else {
+                setStreamPosition(target)
+            }
+        } else {
+            setStreamPosition(nextPosition)
+        }
+        let nextPhase: PlaybackPhase
         switch status.playerState {
-        case .playing: phase = .playing
-        case .paused: phase = .paused
-        case .buffering, .loading: phase = .loading
+        case .playing: nextPhase = .playing
+        case .paused: nextPhase = .paused
+        case .buffering, .loading: nextPhase = .loading
         case .idle:
             if status.idleReason == .error {
-                phase = .failed("The Cast receiver could not play this source.")
-                message = "The Cast receiver could not play this source. Try another stream or quality."
-            } else { phase = .idle }
-        case .unknown: phase = .idle
-        @unknown default: phase = .idle
+                nextPhase = .failed("The Cast receiver could not play this source.")
+                setMessage("The Cast receiver could not play this source. Try another stream or quality.")
+            } else { nextPhase = .idle }
+        case .unknown: nextPhase = .idle
+        @unknown default: nextPhase = .idle
         }
+        if phase != nextPhase { phase = nextPhase }
     }
 }
 
@@ -194,7 +278,7 @@ extension GoogleCastController: @preconcurrency GCKSessionManagerListener {
 extension GoogleCastController: @preconcurrency GCKRemoteMediaClientListener {
     func remoteMediaClient(_ client: GCKRemoteMediaClient, didUpdate mediaStatus: GCKMediaStatus?) {
         guard self.client === client else { return }
-        connected = client.connected
+        if connected != client.connected { connected = client.connected }
         update(mediaStatus)
     }
     func remoteMediaClientDidUpdateQueue(_ client: GCKRemoteMediaClient) {
