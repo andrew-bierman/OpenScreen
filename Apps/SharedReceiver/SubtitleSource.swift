@@ -17,7 +17,7 @@ enum SubtitleSource {
 
     private struct CacheEntry {
         let text: String
-        let cachedAt: Date
+        let expiresAt: Date
     }
 
     private static var cache: [URL: CacheEntry] = [:]
@@ -31,7 +31,19 @@ enum SubtitleSource {
         inFlight.removeAll()
     }
 
-    static func text(from url: URL) async throws -> String {
+    /// Returns cached subtitle text if present and still valid before both `entryTTL`
+    /// and any `SourceExpiry.declared(in:)` timestamp on the signed URL.
+    static func cachedText(for url: URL, now: Date = Date()) -> String? {
+        guard let entry = cache[url] else { return nil }
+        if now < entry.expiresAt {
+            touch(url)
+            return entry.text
+        }
+        evict(url)
+        return nil
+    }
+
+    static func text(from url: URL, isPrivate: Bool = false) async throws -> String {
         #if DEBUG && targetEnvironment(simulator)
         if allowsLocalFixtures, url.scheme == "http", url.host() == "127.0.0.1", url.port == 8765 {
             let (data, _) = try await URLSession.shared.data(from: url)
@@ -39,13 +51,13 @@ enum SubtitleSource {
         }
         #endif
 
-        let now = Date()
-        if let entry = cache[url] {
-            if now.timeIntervalSince(entry.cachedAt) <= entryTTL {
-                touch(url)
-                return entry.text
-            }
-            evict(url)
+        // Private sessions never read from or write to the shared in-memory subtitle cache.
+        if isPrivate {
+            return try await SubtitleFetcher.fetchText(from: url)
+        }
+
+        if let cached = cachedText(for: url) {
+            return cached
         }
 
         if let existing = inFlight[url] {
@@ -67,9 +79,17 @@ enum SubtitleSource {
         }
     }
 
-    private static func store(_ text: String, for url: URL, at now: Date) {
+    static func store(_ text: String, for url: URL, at now: Date = Date()) {
         guard text.utf8.count <= maxCachedBytes else { return }
-        cache[url] = CacheEntry(text: text, cachedAt: now)
+        let ttlDeadline = now.addingTimeInterval(entryTTL)
+        let expiresAt: Date
+        if let declaredExpiry = SourceExpiry.declared(in: url) {
+            guard declaredExpiry > now else { return }
+            expiresAt = min(ttlDeadline, declaredExpiry)
+        } else {
+            expiresAt = ttlDeadline
+        }
+        cache[url] = CacheEntry(text: text, expiresAt: expiresAt)
         touch(url)
         while accessOrder.count > maxEntries {
             let oldest = accessOrder.removeFirst()
