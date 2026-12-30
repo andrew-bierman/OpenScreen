@@ -43,6 +43,7 @@ function serve(request, response) {
 }
 
 function startChrome() {
+  fs.rmSync(profile, { recursive: true, force: true });
   const chrome = spawn(process.env.CHROME ?? 'google-chrome', [
     '--headless=new',
     '--remote-debugging-port=0',
@@ -52,7 +53,9 @@ function startChrome() {
     // What a viewer's browser does before anyone clicks.
     '--autoplay-policy=document-user-activation-required',
     'about:blank',
-  ]);
+  ], {
+    detached: process.platform !== 'win32',
+  });
   const port = new Promise((resolve, reject) => {
     let log = '';
     chrome.stderr.on('data', (chunk) => {
@@ -64,6 +67,58 @@ function startChrome() {
     chrome.on('exit', () => reject(new Error(`Chrome exited early:\n${log}`)));
   });
   return { chrome, port };
+}
+
+async function stopChrome(chrome, send) {
+  chrome.removeAllListeners('exit');
+  const exited = chrome.exitCode !== null || chrome.signalCode !== null
+    ? Promise.resolve()
+    : new Promise((resolve) => chrome.once('exit', resolve));
+  const killGroup = (signal) => {
+    try {
+      if (process.platform !== 'win32' && chrome.pid) {
+        process.kill(-chrome.pid, signal);
+      } else {
+        chrome.kill(signal);
+      }
+    } catch (error) {
+      if (error?.code !== 'ESRCH') throw error;
+    }
+  };
+  if (send) {
+    try {
+      await Promise.race([
+        send('Browser.close'),
+        new Promise((resolve) => setTimeout(resolve, 1_500)),
+      ]);
+    } catch {
+      // Ignore CDP disconnect errors while shutting down.
+    }
+  }
+  killGroup('SIGTERM');
+  const exitedGracefully = await Promise.race([
+    exited.then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), 3_000)),
+  ]);
+  if (!exitedGracefully) {
+    killGroup('SIGKILL');
+    await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 1_000))]);
+  }
+}
+
+async function removeProfile(dir) {
+  // Chrome helper subprocesses on Linux can briefly flush files in Default/ while exiting.
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt === 19 || !['ENOTEMPTY', 'EBUSY', 'EPERM'].includes(error?.code)) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+  }
 }
 
 async function openPage(port, url) {
@@ -90,7 +145,14 @@ async function openPage(port, url) {
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   };
-  return { send, evaluate };
+  const close = () => {
+    try {
+      socket.close();
+    } catch {
+      // Ignore already-closed WebSocket.
+    }
+  };
+  return { send, evaluate, close };
 }
 
 const server = http.createServer(serve);
@@ -98,9 +160,11 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const media = (name) => `${origin}/Fixtures/media/${name}`;
 const { chrome, port } = startChrome();
+let page;
 
 try {
-  const { send, evaluate } = await openPage(await port, `${origin}/WebReceiver/index.html`);
+  page = await openPage(await port, `${origin}/WebReceiver/index.html`);
+  const { send, evaluate } = page;
   const status = () => evaluate('globalThis.__openscreenReceiver?.getStatus()');
   const command = (value) => evaluate(`__openscreenReceiver.dispatchCommand(${JSON.stringify(value)})`);
   const until = async (what, check) => {
@@ -150,9 +214,8 @@ try {
   await command({ load: { _0: media('missing.mp4'), title: 'Missing' } });
   await until('a missing source is reported', (s) => s.phase === 'Failed' && s.message);
 } finally {
-  chrome.removeAllListeners('exit');
-  const exited = new Promise((resolve) => chrome.on('exit', resolve));
-  if (chrome.kill()) await exited;
+  await stopChrome(chrome, page?.send);
+  page?.close();
   server.close();
-  fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await removeProfile(profile);
 }
