@@ -219,7 +219,7 @@ struct PlaybackView: View {
                     }
                 }
             }
-            if playback.queue.current != nil && !playback.isLiveStream {
+            if playback.queue.current != nil && playback.queue.phase != .idle && !playback.isLiveStream {
                 Section("Playback Controls") {
                     TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                         localTransportView
