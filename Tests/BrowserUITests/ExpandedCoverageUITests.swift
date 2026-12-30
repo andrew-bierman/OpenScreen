@@ -183,7 +183,7 @@ import XCTest
     func testGoogleCastViewShowsPrivateSourceGuardAndDisconnectedState() {
         let app = launchWithVideo()
         openToolbarSheet(buttonPredicate: NSPredicate(format: "label == 'Tabs'"), title: "Tabs", in: app)
-        tap(app.buttons["New Private Tab"])
+        tap(app.collectionViews.buttons["New Private Tab"])
         XCTAssertTrue(app.navigationBars["Private Browser"].waitForExistence(timeout: 10))
 
         openAddress("http://127.0.0.1:8765/long", in: app)
