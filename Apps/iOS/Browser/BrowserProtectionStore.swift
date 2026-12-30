@@ -23,7 +23,10 @@ final class BrowserProtectionStore {
         guard !isLoading else { return }
         isLoading = true
 
-        let store = WKContentRuleListStore.default()
+        guard let store = WKContentRuleListStore.default() else {
+            finish(nil)
+            return
+        }
         let identifier = Self.ruleListIdentifier()
         store.lookUpContentRuleList(forIdentifier: identifier) { [weak self] cachedList, _ in
             Task { @MainActor in
