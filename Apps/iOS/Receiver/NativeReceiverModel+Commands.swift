@@ -10,11 +10,11 @@ extension NativeReceiverModel {
         let result = reconciler.reconcile(response)
         switch result {
         case .accepted(let snapshot):
-            sessionID = snapshot.sessionID
+            if sessionID != snapshot.sessionID { sessionID = snapshot.sessionID }
             if snapshot.activeControllerID == nil || snapshot.activeControllerID == reconciler.controllerID {
                 if hasControllerConflict {
                     hasControllerConflict = false
-                    pendingDropNotice = nil
+                    if pendingDropNotice != nil { pendingDropNotice = nil }
                     message = status.message ?? "Connected to \(selected.map(Self.name) ?? "TV")"
                 }
             }
@@ -25,8 +25,8 @@ extension NativeReceiverModel {
         case .rejected(let reason, let snapshot):
             if case .sessionMismatch = reason {
                 reconciler.adoptSession(snapshot)
-                sessionID = snapshot.sessionID
-                hasControllerConflict = false
+                if sessionID != snapshot.sessionID { sessionID = snapshot.sessionID }
+                if hasControllerConflict { hasControllerConflict = false }
                 if let inFlight = inFlightCommand,
                    inFlight.envelope.operationID == response.acknowledgedOperationID
                     || inFlight.envelope.sessionID != snapshot.sessionID {
@@ -86,8 +86,16 @@ extension NativeReceiverModel {
             || (ReceiverWireLimit.encodedSize(of: bare).map { $0 > ReceiverWireLimit.maximum - ReceiverWireLimit.envelopeReserve } ?? true)
         if tooLong { message = "That link is too long to send to the TV."; return }
         guard bare.isValid else { message = "That link cannot be sent to the TV."; return }
+        if candidate.subtitles.isEmpty {
+            send(bare, isPrivate: candidate.isPrivate)
+            return
+        }
         // One invalid track must not wipe the others.
         let all = candidate.subtitles.map(ReceiverSubtitle.init(track:)).filter { $0.subtitleTrack != nil }
+        if all.isEmpty {
+            send(bare, isPrivate: candidate.isPrivate)
+            return
+        }
         let kept = SubtitleFetchPolicy.trimmed(all) { ReceiverWireLimit.fits(build($0)) }
         send(build(kept), isPrivate: candidate.isPrivate)
     }
@@ -128,12 +136,14 @@ extension NativeReceiverModel {
 
     private func send(_ command: ReceiverCommand, isPrivate: Bool, takeover: Bool) {
         guard connected, let channel else { return }
-        pendingDropNotice = nil
+        if pendingDropNotice != nil { pendingDropNotice = nil }
         switch command {
         case .playItem, .removeItem, .selectSubtitle:
             guard status?.supportsItemCommands == true else { return }
-        case .load: hasPrivateSources = isPrivate
-        case .addView, .enqueue: hasPrivateSources = hasPrivateSources || isPrivate
+        case .load:
+            if hasPrivateSources != isPrivate { hasPrivateSources = isPrivate }
+        case .addView, .enqueue:
+            if isPrivate && !hasPrivateSources { hasPrivateSources = true }
         default: break
         }
         // The legacy test pairing never receives session replies, so it always sends bare commands.
