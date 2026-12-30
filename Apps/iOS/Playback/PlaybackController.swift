@@ -10,12 +10,15 @@ final class PlaybackController {
     var availableSubtitles: [SubtitleTrack] = []
     var selectedSubtitleID: String?
     var activeSubtitleText: String?
+    var activeSubtitleSpans: [SubtitleSpan] = []
+    var subtitleSyncAdjuster = SubtitleTimingAdjuster()
     var subtitleError: String?
     var orderedVariants: [HLSVariant] = []
     var qualityPreference: HLSQualityPreference = .auto
     var liveSeekWindow: LiveSeekWindow?
     var isLiveStream: Bool = false
     var isAtLiveEdge: Bool = true
+    var liveEdgeDistanceSeconds: TimeInterval = 0
     var playbackRate: Float = 1.0
     static let supportedPlaybackRates: [Float] = [0.5, 1.0, 1.25, 1.5, 2.0]
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
@@ -27,6 +30,7 @@ final class PlaybackController {
     @ObservationIgnored let recovery = StalledLoadRecovery()
     @ObservationIgnored let stallAfter: Duration
     @ObservationIgnored var subtitleCues: [SubtitleCue] = []
+    @ObservationIgnored var subtitleTimeline = SubtitleTimeline(cues: [])
     @ObservationIgnored var subtitleTask: Task<Void, Never>?
     @ObservationIgnored var timeObserver: Any?
     @ObservationIgnored var pendingResumeTime: CMTime?
@@ -225,6 +229,7 @@ final class PlaybackController {
         resetQualityAndLiveState()
         if !availableSubtitles.isEmpty { availableSubtitles = [] }
         if selectedSubtitleID != nil { selectedSubtitleID = nil }
+        if !subtitleSyncAdjuster.isZero { subtitleSyncAdjuster.reset() }
         if subtitleError != nil { subtitleError = nil }
         if playbackRate != 1.0 { playbackRate = 1.0 }
         player.pause(); player.replaceCurrentItem(with: nil)
