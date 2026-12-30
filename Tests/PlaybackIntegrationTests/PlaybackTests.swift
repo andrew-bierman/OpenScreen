@@ -82,6 +82,28 @@ import CastCore
         model.selectSubtitle(nil)
         XCTAssertNil(model.subtitleError)
     }
+
+    func testUpdateActiveSubtitleResolvesAndClearsWithoutChurn() {
+        let model = PlaybackController()
+        defer { model.stop() }
+        model.updateActiveSubtitle(at: 5.0)
+        XCTAssertNil(model.activeSubtitleText)
+
+        model.subtitleCues = [
+            SubtitleCue(startSeconds: 1.0, endSeconds: 3.0, text: "First"),
+            SubtitleCue(startSeconds: 5.0, endSeconds: 7.0, text: "Second")
+        ]
+        model.updateActiveSubtitle(at: 2.0)
+        XCTAssertEqual(model.activeSubtitleText, "First")
+        model.updateActiveSubtitle(at: 2.5)
+        XCTAssertEqual(model.activeSubtitleText, "First")
+        model.updateActiveSubtitle(at: 4.0)
+        XCTAssertNil(model.activeSubtitleText)
+        model.updateActiveSubtitle(at: 6.0)
+        XCTAssertEqual(model.activeSubtitleText, "Second")
+        model.clearSubtitles()
+        XCTAssertNil(model.activeSubtitleText)
+    }
 }
 
 @MainActor final class MediaFixturePlaybackTests: XCTestCase {
@@ -398,6 +420,19 @@ import CastCore
         model.skip(by: -30)
         await wait { model.player.currentTime().seconds < 1.0 }
         XCTAssertGreaterThanOrEqual(model.player.currentTime().seconds, 0)
+
+        // Rapid consecutive skips accumulate from the pending seek target instead of collapsing onto one delta.
+        model.player.pause()
+        _ = await model.player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+        model.skip(by: 2)
+        model.skip(by: 2)
+        await wait { model.player.currentTime().seconds >= 3.5 }
+        XCTAssertGreaterThanOrEqual(model.player.currentTime().seconds, 3.5)
+
+        // Non-finite skip delta is ignored cleanly.
+        let beforeInvalid = model.player.currentTime().seconds
+        model.skip(by: .nan)
+        XCTAssertEqual(model.player.currentTime().seconds, beforeInvalid, accuracy: 0.5)
 
         model.stop()
         XCTAssertEqual(model.playbackRate, 1.0)

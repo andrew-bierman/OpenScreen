@@ -49,7 +49,39 @@ const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
 export function utf8ByteLength(value) {
-  return textEncoder.encode(value).byteLength;
+  if (typeof value !== 'string') {
+    return textEncoder.encode(value).byteLength;
+  }
+  let bytes = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+/** Provably O(1) for strings clearly below (len*3 <= max) or above (len > max) the UTF-8 byte cap. */
+export function fitsUtf8Bytes(value, maxBytes) {
+  if (typeof value !== 'string') {
+    return utf8ByteLength(value) <= maxBytes;
+  }
+  if (value.length > maxBytes) return false;
+  if (value.length * 3 <= maxBytes) return true;
+  return utf8ByteLength(value) <= maxBytes;
 }
 
 export function isValidUuid(value) {
@@ -90,7 +122,7 @@ export function validatePairingHello(hello) {
   if (typeof hello.displayName !== 'string') return false;
   const trimmed = hello.displayName.trim();
   if (trimmed.length === 0) return false;
-  if (utf8ByteLength(hello.displayName) > 64) return false;
+  if (!fitsUtf8Bytes(hello.displayName, 64)) return false;
   if (CONTROL_CHAR_RE.test(hello.displayName)) return false;
   return true;
 }
@@ -104,7 +136,7 @@ export function validatePairingResponse(response) {
     return false;
   }
   if (typeof response.name !== 'string' || response.name.length === 0) return false;
-  if (utf8ByteLength(response.name) > 64) return false;
+  if (!fitsUtf8Bytes(response.name, 64)) return false;
   if (CONTROL_CHAR_RE.test(response.name)) return false;
   return true;
 }
@@ -149,7 +181,7 @@ export function validateCommand(command) {
 
   if (key === 'load' || key === 'enqueue') {
     if (!isNetworkMediaUrl(payload._0)) return false;
-    if (typeof payload.title !== 'string' || utf8ByteLength(payload.title) > MAX_TITLE_BYTES) return false;
+    if (typeof payload.title !== 'string' || !fitsUtf8Bytes(payload.title, MAX_TITLE_BYTES)) return false;
     if (payload.isPrivate !== undefined && typeof payload.isPrivate !== 'boolean') return false;
     if (payload.subtitles !== undefined) {
       if (!Array.isArray(payload.subtitles) || payload.subtitles.length > MAX_SUBTITLES) return false;
@@ -160,7 +192,7 @@ export function validateCommand(command) {
 
   if (key === 'addView') {
     if (!isNetworkMediaUrl(payload._0)) return false;
-    if (typeof payload.title !== 'string' || utf8ByteLength(payload.title) > MAX_TITLE_BYTES) return false;
+    if (typeof payload.title !== 'string' || !fitsUtf8Bytes(payload.title, MAX_TITLE_BYTES)) return false;
     if (payload.isPrivate !== undefined && typeof payload.isPrivate !== 'boolean') return false;
     return true;
   }
@@ -182,18 +214,49 @@ export function validateCommand(command) {
 
 export function shortenTitle(title) {
   if (typeof title !== 'string') return title;
-  const chars = [...title];
-  if (chars.length <= 80 && utf8ByteLength(title) <= 320) return title;
-  let result = '';
-  for (const ch of chars.slice(0, 79)) {
-    if (utf8ByteLength(result + ch) > 317) break;
-    result += ch;
+  // Every UTF-16 unit encodes to <= 3 UTF-8 bytes (surrogate pairs encode 4 bytes across 2 units),
+  // so <= 80 UTF-16 units is provably <= 80 code points and <= 240 UTF-8 bytes.
+  if (title.length <= 80) return title;
+
+  let codePoints = 0;
+  let bytes = 0;
+  let cutIndex = 0;
+  for (let i = 0; i < title.length; ) {
+    const code = title.charCodeAt(i);
+    let step = 1;
+    let charBytes;
+    if (code < 0x80) {
+      charBytes = 1;
+    } else if (code < 0x800) {
+      charBytes = 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < title.length) {
+      const next = title.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        step = 2;
+        charBytes = 4;
+      } else {
+        charBytes = 3;
+      }
+    } else {
+      charBytes = 3;
+    }
+
+    const nextCodePoints = codePoints + 1;
+    const nextBytes = bytes + charBytes;
+    if (nextCodePoints > 80 || nextBytes > 320) {
+      return `${title.slice(0, cutIndex)}…`;
+    }
+    codePoints = nextCodePoints;
+    bytes = nextBytes;
+    i += step;
+    if (codePoints <= 79 && bytes <= 317) {
+      cutIndex = i;
+    }
   }
-  return result + '…';
+  return title;
 }
 
-export function shrinkStatus(status) {
-  const copy = structuredClone(status);
+function shrinkStatusInPlace(copy) {
   let changed = false;
 
   if (typeof copy.currentTitle === 'string') {
@@ -214,7 +277,7 @@ export function shrinkStatus(status) {
       }
     }
   }
-  if (changed) return { status: copy, shrunk: true };
+  if (changed) return true;
 
   if (copy.queue && Array.isArray(copy.queue.items) && copy.queue.items.length > 0) {
     const currentIndex = copy.queue.items.findIndex((item) => item.id === copy.currentID);
@@ -225,34 +288,46 @@ export function shrinkStatus(status) {
     } else {
       copy.queue.items.pop();
     }
-    return { status: copy, shrunk: true };
+    return true;
   }
 
   if (copy.subtitles !== undefined && copy.subtitles !== null) {
     delete copy.subtitles;
     delete copy.selectedSubtitle;
-    return { status: copy, shrunk: true };
+    return true;
   }
 
-  return { status: copy, shrunk: false };
+  return false;
+}
+
+export function shrinkStatus(status) {
+  const copy = structuredClone(status);
+  return { status: copy, shrunk: shrinkStatusInPlace(copy) };
+}
+
+/** Encodes a packet as UTF-8-bounded JSON text, shrinking an oversized status in place on one clone. */
+export function encodePacketText(packet) {
+  let text = JSON.stringify(packet);
+  if (fitsUtf8Bytes(text, WIRE_MAX_BYTES)) return text;
+
+  if (packet && typeof packet === 'object' && packet.status) {
+    const working = { ...packet, status: structuredClone(packet.status) };
+    while (!fitsUtf8Bytes(text, WIRE_MAX_BYTES)) {
+      if (!shrinkStatusInPlace(working.status)) break;
+      text = JSON.stringify(working);
+    }
+  }
+
+  const byteLength = utf8ByteLength(text);
+  if (byteLength > WIRE_MAX_BYTES) {
+    throw new RangeError(`Packet size ${byteLength} exceeds wire maximum ${WIRE_MAX_BYTES}`);
+  }
+  return text;
 }
 
 /** Encodes a packet as UTF-8 JSON, sending less of an oversized status rather than failing. */
 export function encodePacket(packet) {
-  let working = packet;
-  let body = textEncoder.encode(JSON.stringify(working));
-
-  while (body.byteLength > WIRE_MAX_BYTES && working.status) {
-    const { status, shrunk } = shrinkStatus(working.status);
-    if (!shrunk) break;
-    working = { ...working, status };
-    body = textEncoder.encode(JSON.stringify(working));
-  }
-
-  if (body.byteLength > WIRE_MAX_BYTES) {
-    throw new RangeError(`Packet size ${body.byteLength} exceeds wire maximum ${WIRE_MAX_BYTES}`);
-  }
-  return body;
+  return textEncoder.encode(encodePacketText(packet));
 }
 
 export function framePacket(packet) {

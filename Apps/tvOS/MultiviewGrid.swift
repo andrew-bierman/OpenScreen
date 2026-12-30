@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import CastCore
 
 struct MultiviewGrid: View {
     let playback: MultiviewPlayback
@@ -11,7 +12,7 @@ struct MultiviewGrid: View {
             VStack(spacing: 20) {
                 if let expanded = playback.expandedTile {
                     Group {
-                        tile(expanded, expanded: true)
+                        tile(expanded, streamNumber: (playback.tileIndex(of: expanded.id) ?? 0) + 1, expanded: true)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .accessibilitySortPriority(2)
                         transportBar {
@@ -39,8 +40,8 @@ struct MultiviewGrid: View {
                             columns: Array(repeating: GridItem(.flexible(), spacing: gutter), count: columns),
                             spacing: gutter
                         ) {
-                            ForEach(playback.tiles) { item in
-                                tile(item, expanded: false)
+                            ForEach(Array(playback.tiles.enumerated()), id: \.element.id) { index, item in
+                                tile(item, streamNumber: index + 1, expanded: false)
                                     .frame(height: rowHeight)
                             }
                         }
@@ -95,9 +96,8 @@ struct MultiviewGrid: View {
             .accessibilitySortPriority(1)
     }
 
-    private func tile(_ tile: MultiviewTile, expanded: Bool) -> some View {
+    private func tile(_ tile: MultiviewTile, streamNumber: Int, expanded: Bool) -> some View {
         let isAudioSelected = playback.audioFocusID == tile.id
-        let streamNumber = (playback.tileIndex(of: tile.id) ?? 0) + 1
         let streamCount = playback.tiles.count
         let shape = RoundedRectangle(cornerRadius: expanded ? 24 : 20, style: .continuous)
         return ZStack(alignment: .bottomLeading) {
@@ -171,23 +171,9 @@ struct MultiviewGrid: View {
             return "Live"
         }
         if let duration = status.duration, duration.isFinite, duration > 0, status.position > 0 {
-            return "\(status.phase) · \(compactClock(status.position))"
+            return "\(status.phase) · \(RemoteSeekState.formatClock(status.position))"
         }
         return status.phase
-    }
-
-    private static func compactClock(_ seconds: Double) -> String {
-        guard seconds.isFinite, seconds > 0 else { return "0:00" }
-        let total = Int(seconds.rounded(.down))
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        let secs = total % 60
-        let secText = secs < 10 ? "0\(secs)" : "\(secs)"
-        if hours > 0 {
-            let minText = minutes < 10 ? "0\(minutes)" : "\(minutes)"
-            return "\(hours):\(minText):\(secText)"
-        }
-        return "\(minutes):\(secText)"
     }
 }
 

@@ -68,51 +68,52 @@ extension PlaybackController {
     func resetQualityAndLiveState() {
         manifestTask?.cancel()
         manifestTask = nil
-        orderedVariants = []
-        qualityPreference = .auto
-        liveSeekWindow = nil
-        isLiveStream = false
-        isAtLiveEdge = true
+        if !orderedVariants.isEmpty { orderedVariants = [] }
+        if qualityPreference != .auto { qualityPreference = .auto }
+        if liveSeekWindow != nil { liveSeekWindow = nil }
+        if isLiveStream { isLiveStream = false }
+        if !isAtLiveEdge { isAtLiveEdge = true }
         pendingResumeTime = nil
     }
 
     func updateLiveState() {
         guard let item = player.currentItem else {
-            isLiveStream = false
-            liveSeekWindow = nil
-            isAtLiveEdge = true
+            if isLiveStream { isLiveStream = false }
+            if liveSeekWindow != nil { liveSeekWindow = nil }
+            if !isAtLiveEdge { isAtLiveEdge = true }
             return
         }
         guard item.status == .readyToPlay else { return }
         guard item.duration.isIndefinite else {
-            isLiveStream = false
-            liveSeekWindow = nil
-            isAtLiveEdge = true
+            if isLiveStream { isLiveStream = false }
+            if liveSeekWindow != nil { liveSeekWindow = nil }
+            if !isAtLiveEdge { isAtLiveEdge = true }
             return
         }
-        isLiveStream = true
+        if !isLiveStream { isLiveStream = true }
         if let range = item.seekableTimeRanges.last?.timeRangeValue {
             let start = range.start.seconds
             let duration = range.duration.seconds
             if start.isFinite, duration.isFinite {
                 let tolerance = duration > 0 ? min(15, max(2, duration * 0.25)) : 0
                 if let window = LiveSeekWindow(start: max(0, start), end: max(0, start) + max(0, duration), liveEdgeTolerance: tolerance) {
-                    liveSeekWindow = window
+                    if liveSeekWindow != window { liveSeekWindow = window }
                     let currentSeconds = player.currentTime().seconds
-                    isAtLiveEdge = currentSeconds.isFinite ? window.isAtLiveEdge(currentSeconds) : true
+                    let atEdge = currentSeconds.isFinite ? window.isAtLiveEdge(currentSeconds) : true
+                    if isAtLiveEdge != atEdge { isAtLiveEdge = atEdge }
                     return
                 }
             }
         }
-        liveSeekWindow = nil
-        isAtLiveEdge = true
+        if liveSeekWindow != nil { liveSeekWindow = nil }
+        if !isAtLiveEdge { isAtLiveEdge = true }
     }
 
     func ensureTimeObserver() {
         guard timeObserver == nil else { return }
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 guard let self else { return }
                 let seconds = time.seconds
                 self.updateActiveSubtitle(at: seconds)
@@ -124,12 +125,16 @@ extension PlaybackController {
     }
 
     func updateActiveSubtitle(at seconds: Double) {
-        activeSubtitleText = SubtitleConverter.activeCueText(at: seconds, in: subtitleCues)
+        guard !subtitleCues.isEmpty || activeSubtitleText != nil else { return }
+        let next = subtitleCues.isEmpty ? nil : SubtitleConverter.activeCueText(at: seconds, in: subtitleCues)
+        if activeSubtitleText != next {
+            activeSubtitleText = next
+        }
     }
 
     func selectSubtitle(_ id: String?) {
-        selectedSubtitleID = id
-        subtitleError = nil
+        if selectedSubtitleID != id { selectedSubtitleID = id }
+        if subtitleError != nil { subtitleError = nil }
         clearSubtitles()
         guard let id, let track = availableSubtitles.first(where: { $0.id == id }) else { return }
         ensureTimeObserver()
@@ -152,7 +157,7 @@ extension PlaybackController {
         subtitleTask?.cancel()
         subtitleTask = nil
         subtitleCues = []
-        activeSubtitleText = nil
+        if activeSubtitleText != nil { activeSubtitleText = nil }
     }
 
     func removeTimeObserver() {

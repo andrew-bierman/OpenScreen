@@ -9,9 +9,14 @@ import {
   WIRE_MAX_BYTES,
   RECEIVER_PHASES,
   WEB_RECEIVER_CAPABILITIES,
+  encodePacket,
+  encodePacketText,
+  fitsUtf8Bytes,
   framePacket,
   parseLengthPrefixedFrame,
+  shortenTitle,
   shrinkStatus,
+  utf8ByteLength,
   validateCommand,
   validatePairingHello,
   validatePairingResponse,
@@ -175,4 +180,101 @@ test('ReceiverStateMachine handles load, enqueue, subtitles, seek, stop, and mul
   assert.equal(exited.phase, RECEIVER_PHASES.IDLE);
   assert.equal(exited.tiles, undefined);
   assert.ok(events.length > 0);
+});
+
+test('utf8ByteLength and fitsUtf8Bytes match TextEncoder across ASCII, multibyte, emoji, and lone surrogates', () => {
+  const encoder = new TextEncoder();
+  const samples = [
+    '',
+    'OpenScreen TV',
+    'café naïve résumé',
+    '日本語テスト映像',
+    '🎬'.repeat(80),
+    'A\u0080\u07ff\u0800\uffff😀',
+    '\ud800',
+    '\udfff',
+    'a\ud800b\udfffc',
+    '\ud83d\ud83d\ude00',
+    '中'.repeat(5462),
+  ];
+
+  for (const sample of samples) {
+    const expected = encoder.encode(sample).byteLength;
+    assert.equal(utf8ByteLength(sample), expected, `utf8ByteLength mismatch for ${JSON.stringify(sample)}`);
+    assert.equal(fitsUtf8Bytes(sample, expected), true);
+    if (expected > 0) {
+      assert.equal(fitsUtf8Bytes(sample, expected - 1), false);
+    }
+    assert.equal(fitsUtf8Bytes(sample, expected + 1), true);
+  }
+});
+
+test('shortenTitle matches reference truncation across code-point and byte boundaries without splitting surrogates', () => {
+  const encoder = new TextEncoder();
+  function referenceShorten(title) {
+    const chars = [...title];
+    if (chars.length <= 80 && encoder.encode(title).byteLength <= 320) return title;
+    let result = '';
+    for (const ch of chars.slice(0, 79)) {
+      if (encoder.encode(result + ch).byteLength > 317) break;
+      result += ch;
+    }
+    return result + '…';
+  }
+
+  const samples = [
+    '',
+    'Short Title',
+    'A'.repeat(80),
+    'A'.repeat(81),
+    '中'.repeat(80),
+    '中'.repeat(81),
+    '🎬'.repeat(79),
+    '🎬'.repeat(80),
+    '🎬'.repeat(81),
+    `${'🎬'.repeat(78)}a🎬a`,
+    `${'🎬'.repeat(78)}中中a`,
+    `${'a'.repeat(79)}🎬`,
+    `${'a'.repeat(79)}🎬b`,
+    `a\ud800${'中'.repeat(80)}`,
+  ];
+
+  for (const sample of samples) {
+    const actual = shortenTitle(sample);
+    assert.equal(actual, referenceShorten(sample), `shortenTitle mismatch for length ${sample.length}`);
+    assert.ok(utf8ByteLength(actual) <= 320);
+  }
+});
+
+test('encodePacketText shrinks oversized status without mutating caller input and matches encodePacket', () => {
+  const originalItems = Array.from({ length: 30 }, (_, index) => ({
+    id: `550E8400-E29B-41D4-A716-4466554400${String(index).padStart(2, '0')}`,
+    title: `Episode ${index} ${'X'.repeat(600)}`,
+  }));
+  const status = {
+    phase: RECEIVER_PHASES.PLAYING,
+    position: 42,
+    queueCount: originalItems.length,
+    currentID: originalItems[20].id,
+    currentTitle: '🎬'.repeat(150),
+    queue: { firstIndex: 0, items: originalItems },
+    subtitles: [{ label: 'English', language: 'en' }],
+    selectedSubtitle: 0,
+  };
+  const snapshot = structuredClone(status);
+
+  const text = encodePacketText({ status });
+  const bytes = encodePacket({ status });
+  assert.deepEqual(status, snapshot, 'encodePacketText must not mutate the input status');
+  assert.equal(new TextDecoder().decode(bytes), text);
+  assert.ok(bytes.byteLength <= WIRE_MAX_BYTES);
+  const decoded = JSON.parse(text);
+  assert.ok(decoded.status.currentTitle.endsWith('…'));
+  assert.ok(decoded.status.queue.items.length < originalItems.length);
+  assert.ok(decoded.status.queue.firstIndex > 0, 'items farthest from currentID should trim first');
+
+  assert.throws(
+    () => encodePacketText({ extra: 'A'.repeat(WIRE_MAX_BYTES + 1) }),
+    RangeError,
+  );
 });
