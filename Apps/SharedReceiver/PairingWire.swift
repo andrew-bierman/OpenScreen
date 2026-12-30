@@ -11,9 +11,10 @@ struct PairingHello: Codable, Sendable, Equatable {
     var requiresApproval: Bool
 
     var isValid: Bool {
-        protocolVersion == 2 && !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        protocolVersion == 2
             && displayName.utf8.count <= 64
-            && !displayName.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+            && displayName.unicodeScalars.contains { !CharacterSet.whitespacesAndNewlines.contains($0) }
+            && !PairingWireValidation.containsControlCharacter(displayName)
     }
 }
 
@@ -25,9 +26,31 @@ struct PairingResponse: Codable, Sendable, Equatable {
     var name: String
 
     var isValid: Bool {
-        protocolVersion == 2 && receiverFingerprint.count == 64
-            && receiverFingerprint.allSatisfy { "0123456789abcdef".contains($0) }
+        protocolVersion == 2
+            && PairingWireValidation.isLowercaseHex64(receiverFingerprint)
             && !name.isEmpty && name.utf8.count <= 64
-            && !name.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+            && !PairingWireValidation.containsControlCharacter(name)
+    }
+}
+
+private enum PairingWireValidation {
+    static func isLowercaseHex64(_ value: String) -> Bool {
+        guard value.utf8.count == 64 else { return false }
+        for byte in value.utf8 {
+            let isDigit = byte >= 48 && byte <= 57      // '0'...'9'
+            let isHexLower = byte >= 97 && byte <= 102  // 'a'...'f'
+            if !isDigit && !isHexLower { return false }
+        }
+        return true
+    }
+
+    static func containsControlCharacter(_ value: String) -> Bool {
+        for byte in value.utf8 {
+            if byte < 0x20 || byte == 0x7F { return true }
+            if byte >= 0x80 {
+                return value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+            }
+        }
+        return false
     }
 }
