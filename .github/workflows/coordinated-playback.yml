@@ -12,7 +12,9 @@ permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Only pull requests cancel: the Apple suites run on main alone, so a newer merge must not
+  # cut off a running one. It waits, and replaces any run still pending.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   playback:
     if: ${{ github.event_name != 'pull_request' && (toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) }}
