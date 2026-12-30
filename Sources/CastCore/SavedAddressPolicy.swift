@@ -15,7 +15,14 @@ public enum SavedAddressPolicy {
     private struct HostRule {
         /// Matches the host itself or any subdomain (dot boundary), so `evilyoutube.com` never matches.
         let domain: String
+        let dotDomain: String
         let keys: [String: KeyRule]
+
+        init(domain: String, keys: [String: KeyRule]) {
+            self.domain = domain
+            self.dotDomain = "." + domain
+            self.keys = keys
+        }
     }
 
     private static let rules: [HostRule] = [
@@ -35,15 +42,22 @@ public enum SavedAddressPolicy {
     }
 
     private static func normalized(host: String) -> String {
-        var host = host.lowercased()
-        if host.hasSuffix(".") { host.removeLast() }
-        return host
+        var needsLowercase = false
+        for byte in host.utf8 {
+            if byte >= 65 && byte <= 90 {
+                needsLowercase = true
+                break
+            }
+        }
+        var result = needsLowercase ? host.lowercased() : host
+        if result.hasSuffix(".") { result.removeLast() }
+        return result
     }
 
     private static func allowedKeys(host: String, path: String) -> [String: KeyRule] {
         let host = normalized(host: host)
         var allowed: [String: KeyRule] = [:]
-        for rule in rules where host == rule.domain || host.hasSuffix("." + rule.domain) {
+        for rule in rules where host == rule.domain || host.hasSuffix(rule.dotDomain) {
             for (key, keyRule) in rule.keys where keyRule.paths?.contains(path) ?? true {
                 allowed[key] = keyRule
             }
@@ -54,18 +68,34 @@ public enum SavedAddressPolicy {
     /// Returns the address with the fragment removed and the query reduced to allowlisted keys, or nil if not a safe network URL.
     /// Idempotent: sanitizing an already sanitized address returns it unchanged.
     public static func sanitize(_ url: URL) -> URL? {
-        guard SafeURL.isNetworkMedia(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        guard SafeURL.isNetworkMedia(url) else { return nil }
+        var hasQueryOrFragment = false
+        for byte in url.absoluteString.utf8 {
+            if byte == 0x3F || byte == 0x23 { // '?' or '#'
+                hasQueryOrFragment = true
+                break
+            }
+        }
+        if !hasQueryOrFragment && url.baseURL == nil {
+            return url
+        }
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         parts.fragment = nil
+        if parts.percentEncodedQuery == nil {
+            return parts.url
+        }
         let allowed = allowedKeys(host: parts.host ?? "", path: parts.path)
+        if allowed.isEmpty {
+            parts.percentEncodedQuery = nil
+            return parts.url
+        }
         var seen = Set<String>()
         var kept: [String: String] = [:]
-        if !allowed.isEmpty {
-            for item in parts.queryItems ?? [] {
-                // First occurrence wins even when malformed, so a later duplicate cannot slip through. Keys are case-sensitive.
-                guard seen.insert(item.name).inserted, let rule = allowed[item.name],
-                      let value = item.value, isPlainToken(value, length: rule.length) else { continue }
-                kept[item.name] = value
-            }
+        for item in parts.queryItems ?? [] {
+            // First occurrence wins even when malformed, so a later duplicate cannot slip through. Keys are case-sensitive.
+            guard seen.insert(item.name).inserted, let rule = allowed[item.name],
+                  let value = item.value, isPlainToken(value, length: rule.length) else { continue }
+            kept[item.name] = value
         }
         // Values are plain tokens, so no percent-encoding is needed; keys sorted for stable dedup.
         parts.percentEncodedQuery = kept.isEmpty ? nil : kept.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
