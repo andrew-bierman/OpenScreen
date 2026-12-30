@@ -13,6 +13,9 @@ final class PlaybackController {
     var activeSubtitleSpans: [SubtitleSpan] = []
     var subtitleSyncAdjuster = SubtitleTimingAdjuster()
     var subtitleError: String?
+    var chapters: [MediaChapter] = []
+    var activeChapter: MediaChapter?
+    private(set) var pipState = PiPTransitionState()
     var orderedVariants: [HLSVariant] = []
     var qualityPreference: HLSQualityPreference = .auto
     var liveSeekWindow: LiveSeekWindow?
@@ -50,19 +53,39 @@ final class PlaybackController {
     @ObservationIgnored private var audioSessionConfigured = false
     @ObservationIgnored private var pendingSkipTarget: (target: Double, setAt: ContinuousClock.Instant)?
     @ObservationIgnored private var skipGeneration = 0
+    @ObservationIgnored private let queueStore: PlaybackQueueStore
     /// The failed item the person went back to its page to find again.
     @ObservationIgnored private var rediscovering: MediaCandidate?
     var destination: String { player.isExternalPlaybackActive ? "AirPlay" : "This iPhone or iPad" }
 
-    init(stallAfter: Duration = .seconds(10)) {
+    init(
+        stallAfter: Duration = .seconds(10),
+        queueStore: PlaybackQueueStore = .defaultStore
+    ) {
         self.stallAfter = stallAfter
+        self.queueStore = queueStore
         player.allowsExternalPlayback = true
-        routeObservation = player.observe(\.isExternalPlaybackActive) { [weak self] _, _ in
-            Task { @MainActor in self?.message = nil }
+        let restored = queueStore.restore()
+        for item in restored.items {
+            queue.enqueue(item)
+        }
+        routeObservation = player.observe(\.isExternalPlaybackActive) { [weak self] player, _ in
+            let isExternal = player.isExternalPlaybackActive
+            Task { @MainActor in
+                guard let self else { return }
+                self.message = nil
+                if isExternal {
+                    self.handlePiPEvent(.beginReceiverHandoff)
+                    self.handlePiPEvent(.completeReceiverHandoff)
+                }
+            }
         }
     }
 
-    func enqueue(_ source: MediaCandidate) { queue.enqueue(source) }
+    func enqueue(_ source: MediaCandidate) {
+        queue.enqueue(source)
+        queueStore.save(queue)
+    }
 
     func play(_ source: MediaCandidate) {
         guard ReceiverCapabilities.appleTV.supports(source.kind) || source.kind == .unknown else {
@@ -73,6 +96,7 @@ final class PlaybackController {
         } else {
             queue.clear(); queue.enqueue(source)
         }
+        queueStore.save(queue)
         loadCurrent()
     }
 
@@ -90,6 +114,7 @@ final class PlaybackController {
         pendingSkipTarget = nil
         skipGeneration += 1
         resetQualityAndLiveState()
+        clearChapters()
         queue.setPhase(.loading)
         if !audioSessionConfigured {
             do {
@@ -151,7 +176,9 @@ final class PlaybackController {
         endTask = Task { [weak self] in
             for await notice in NotificationCenter.default.notifications(named: .AVPlayerItemDidPlayToEndTime, object: item) {
                 guard !Task.isCancelled, let self, let ended = notice.object as? AVPlayerItem, self.player.currentItem === ended else { continue }
-                self.queue.finishCurrent(); self.loadCurrent()
+                self.queue.finishCurrent()
+                self.queueStore.save(self.queue)
+                self.loadCurrent()
             }
         }
         failTask = Task { [weak self] in
@@ -199,13 +226,92 @@ final class PlaybackController {
         skipGeneration += 1
         let generation = skipGeneration
         updateActiveSubtitle(at: target)
+        updateActiveChapter(at: target)
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             Task { @MainActor in
                 guard let self, self.skipGeneration == generation else { return }
                 if finished { self.pendingSkipTarget = nil }
-                self.updateActiveSubtitle(at: self.player.currentTime().seconds)
+                let nowSeconds = self.player.currentTime().seconds
+                self.updateActiveSubtitle(at: nowSeconds)
+                self.updateActiveChapter(at: nowSeconds)
             }
         }
+    }
+
+    func loadChapters(from payload: String, totalDuration: TimeInterval? = nil) {
+        let parsed = ChapterMarkerParser.parse(payload, totalDuration: totalDuration)
+        chapters = parsed
+        updateActiveChapter(at: player.currentTime().seconds)
+    }
+
+    func clearChapters() {
+        if !chapters.isEmpty { chapters = [] }
+        if activeChapter != nil { activeChapter = nil }
+    }
+
+    func updateActiveChapter(at seconds: Double) {
+        guard !chapters.isEmpty || activeChapter != nil else { return }
+        let next = ChapterMarkerParser.activeChapter(at: seconds, in: chapters)
+        if activeChapter != next {
+            activeChapter = next
+        }
+    }
+
+    func jumpToChapter(_ chapter: MediaChapter) {
+        guard !isLiveStream, chapter.startSeconds.isFinite else { return }
+        let target = max(0, chapter.startSeconds)
+        pendingSkipTarget = nil
+        skipGeneration += 1
+        let generation = skipGeneration
+        updateActiveChapter(at: target)
+        updateActiveSubtitle(at: target)
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.skipGeneration == generation else { return }
+                let nowSeconds = self.player.currentTime().seconds
+                self.updateActiveChapter(at: nowSeconds)
+                self.updateActiveSubtitle(at: nowSeconds)
+            }
+        }
+    }
+
+    func nextChapter() {
+        let raw = player.currentTime().seconds
+        let seconds = (raw.isFinite && raw >= 0) ? raw : 0
+        guard let target = ChapterMarkerParser.nextChapter(after: seconds, in: chapters) else { return }
+        jumpToChapter(target)
+    }
+
+    func previousChapter(rewindThreshold: TimeInterval = 3.0) {
+        let raw = player.currentTime().seconds
+        let seconds = (raw.isFinite && raw >= 0) ? raw : 0
+        guard let target = ChapterMarkerParser.previousChapter(before: seconds, in: chapters, rewindThreshold: rewindThreshold) else { return }
+        jumpToChapter(target)
+    }
+
+    @discardableResult
+    func handlePiPEvent(_ event: PiPEvent) -> [PiPEffect] {
+        var next = pipState
+        let effects = next.transition(event)
+        if next != pipState {
+            pipState = next
+        }
+        for effect in effects {
+            switch effect {
+            case .pauseLocalAudio:
+                player.pause()
+            case .resumeLocalPlayback:
+                if queue.current != nil {
+                    player.play()
+                    if playbackRate != 1.0 {
+                        player.rate = playbackRate
+                    }
+                }
+            case .startSystemPiP, .stopSystemPiP, .restoreForegroundUI:
+                break
+            }
+        }
+        return effects
     }
 
     private func failed() {
@@ -222,11 +328,16 @@ final class PlaybackController {
     }
 
     func retry() { loadCurrent() }
-    func skip() { queue.finishCurrent(); loadCurrent() }
+    func skip() {
+        queue.finishCurrent()
+        queueStore.save(queue)
+        loadCurrent()
+    }
 
     func remove(id: String) {
         let removingCurrent = queue.current?.id == id
         queue.remove(id: id)
+        queueStore.save(queue)
         if removingCurrent { loadCurrent() }
     }
 
@@ -238,6 +349,8 @@ final class PlaybackController {
         audioSessionConfigured = false
         recovery.cancel()
         clearSubtitles()
+        clearChapters()
+        handlePiPEvent(.stop)
         removeTimeObserver()
         resetQualityAndLiveState()
         if !availableSubtitles.isEmpty { availableSubtitles = [] }
@@ -248,11 +361,14 @@ final class PlaybackController {
         player.pause(); player.replaceCurrentItem(with: nil)
         statusObservation = nil; seekableRangesObservation = nil; endTask?.cancel(); failTask?.cancel()
         queue.clear()
+        queueStore.clear()
     }
 
     func closePrivatePlayback() {
+        handlePiPEvent(.enterPrivateCover)
         if queue.current?.isPrivate == true { stop() }
         queue.removePrivateItems()
+        queueStore.save(queue)
         Task { await HLSManifest.clearCache() }
     }
 }
