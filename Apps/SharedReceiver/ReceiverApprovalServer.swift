@@ -48,11 +48,14 @@ final class ReceiverApprovalServer {
     init(identity: DeviceIdentity, trustStore: DeviceTrustStore, displayName: String) {
         self.identity = identity
         self.trustStore = trustStore
-        let clean = displayName.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
         var bounded = ""
-        for scalar in clean {
-            guard bounded.utf8.count + scalar.utf8.count <= 64 else { break }
+        var utf8Count = 0
+        for scalar in displayName.unicodeScalars {
+            guard !CharacterSet.controlCharacters.contains(scalar) else { continue }
+            let scalarBytes = scalar.utf8.count
+            guard utf8Count + scalarBytes <= 64 else { break }
             bounded.unicodeScalars.append(scalar)
+            utf8Count += scalarBytes
         }
         self.displayName = bounded.isEmpty ? "OpenScreen TV" : bounded
     }
@@ -66,7 +69,7 @@ final class ReceiverApprovalServer {
             newListener.service = NWListener.Service(name: displayName, type: ReceiverWire.approvalService,
                 txtRecord: NWTXTRecord(["id": identity.fingerprint, "version": "2"]))
             newListener.serviceRegistrationUpdateHandler = { [weak self] change in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     guard let self, self.generation == current else { return }
                     switch change {
                     case .add:
@@ -81,7 +84,7 @@ final class ReceiverApprovalServer {
                 }
             }
             newListener.newConnectionHandler = { [weak self] connection in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     guard let self, self.generation == current, self.listener != nil else {
                         connection.cancel(); return
                     }
@@ -89,7 +92,7 @@ final class ReceiverApprovalServer {
                 }
             }
             newListener.stateUpdateHandler = { [weak self, weak newListener] state in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     guard let self, self.generation == current else { return }
                     switch state {
                     case .ready:
@@ -176,6 +179,7 @@ final class ReceiverApprovalServer {
     }
 
     func broadcastStatus() {
+        guard !clients.isEmpty else { return }
         for client in clients.values where client.authorized {
             if let status = status(for: client) { client.channel.send(ReceiverPacket(status: status)) }
         }
@@ -189,8 +193,9 @@ final class ReceiverApprovalServer {
     }
 
     private func admit(_ connection: NWConnection) {
-        if Date().timeIntervalSince(admissionWindow) >= 30 {
-            admissionWindow = Date(); admissions = 0
+        let now = Date()
+        if now.timeIntervalSince(admissionWindow) >= 30 {
+            admissionWindow = now; admissions = 0
         }
         guard clients.count < 4, admissions < 12 else { connection.cancel(); return }
         admissions += 1
@@ -215,8 +220,10 @@ final class ReceiverApprovalServer {
               let fingerprint = client.channel.peerFingerprint else {
             remove(id); return
         }
-        let fieldCount = [packet.hello != nil, packet.approval != nil,
-                          packet.command != nil, packet.status != nil].filter { $0 }.count
+        let fieldCount = (packet.hello != nil ? 1 : 0)
+            + (packet.approval != nil ? 1 : 0)
+            + (packet.command != nil ? 1 : 0)
+            + (packet.status != nil ? 1 : 0)
         guard fieldCount == 1 else { remove(id); return }
         if packet.sessionCommand != nil && packet.command == nil { remove(id); return }
         if packet.sessionResponse != nil && packet.status == nil { remove(id); return }
