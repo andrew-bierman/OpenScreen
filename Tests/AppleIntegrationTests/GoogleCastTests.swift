@@ -105,4 +105,58 @@ final class GoogleCastTests: XCTestCase {
         controller2.skip(by: .infinity)
         XCTAssertNil(controller2.message)
     }
+
+    func testNextSkipTargetAccumulatesRapidSkipsAndClampsWithinDuration() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let first = GoogleCastController.nextSkipTarget(
+            currentPosition: 30,
+            pendingTarget: nil,
+            pendingDeadline: nil,
+            delta: 15,
+            duration: 120,
+            now: now
+        )
+        XCTAssertEqual(first, 45)
+
+        // Rapid second tap before deadline builds on pendingTarget even when SDK position still reads 30.
+        let second = GoogleCastController.nextSkipTarget(
+            currentPosition: 30,
+            pendingTarget: first,
+            pendingDeadline: now.addingTimeInterval(GoogleCastController.skipAccumulationWindow),
+            delta: 15,
+            duration: 120,
+            now: now.addingTimeInterval(0.4)
+        )
+        XCTAssertEqual(second, 60)
+
+        // Expired pending target falls back to live SDK position and clamps to duration / 0.
+        let expired = GoogleCastController.nextSkipTarget(
+            currentPosition: 110,
+            pendingTarget: 45,
+            pendingDeadline: now.addingTimeInterval(-0.1),
+            delta: 15,
+            duration: 120,
+            now: now
+        )
+        XCTAssertEqual(expired, 120)
+
+        let clampedLow = GoogleCastController.nextSkipTarget(
+            currentPosition: 5,
+            pendingTarget: nil,
+            pendingDeadline: nil,
+            delta: -15,
+            duration: 120,
+            now: now
+        )
+        XCTAssertEqual(clampedLow, 0)
+
+        XCTAssertNil(GoogleCastController.nextSkipTarget(
+            currentPosition: 10,
+            pendingTarget: nil,
+            pendingDeadline: nil,
+            delta: .nan,
+            duration: 120,
+            now: now
+        ))
+    }
 }

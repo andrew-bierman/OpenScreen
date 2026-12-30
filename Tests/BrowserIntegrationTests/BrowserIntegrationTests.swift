@@ -17,6 +17,20 @@ final class BrowserIntegrationTests: XCTestCase {
         XCTAssertNil(second.protectionError)
     }
 
+    func testElementHidingScriptSubstitutesTokensAndFreshSessionKeys() throws {
+        BrowserElementHiding.prewarm()
+        let emptyFirst = try XCTUnwrap(BrowserElementHiding.script(unprotectedDomains: []))
+        let emptySecond = try XCTUnwrap(BrowserElementHiding.script(unprotectedDomains: []))
+        XCTAssertFalse(emptyFirst.contains("$CONTENT_SCOPE$"))
+        XCTAssertFalse(emptyFirst.contains("$USER_UNPROTECTED_DOMAINS$"))
+        XCTAssertFalse(emptyFirst.contains("$USER_PREFERENCES$"))
+        XCTAssertNotEqual(emptyFirst, emptySecond, "Each tab injection must receive a unique sessionKey")
+
+        let custom = try XCTUnwrap(BrowserElementHiding.script(unprotectedDomains: ["zeta.example", "alpha.example"]))
+        XCTAssertFalse(custom.contains("$USER_UNPROTECTED_DOMAINS$"))
+        XCTAssertTrue(custom.contains(#"["alpha.example","zeta.example"]"#))
+    }
+
     func testIndependentPrivateStoresAndNoHistoryPersistence() async throws {
         let suite = "BrowserTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
