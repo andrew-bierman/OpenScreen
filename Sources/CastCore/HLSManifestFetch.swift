@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Ephemeral, strictly in-memory LRU + TTL cache for parsed HLS master playlists.
 /// Coalesces concurrent fetches for the same URL and never writes signed links to disk.

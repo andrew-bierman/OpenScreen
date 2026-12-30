@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -330,7 +333,11 @@ public enum SubtitleFetcher {
     static func lookup(_ host: String) throws -> [String] {
         var hints = addrinfo()
         hints.ai_family = AF_UNSPEC
+        #if canImport(Glibc)
+        hints.ai_socktype = Int32(SOCK_STREAM.rawValue)
+        #else
         hints.ai_socktype = SOCK_STREAM
+        #endif
         var head: UnsafeMutablePointer<addrinfo>?
         guard getaddrinfo(host, nil, &hints, &head) == 0, let first = head else { throw SubtitleFetchError.resolutionFailed }
         defer { freeaddrinfo(head) }
