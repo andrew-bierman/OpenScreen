@@ -22,11 +22,11 @@ private final class ApprovalFixture {
     var commands: [ReceiverCommand] = []
     var channels: [SecureReceiverChannel] = []
 
-    init() throws {
+    init(displayName: String = "Approval fixture") throws {
         tv = try DeviceIdentity.load(namespace: "org.openscreen.tests.approval.tv")
         phone = try DeviceIdentity.load(namespace: "org.openscreen.tests.approval.phone")
         trust = try DeviceTrustStore(namespace: "org.openscreen.tests.approval.memory", inMemory: true)
-        server = ReceiverApprovalServer(identity: tv, trustStore: trust, displayName: "Approval fixture")
+        server = ReceiverApprovalServer(identity: tv, trustStore: trust, displayName: displayName)
         server.statusProvider = { ReceiverStatus(phase: "Idle", queueCount: 0) }
         server.onCommand = { [weak self] command in
             self?.commands.append(command)
@@ -405,8 +405,66 @@ final class ApprovalPairingTests: XCTestCase {
         XCTAssertTrue(try DeviceTrustStore(namespace: namespace).records.isEmpty)
     }
 
-    private func startFixture() async throws -> ApprovalFixture {
+    func testBroadcastStatusSkipsProvidersWhenNoClientsConnected() throws {
         let fixture = try ApprovalFixture()
+        defer { fixture.stop() }
+        var statusReads = 0
+        var viewerReads = 0
+        fixture.server.statusProvider = {
+            statusReads += 1
+            return ReceiverStatus(phase: "Idle", queueCount: 0)
+        }
+        fixture.server.viewerStatusProvider = { _ in
+            viewerReads += 1
+            return ReceiverStatus(phase: "Idle", queueCount: 0)
+        }
+        fixture.server.broadcastStatus()
+        XCTAssertEqual(statusReads, 0)
+        XCTAssertEqual(viewerReads, 0)
+    }
+
+    func testMultiFieldPacketDisconnectsClientWithoutApprovalOrCommandExecution() async throws {
+        let fixture = try await startFixture()
+        defer { fixture.stop() }
+        let (channel, traffic) = try fixture.connect()
+        try await waitUntil { traffic.connected }
+        channel.send(ReceiverPacket(
+            hello: PairingHello(requestID: UUID(), displayName: "Dual", requiresApproval: true),
+            command: .play
+        ))
+        try await waitUntil { traffic.disconnected }
+        XCTAssertNil(fixture.server.pending)
+        XCTAssertTrue(fixture.commands.isEmpty)
+        XCTAssertTrue(traffic.decisions.isEmpty)
+    }
+
+    func testDisplayNameSanitizesControlsAndBoundsUTF8Bytes() async throws {
+        let rawName = "\u{0000}\nLiving\u{001F} " + String(repeating: "🎬", count: 20)
+        let fixture = try await startFixture(displayName: rawName)
+        defer { fixture.stop() }
+        try fixture.trust.remember(fingerprint: fixture.phone.fingerprint, name: "Phone")
+        let (channel, traffic) = try fixture.connect()
+        try await waitUntil { traffic.connected }
+        channel.send(ReceiverPacket(hello: PairingHello(requestID: UUID(), displayName: "Phone", requiresApproval: false)))
+        try await waitUntil { traffic.decisions == [.accepted] }
+        let advertised = try XCTUnwrap(traffic.packets.compactMap { $0.approval?.name }.first)
+        XCTAssertTrue(advertised.hasPrefix("Living "))
+        XCTAssertLessThanOrEqual(advertised.utf8.count, 64)
+        XCTAssertFalse(advertised.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) })
+        fixture.stop()
+
+        let fallbackFixture = try await startFixture(displayName: "\n\r\t\u{0000}")
+        defer { fallbackFixture.stop() }
+        try fallbackFixture.trust.remember(fingerprint: fallbackFixture.phone.fingerprint, name: "Phone")
+        let (fallbackChannel, fallbackTraffic) = try fallbackFixture.connect()
+        try await waitUntil { fallbackTraffic.connected }
+        fallbackChannel.send(ReceiverPacket(hello: PairingHello(requestID: UUID(), displayName: "Phone", requiresApproval: false)))
+        try await waitUntil { fallbackTraffic.decisions == [.accepted] }
+        XCTAssertEqual(fallbackTraffic.packets.compactMap { $0.approval?.name }.first, "OpenScreen TV")
+    }
+
+    private func startFixture(displayName: String = "Approval fixture") async throws -> ApprovalFixture {
+        let fixture = try ApprovalFixture(displayName: displayName)
         fixture.server.start()
         do { try await waitUntil { fixture.server.isListening && fixture.server.port != nil } }
         catch { fixture.stop(); throw error }

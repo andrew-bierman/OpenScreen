@@ -1,5 +1,5 @@
 /** WebSocket link to a sender bridge. Reconnects by itself and pushes status as it changes. */
-import { WIRE_MAX_BYTES, encodePacket, utf8ByteLength, validateCommand } from './protocol.mjs';
+import { WIRE_MAX_BYTES, encodePacketText, fitsUtf8Bytes, validateCommand } from './protocol.mjs';
 import { isValidIdentifier, parseSessionCommand } from './session.mjs';
 
 /** Stands for the one sender behind a bridge that does not name its controllers. */
@@ -11,16 +11,16 @@ const STABLE_AFTER_MS = 10_000;
 /** The Apple TV receiver also reports once a second. */
 const POSITION_INTERVAL_MS = 1_000;
 
-const textDecoder = new TextDecoder();
-
 /** Everything except the playhead. A change here is worth sending at once. */
 function discreteState(status) {
   return JSON.stringify({ ...status, position: 0 });
 }
 
 export function isBridgeUrl(value) {
+  if (typeof value !== 'string') return false;
   try {
-    return ['ws:', 'wss:'].includes(new URL(value).protocol);
+    const { protocol } = new URL(value);
+    return protocol === 'ws:' || protocol === 'wss:';
   } catch {
     return false;
   }
@@ -126,14 +126,15 @@ export class ReceiverBridge {
       this.#heldStatus = status;
       return;
     }
-    const unchanged = discreteState(status) === this.#lastState;
+    const nextState = discreteState(status);
+    const unchanged = nextState === this.#lastState;
     if (unchanged && status.position === this.#lastSent.position) return;
     if (unchanged && this.#clock() - this.#lastSentAt < POSITION_INTERVAL_MS) return;
-    this.#broadcast(status, skipped);
+    this.#broadcast(status, skipped, nextState);
   }
 
   #receive(data) {
-    if (typeof data !== 'string' || utf8ByteLength(data) > WIRE_MAX_BYTES) return;
+    if (typeof data !== 'string' || !fitsUtf8Bytes(data, WIRE_MAX_BYTES)) return;
     let packet;
     try {
       packet = JSON.parse(data);
@@ -167,8 +168,8 @@ export class ReceiverBridge {
   }
 
   /** Sends every controller on this link its own view, except `skipped`, which already has one. */
-  #broadcast(status, skipped) {
-    this.#lastState = discreteState(status);
+  #broadcast(status, skipped, nextState) {
+    this.#lastState = nextState;
     this.#lastSent = status;
     this.#lastSentAt = this.#clock();
     if (this.#controllers.size === 0) this.#send({ status: this.#getStatus(null) });
@@ -179,7 +180,7 @@ export class ReceiverBridge {
 
   #send(packet, controllerID = null) {
     const named = controllerID !== null && controllerID !== UNNAMED_CONTROLLER;
-    this.#socket.send(textDecoder.decode(encodePacket(named ? { ...packet, controllerID } : packet)));
+    this.#socket.send(encodePacketText(named ? { ...packet, controllerID } : packet));
   }
 
   #scheduleReconnect() {

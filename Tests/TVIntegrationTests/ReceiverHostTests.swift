@@ -519,4 +519,39 @@ final class ReceiverHostTests: XCTestCase {
         XCTAssertEqual(results.trust, false)
         XCTAssertEqual(host.pairedDevices.map(\.fingerprint), [trusted.fingerprint])
     }
+
+    func testStatusViewerMultiviewRedactionPreservesPublicTitlesAndRedactsOnlyPrivateTiles() throws {
+        let host = ReceiverHost()
+        defer { host.revoke() }
+        let owner = ControllerID("owner-phone")
+        let guest = ControllerID("guest-phone")
+        let publicURL = try source("public-cam")
+        let privateURL = try source("private-cam")
+
+        host.executeSessionCommand(.addView(publicURL, title: "Lobby Cam", isPrivate: false), controllerID: owner, metadata: nil)
+        XCTAssertEqual(host.status(viewer: guest).tiles?.map(\.title), ["Lobby Cam"])
+
+        host.executeSessionCommand(.addView(privateURL, title: "Private Cam", isPrivate: true), controllerID: owner, metadata: nil)
+        XCTAssertEqual(host.status(viewer: nil).tiles?.map(\.title), ["Lobby Cam", "Private Cam"])
+        XCTAssertEqual(host.status(viewer: owner).tiles?.map(\.title), ["Lobby Cam", "Private Cam"])
+        XCTAssertEqual(host.status(viewer: guest).tiles?.map(\.title), ["Lobby Cam", "Private source"])
+    }
+
+    func testShowSubtitleWithEmptyCuesKeepsSubtitleNilAndTracksHasMediaAcrossCommands() throws {
+        let host = ReceiverHost()
+        defer { host.revoke() }
+        let owner = ControllerID("owner-phone")
+        let clipURL = try source("clip")
+
+        XCTAssertFalse(host.hasMedia)
+        host.showSubtitle(at: 12.5)
+        XCTAssertNil(host.activeSubtitleText)
+
+        host.executeSessionCommand(.load(clipURL, title: "Clip"), controllerID: owner, metadata: nil)
+        XCTAssertTrue(host.hasMedia)
+        host.executeSessionCommand(.pause, controllerID: owner, metadata: nil)
+        XCTAssertTrue(host.hasMedia)
+        host.executeSessionCommand(.stop, controllerID: owner, metadata: nil)
+        XCTAssertFalse(host.hasMedia)
+    }
 }

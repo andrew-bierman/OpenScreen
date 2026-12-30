@@ -15,7 +15,7 @@ extension ReceiverHost {
             let listener = try NWListener(using: SecureReceiverChannel.parameters(key: secret.bytes))
             listener.service = NWListener.Service(name: "OpenScreen TV", type: ReceiverWire.service)
             listener.newConnectionHandler = { [weak self] connection in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     guard let self, self.generation == token, secret.isValid(at: Date()), self.attempts < 12, self.channels.count < 4 else { connection.cancel(); return }
                     self.attempts += 1
                     let channel = SecureReceiverChannel(connection: connection)
@@ -32,7 +32,7 @@ extension ReceiverHost {
                 }
             }
             listener.stateUpdateHandler = { [weak self] state in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     guard let self, self.generation == token else { return }
                     switch state {
                     case .ready: self.isListening = true; self.message = "Ready to pair"
@@ -155,7 +155,7 @@ extension ReceiverHost {
         sessionAuthority.removePrivateItems()
         queueLoadDeferred = false
         player.isMuted = false
-        player.pause(); player.replaceCurrentItem(with: nil); hasMedia = false
+        player.pause(); player.replaceCurrentItem(with: nil); setHasMedia(false)
         message = "Pairing revoked"
     }
 
@@ -176,7 +176,7 @@ extension ReceiverHost {
             clearSubtitles()
             player.pause()
             player.replaceCurrentItem(with: nil)
-            hasMedia = false
+            setHasMedia(false)
             if !sessionAuthority.queue.items.isEmpty {
                 // The grid does not show the queue player, so starting it now would play unseen audio.
                 if multiview.isActive { queueLoadDeferred = true } else { loadCurrent() }
