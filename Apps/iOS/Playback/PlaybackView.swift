@@ -10,6 +10,8 @@ struct PlaybackView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var containerWidth: CGFloat = 0
     @State private var showRemainingTime = false
+    @State private var showingDiagnostics = false
+    @State private var diagnosticsMonitor = PlaybackDiagnosticsMonitor()
     @ScaledMetric(relativeTo: .title2) private var playIconSize: CGFloat = 38
 
     var body: some View {
@@ -48,6 +50,14 @@ struct PlaybackView: View {
             .navigationTitle("Now Playing")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Playback Diagnostics", systemImage: "waveform.path.ecg") {
+                        showingDiagnostics = true
+                    }
+                    .accessibilityIdentifier("playbackDiagnosticsButton")
+                    .accessibilityLabel("Playback diagnostics")
+                    .accessibilityHint("Inspects live buffering health, quality ladder, and redacted diagnostics")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     DoneToolbarButton { dismiss() }
                         .accessibilityHint("Closes Now Playing")
@@ -63,6 +73,25 @@ struct PlaybackView: View {
                     .accessibilityHint("Stops playback and closes Now Playing")
                 }
             }
+            .task {
+                diagnosticsMonitor.attach(to: playback)
+            }
+            .onDisappear {
+                diagnosticsMonitor.detach()
+            }
+            .onChange(of: playback.queue.current?.id) { _, _ in
+                diagnosticsMonitor.syncSource(playback.queue.current)
+            }
+            .onChange(of: playback.qualityPreference) { previous, updated in
+                diagnosticsMonitor.recordQualitySwitch(
+                    from: previous,
+                    to: updated,
+                    variants: playback.orderedVariants
+                )
+            }
+            .sheet(isPresented: $showingDiagnostics) {
+                PlaybackDiagnosticsSheet(monitor: diagnosticsMonitor, playback: playback)
+            }
         }
         .background { keyboardShortcutButtons }
     }
@@ -75,6 +104,8 @@ struct PlaybackView: View {
                 .keyboardShortcut(.leftArrow, modifiers: [])
             Button("Skip Forward 15 Seconds") { playback.skip(by: 15) }
                 .keyboardShortcut(.rightArrow, modifiers: [])
+            Button("Playback Diagnostics") { showingDiagnostics = true }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
             Button("Close Now Playing") { dismiss() }
                 .keyboardShortcut(.escape, modifiers: [])
         }
