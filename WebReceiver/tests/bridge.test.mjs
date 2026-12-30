@@ -133,6 +133,24 @@ test('stays closed once closed, and accepts only WebSocket addresses', () => {
   assert.ok(isBridgeUrl('wss://bridge.example/tv'));
   assert.equal(isBridgeUrl('https://bridge.example'), false);
   assert.equal(isBridgeUrl('nonsense'), false);
+  assert.equal(isBridgeUrl(null), false);
+});
+
+test('rejects multibyte incoming frames whose UTF-8 byte length exceeds WIRE_MAX_BYTES', () => {
+  const { sockets, commands } = makeBridge();
+  sockets[0].open();
+  const payload = JSON.stringify({
+    command: {
+      load: {
+        _0: 'https://cdn.example.org/live.m3u8',
+        title: '中'.repeat(6000),
+      },
+    },
+  });
+  assert.ok(payload.length < WIRE_MAX_BYTES, 'character length stays below wire max');
+  assert.ok(utf8ByteLength(payload) > WIRE_MAX_BYTES, 'UTF-8 byte length exceeds wire max');
+  sockets[0].receive(payload);
+  assert.deepEqual(commands, []);
 });
 
 test('gives each named controller its own view and reports when one leaves', () => {
