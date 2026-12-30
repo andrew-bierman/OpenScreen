@@ -133,7 +133,9 @@ struct GoogleCastView: View {
             .task {
                 controller.start()
                 while !Task.isCancelled {
-                    controller.refreshPosition()
+                    if controller.connected {
+                        controller.refreshPosition()
+                    }
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
@@ -143,6 +145,26 @@ struct GoogleCastView: View {
                 }
             }
         }
+        .background { keyboardShortcutButtons }
+    }
+
+    private var keyboardShortcutButtons: some View {
+        Group {
+            if controller.connected {
+                Button("Play or Pause") { controller.togglePlayPause() }
+                    .keyboardShortcut(.space, modifiers: [])
+                Button("Skip Back 15 Seconds") { controller.skip(by: -15) }
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+                Button("Skip Forward 15 Seconds") { controller.skip(by: 15) }
+                    .keyboardShortcut(.rightArrow, modifiers: [])
+            }
+            Button("Close Google Cast") { onClose() }
+                .keyboardShortcut(.escape, modifiers: [])
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0.001)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var castTransport: some View {
