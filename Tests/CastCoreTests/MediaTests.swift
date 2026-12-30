@@ -81,6 +81,19 @@ import Testing
     let unknown = try MediaCandidate(url: URL(string: "https://example.org/feed.bin")!, pageURL: page, title: "Bin")
     #expect(unknown.kind == .unknown)
     #expect(unknown.qualityLabel == "Unknown")
+
+    let progressiveNoHeight = try MediaCandidate(url: URL(string: "https://example.org/clip.MOV")!, pageURL: page, title: "Movie")
+    #expect(progressiveNoHeight.kind == .progressive)
+    #expect(progressiveNoHeight.qualityLabel == "Progressive")
+
+    let upperHLS = try MediaCandidate(url: URL(string: "https://example.org/MASTER.M3U8?sig=1")!, pageURL: page, title: "Upper HLS")
+    #expect(upperHLS.kind == .hls)
+    #expect(upperHLS.qualityLabel == "Adaptive HLS")
+
+    // Default MediaCandidateFilter fast path preserves order and bitmask availableFilters short-circuits cleanly.
+    let list = [mp4, dash, upperHLS, unknown]
+    #expect(MediaCandidateFilter.apply(to: list) == list)
+    #expect(MediaCandidateFilter.availableFilters(for: list) == [.all, .hls, .progressive, .dash])
 }
 
 @Test func mediaCandidateMetadataAndPageURLValidation() throws {

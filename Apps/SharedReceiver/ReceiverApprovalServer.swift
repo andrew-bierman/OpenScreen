@@ -28,6 +28,7 @@ final class ReceiverApprovalServer {
     private let displayName: String
     private var listener: NWListener?
     private var clients: [UUID: Client] = [:]
+    private var authorizedCount = 0
     private var pendingClientID: UUID?
     private static let askingMessage = "A phone is asking to connect"
     private var generation = UUID()
@@ -126,6 +127,7 @@ final class ReceiverApprovalServer {
         pendingClientID = nil
         let existing = Array(clients.values)
         clients.removeAll()
+        authorizedCount = 0
         for client in existing { client.timeout?.cancel(); client.channel.cancel() }
         // A stopped or failed listener disconnects its phones too, so their ownership and private content must go.
         let disconnected = Set(existing.filter(\.authorized).compactMap(\.channel.peerFingerprint))
@@ -245,7 +247,10 @@ final class ReceiverApprovalServer {
 
     private func authorize(_ id: UUID, client: Client, hello: PairingHello) {
         guard clients[id] === client, Date() < client.expiresAt else { remove(id); return }
-        client.authorized = true
+        if !client.authorized {
+            client.authorized = true
+            authorizedCount += 1
+        }
         client.timeout?.cancel()
         if pendingClientID == id { pending = nil; pendingClientID = nil }
         message = "Connected"
@@ -262,7 +267,10 @@ final class ReceiverApprovalServer {
         guard let client = clients[id] else { return }
         if let hello = client.hello { respond(client, hello: hello, decision: decision) }
         // Send completion precedes orderly cancellation; bound the drain if a peer stops reading.
-        client.authorized = false
+        if client.authorized {
+            client.authorized = false
+            authorizedCount = max(0, authorizedCount - 1)
+        }
         client.timeout?.cancel()
         client.timeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
@@ -279,7 +287,7 @@ final class ReceiverApprovalServer {
         pending = nil
         pendingClientID = nil
         guard message == Self.askingMessage else { return }
-        message = clients.values.contains(where: \.authorized) ? "Connected" : "Ready to connect"
+        message = authorizedCount > 0 ? "Connected" : "Ready to connect"
     }
 
     private func closeClients(where matches: (Client) -> Bool) {
@@ -288,7 +296,11 @@ final class ReceiverApprovalServer {
 
     private func remove(_ id: UUID) {
         guard let client = clients.removeValue(forKey: id) else { return }
-        let disconnectedFingerprint = client.authorized ? client.channel.peerFingerprint : nil
+        let wasAuthorized = client.authorized
+        if wasAuthorized {
+            authorizedCount = max(0, authorizedCount - 1)
+        }
+        let disconnectedFingerprint = wasAuthorized ? client.channel.peerFingerprint : nil
         client.timeout?.cancel()
         if pendingClientID == id { endPendingRequest() }
         client.channel.cancel()
