@@ -16,6 +16,31 @@ final class ReceiverTransportTests: XCTestCase {
         XCTAssertFalse(first.isValid(at: now.addingTimeInterval(600)))
         XCTAssertNil(PairingSecret.decode("1234"))
         XCTAssertNil(PairingSecret.decode(String(repeating: "g", count: 32)))
+        XCTAssertNil(PairingSecret.decode(""))
+        XCTAssertNil(PairingSecret.decode("+1" + String(repeating: "0", count: 30)))
+
+        // Uppercase hex and surrounding whitespace decode identically to lowercase.
+        let upper = "  \n" + first.code.uppercased() + "\t "
+        XCTAssertEqual(PairingSecret.decode(upper), first.bytes)
+        let known = "0123456789abcdefFEDCBA9876543210"
+        XCTAssertEqual(
+            PairingSecret.decode(known),
+            Data([0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10])
+        )
+    }
+
+    func testPairingWireValidationBoundaries() {
+        let requestID = UUID()
+        let validFingerprint = String(repeating: "a9", count: 32)
+        XCTAssertTrue(PairingHello(requestID: requestID, displayName: "Living Room iPhone", requiresApproval: true).isValid)
+        XCTAssertFalse(PairingHello(requestID: requestID, displayName: "   \n\t ", requiresApproval: true).isValid)
+        XCTAssertFalse(PairingHello(requestID: requestID, displayName: "Bad\u{0007}Name", requiresApproval: true).isValid)
+        XCTAssertFalse(PairingHello(requestID: requestID, displayName: String(repeating: "a", count: 65), requiresApproval: true).isValid)
+
+        XCTAssertTrue(PairingResponse(requestID: requestID, decision: .accepted, receiverFingerprint: validFingerprint, name: "Apple TV").isValid)
+        XCTAssertFalse(PairingResponse(requestID: requestID, decision: .accepted, receiverFingerprint: validFingerprint.uppercased(), name: "Apple TV").isValid)
+        XCTAssertFalse(PairingResponse(requestID: requestID, decision: .accepted, receiverFingerprint: String(repeating: "a", count: 63), name: "Apple TV").isValid)
+        XCTAssertFalse(PairingResponse(requestID: requestID, decision: .accepted, receiverFingerprint: validFingerprint, name: "TV\u{001B}").isValid)
     }
     func testQueueCommandRoundTrip() throws {
         let url = try XCTUnwrap(URL(string: "https://example.org/authorized.mp4"))
