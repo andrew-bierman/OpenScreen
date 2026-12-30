@@ -150,7 +150,7 @@ extension ReceiverHost {
             showSubtitle(at: position)
         case .status: break
         }
-        hasMedia = player.currentItem != nil
+        setHasMedia(player.currentItem != nil)
         // An addition can also start the next video. Report that revision, so the phone's next command is not stale.
         guard sessionAuthority.revision != response.snapshot.revision else { return response }
         return SessionResponse(
