@@ -90,6 +90,8 @@ export class ReceiverBridge {
       // Playback carries on while the link is down, so a new link starts with the present state.
       const status = this.#getStatus(null);
       this.#openedAt = this.#clock();
+      // What the previous link last carried says nothing about what this one has shown.
+      this.#lastState = null;
       this.#send({ capabilities: this.#capabilities, status });
     });
     socket.addEventListener('message', (event) => {

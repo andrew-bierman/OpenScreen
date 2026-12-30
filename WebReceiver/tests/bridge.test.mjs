@@ -108,6 +108,22 @@ test('backs off while the link fails and starts over after a stable one', () => 
   assert.equal(timers.at(-1).delay, 1_000);
 });
 
+test('reports a change back to the state from before the link dropped', () => {
+  const { bridge, sockets, timers, state } = makeBridge();
+  const paused = { phase: 'Paused', position: 5 };
+  const playing = { phase: 'Playing', position: 5 };
+  sockets[0].open();
+  state.status = paused;
+  bridge.publish(paused);
+  sockets[0].drop();
+  state.status = playing;
+  timers.at(-1).callback();
+  sockets[1].open();
+  state.status = paused;
+  bridge.publish(paused);
+  assert.deepEqual(sockets[1].sent.map(({ status }) => status.phase), ['Playing', 'Paused']);
+});
+
 test('stays closed once closed, and accepts only WebSocket addresses', () => {
   const { bridge, sockets } = makeBridge();
   bridge.close();
