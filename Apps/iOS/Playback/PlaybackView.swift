@@ -219,7 +219,26 @@ struct PlaybackView: View {
                     }
                 }
             }
-            if playback.queue.current != nil && playback.queue.phase != .idle && !playback.isLiveStream {
+            if let message = playback.message {
+                Section("Playback needs attention") {
+                    Label(message, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel("Playback warning: \(message)")
+                    if playback.queue.current != nil {
+                        Button("Find on page again", systemImage: "globe") {
+                            guard let source = playback.beginRediscovery() else { return }
+                            dismiss()
+                            onRediscover(source)
+                        }
+                        .accessibilityHint("Reopens the video's page and keeps the rest of the queue")
+                    }
+                    Button("Retry source", systemImage: "arrow.clockwise", action: playback.retry)
+                        .accessibilityHint("Retries loading the current video")
+                    Button("Skip source", systemImage: "forward.end", action: playback.skip)
+                        .accessibilityHint("Skips to the next video in the queue")
+                }
+            }
+            if showsPlaybackControls {
                 Section("Playback Controls") {
                     TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                         localTransportView
@@ -268,25 +287,6 @@ struct PlaybackView: View {
                     }
                 }
             }
-            if let message = playback.message {
-                Section("Playback needs attention") {
-                    Label(message, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                        .accessibilityLabel("Playback warning: \(message)")
-                    if playback.queue.current != nil {
-                        Button("Find on page again", systemImage: "globe") {
-                            guard let source = playback.beginRediscovery() else { return }
-                            dismiss()
-                            onRediscover(source)
-                        }
-                        .accessibilityHint("Reopens the video's page and keeps the rest of the queue")
-                    }
-                    Button("Retry source", systemImage: "arrow.clockwise", action: playback.retry)
-                        .accessibilityHint("Retries loading the current video")
-                    Button("Skip source", systemImage: "forward.end", action: playback.skip)
-                        .accessibilityHint("Skips to the next video in the queue")
-                }
-            }
             Section("Queue (\(playback.queue.items.count))") {
                 if playback.queue.phase == .idle && playback.queue.current != nil {
                     Button("Play queue", systemImage: "play.fill", action: playback.retry)
@@ -299,6 +299,16 @@ struct PlaybackView: View {
                     Text("No videos queued").foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+
+    private var showsPlaybackControls: Bool {
+        guard playback.queue.current != nil, !playback.isLiveStream else { return false }
+        switch playback.queue.phase {
+        case .loading, .playing, .paused:
+            return true
+        case .idle, .disconnected, .failed:
+            return false
         }
     }
 
