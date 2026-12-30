@@ -209,6 +209,7 @@ private struct BrowserMediaCandidateRow: View, Equatable {
 
     var body: some View {
         let title = candidate.title.isEmpty ? "Video" : candidate.title
+        let routing = CastDestinationRouter.route(candidate: candidate)
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 10) {
@@ -258,9 +259,16 @@ private struct BrowserMediaCandidateRow: View, Equatable {
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let best = routing.recommended {
+                    Label(routing.conciseSummary, systemImage: best.destination.kind.systemImage)
+                        .font(.caption)
+                        .foregroundStyle(candidate.isPrivate ? .purple : .secondary)
+                        .lineLimit(isAccessibilitySize ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(summaryLabel(title: title))
+            .accessibilityLabel(summaryLabel(title: title, routingSummary: routing.conciseSummary))
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
@@ -319,7 +327,7 @@ private struct BrowserMediaCandidateRow: View, Equatable {
         .accessibilityHint(isQueued ? "" : "Adds this video to the playback queue")
     }
 
-    private func summaryLabel(title: String) -> String {
+    private func summaryLabel(title: String, routingSummary: String) -> String {
         var parts = [title, candidate.qualityLabel]
         if !candidate.subtitles.isEmpty {
             parts.append(candidate.subtitles.count == 1 ? "1 subtitle track" : "\(candidate.subtitles.count) subtitle tracks")
@@ -329,6 +337,7 @@ private struct BrowserMediaCandidateRow: View, Equatable {
         if candidate.kind == .dash {
             parts.append("DASH requires a compatible receiver; Apple playback does not support this source.")
         }
+        parts.append(routingSummary)
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
