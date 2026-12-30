@@ -47,18 +47,19 @@ final class SubtitleSourceAndDiagnosticsTests: XCTestCase {
 
     func testDiagnosticsMonitorGatesNoOpObservableResets() {
         let monitor = PlaybackDiagnosticsMonitor()
-        var invalidated = false
+        let invalidated = expectation(description: "Observation invalidated")
+        invalidated.isInverted = true
         withObservationTracking {
             _ = monitor.observedBitrateBps
             _ = monitor.indicatedBitrateBps
             _ = monitor.sessionStartDate
         } onChange: {
-            invalidated = true
+            invalidated.fulfill()
         }
 
         // Calling syncSource(nil) or clear() when already empty must not emit redundant observation invalidations.
         monitor.syncSource(nil)
         monitor.clear()
-        XCTAssertFalse(invalidated)
+        wait(for: [invalidated], timeout: 0)
     }
 }
