@@ -120,6 +120,7 @@ struct BrowserTabsPanel: View {
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 44, minHeight: 44)
                 .accessibilityLabel("Close \(tab.title.isEmpty ? "tab" : tab.title)")
+                .accessibilityIdentifier("Close")
         }
         .buttonStyle(.borderless)
     }

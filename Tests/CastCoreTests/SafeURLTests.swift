@@ -69,4 +69,12 @@ struct SafeURLTests {
         #expect(tooLongURL.absoluteString.utf8.count == 8193)
         #expect(!SafeURL.isNetworkMedia(tooLongURL))
     }
+
+    @Test func isNetworkMediaHandlesMixedCaseSchemesAndRejectsNearMatches() {
+        #expect(SafeURL.isNetworkMedia(URL(string: "HtTpS://example.org/stream.m3u8")!))
+        #expect(SafeURL.isNetworkMedia(URL(string: "hTtP://example.org/video.mp4")!))
+        #expect(!SafeURL.isNetworkMedia(URL(string: "httpsx://example.org/stream.m3u8")!))
+        #expect(!SafeURL.isNetworkMedia(URL(string: "htt://example.org/stream.m3u8")!))
+        #expect(!SafeURL.isNetworkMedia(URL(string: "httpp://example.org/stream.m3u8")!))
+    }
 }

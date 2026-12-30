@@ -76,8 +76,16 @@ final class GoogleCastTests: XCTestCase {
 
     func testDisconnectedSeekAndSkipDoNotCreateSessionsOrMutateState() {
         let controller = GoogleCastController()
+        XCTAssertNil(controller.deviceName)
+        XCTAssertNil(controller.currentTitle)
         XCTAssertEqual(controller.streamPosition, 0)
         XCTAssertEqual(controller.streamDuration, 0)
+
+        controller.previous()
+        XCTAssertEqual(controller.message, "Connect to a Google Cast device first.")
+
+        controller.togglePlayPause()
+        XCTAssertEqual(controller.message, "Connect to a Google Cast device first.")
 
         controller.seek(to: 30)
         XCTAssertFalse(controller.connected)

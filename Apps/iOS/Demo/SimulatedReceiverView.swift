@@ -6,6 +6,7 @@ struct SimulatedReceiverView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var receiver = SimulatedReceiver()
     @State private var seekPosition = 0.0
+    @State private var isScrubbing = false
 
     var body: some View {
         NavigationStack {
@@ -98,18 +99,95 @@ struct SimulatedReceiverView: View {
                         .accessibilityValue(status.message ?? status.phase)
                         .accessibilityIdentifier("simulatedPlaybackStatus")
                 }
-                Button("Play") { receiver.send(.play) }
-                Button("Pause") { receiver.send(.pause) }
+                HStack {
+                    Button {
+                        let current = receiver.status.position
+                        let target = SeekBounds.clamped(current - 10, duration: receiver.status.duration)
+                        seekPosition = target
+                        receiver.send(.seek(target))
+                    } label: {
+                        Image(systemName: "gobackward.10")
+                            .font(.title2)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityLabel("Back 10 seconds")
+                    Spacer()
+                    Button {
+                        receiver.send(.play)
+                    } label: {
+                        Image(systemName: "play.circle.fill")
+                            .font(.title)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityLabel("Play")
+                    Spacer()
+                    Button {
+                        receiver.send(.pause)
+                    } label: {
+                        Image(systemName: "pause.circle.fill")
+                            .font(.title)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityLabel("Pause")
+                    Spacer()
+                    Button {
+                        let current = receiver.status.position
+                        let target = SeekBounds.clamped(current + 10, duration: receiver.status.duration)
+                        seekPosition = target
+                        receiver.send(.seek(target))
+                    } label: {
+                        Image(systemName: "goforward.10")
+                            .font(.title2)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityLabel("Forward 10 seconds")
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+                .openScreenGlassSurface(in: Capsule(), includeLegacyRim: true)
+                .buttonStyle(.borderless)
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    if let range = SeekBounds.range(duration: receiver.status.duration) {
-                        Slider(value: $seekPosition, in: range)
+                    let status = receiver.status
+                    if let range = SeekBounds.range(duration: status.duration) {
+                        let rawDisplayed = isScrubbing ? seekPosition : status.position
+                        let displayed = min(max(rawDisplayed.isFinite ? rawDisplayed : 0, 0), range.upperBound)
+                        VStack(spacing: 4) {
+                            Slider(
+                                value: Binding(
+                                    get: { displayed },
+                                    set: { seekPosition = $0 }
+                                ),
+                                in: range,
+                                onEditingChanged: { editing in
+                                    isScrubbing = editing
+                                    if !editing {
+                                        receiver.send(.seek(SeekBounds.clamped(seekPosition, duration: status.duration)))
+                                    }
+                                }
+                            )
                             .accessibilityLabel("Seek position in seconds")
+                            HStack {
+                                Text(RemoteSeekState.formatClock(displayed))
+                                    .foregroundStyle(isScrubbing ? Color.accentColor : Color.secondary)
+                                Spacer()
+                                Text(RemoteSeekState.formatClock(range.upperBound))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.caption.monospacedDigit())
+                        }
                     } else {
                         Text("Loading…").foregroundStyle(.secondary)
                     }
                 }
-                Button("Seek") { receiver.send(.seek(SeekBounds.clamped(seekPosition, duration: receiver.status.duration))) }
-                Button("Stop playback", role: .destructive) { receiver.send(.stop) }
+                Button("Seek", systemImage: "arrow.left.and.right") {
+                    receiver.send(.seek(SeekBounds.clamped(seekPosition, duration: receiver.status.duration)))
+                }
+                Button("Stop playback", systemImage: "stop.fill", role: .destructive) { receiver.send(.stop) }
             }
         }
         Section {
