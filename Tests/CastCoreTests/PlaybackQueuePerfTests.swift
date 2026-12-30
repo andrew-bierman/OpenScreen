@@ -50,7 +50,8 @@ struct PlaybackQueuePerfTests {
         #expect(queue.index(of: c.id) == 0)
         #expect(queue.index(of: d.id) == 2)
         // Re-enqueuing `a` must now succeed since `a` was evicted from itemIDs.
-        #expect(queue.enqueue(a))
+        let reEnqueuedA = queue.enqueue(a)
+        #expect(reEnqueuedA)
         #expect(queue.items.count == 4)
     }
 
@@ -76,7 +77,8 @@ struct PlaybackQueuePerfTests {
         #expect(!queue.contains(id: priv2.id))
         #expect(queue.phase == .playing)
         // Private item ID was removed from itemIDs so a future re-enqueue works.
-        #expect(queue.enqueue(priv1))
+        let reEnqueuedPriv = queue.enqueue(priv1)
+        #expect(reEnqueuedPriv)
 
         // Removing all items via removePrivateItems flips phase to .idle.
         var privateOnly = PlaybackQueue()
@@ -98,12 +100,16 @@ struct PlaybackQueuePerfTests {
         queue.enqueue(b)
         queue.enqueue(c)
 
-        #expect(queue.moveItem(from: 2, to: 1))
+        let movedValid = queue.moveItem(from: 2, to: 1)
+        #expect(movedValid)
         #expect(queue.items == [a, c, b])
         #expect(queue.index(of: c.id) == 1)
         #expect(queue.index(of: b.id) == 2)
-        #expect(!queue.moveItem(from: 1, to: 1))
-        #expect(!queue.moveItem(from: -1, to: 0))
-        #expect(!queue.moveItem(from: 0, to: 5))
+        let movedSame = queue.moveItem(from: 1, to: 1)
+        let movedNeg = queue.moveItem(from: -1, to: 0)
+        let movedOut = queue.moveItem(from: 0, to: 5)
+        #expect(!movedSame)
+        #expect(!movedNeg)
+        #expect(!movedOut)
     }
 }
