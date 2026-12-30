@@ -1,0 +1,33 @@
+name: CastCore on Linux
+# `core` in ci.yml needs a Mac and skips pull requests. This runs the same package tests on a hosted Linux
+# runner, so a pull request that breaks the shared core fails before it merges. The six tests that stub HTTP
+# redirects need Apple's Foundation and still run only in `core`.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'Package.swift'
+      - 'Sources/**'
+      - 'Tests/CastCoreTests/**'
+      - 'Fixtures/Protocol/**'
+      - '.github/workflows/castcore-linux.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Each main commit gets its own group, so a newer merge never cancels its run.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  castcore-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: swift --version
+      - run: swift test --scratch-path .build

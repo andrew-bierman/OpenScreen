@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 @testable import CastCore
 
@@ -32,6 +35,17 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
             for chunk in chunks { client?.urlProtocol(self, didLoad: chunk) }
             client?.urlProtocolDidFinishLoading(self)
         }
+    }
+}
+
+extension Trait where Self == ConditionTrait {
+    /// swift-corelibs-foundation traps when a `URLProtocol` reports a redirect, so these run on Apple platforms only.
+    static var needsStubbedRedirects: Self {
+        #if canImport(FoundationNetworking)
+        .disabled("URLProtocol cannot report redirects in swift-corelibs-foundation")
+        #else
+        .enabled(if: true)
+        #endif
     }
 }
 
@@ -91,25 +105,25 @@ struct SubtitleFetcherTests {
         await expect("https://cap1.example.net/a.vtt", throws: .tooLarge)
     }
 
-    @Test func redirectToPrivateLiteralFails() async {
+    @Test(.needsStubbedRedirects) func redirectToPrivateLiteralFails() async {
         StubProtocol.set("https://r1.example.net/a.vtt", .redirect("https://192.168.1.1/b.vtt"))
         StubProtocol.set("https://192.168.1.1/b.vtt", ok(Data("WEBVTT".utf8)))
         await expect("https://r1.example.net/a.vtt", throws: .blockedHost)
     }
 
-    @Test func redirectToNameResolvingPrivateFails() async {
+    @Test(.needsStubbedRedirects) func redirectToNameResolvingPrivateFails() async {
         StubProtocol.set("https://r2.example.net/a.vtt", .redirect("https://private-evil.example.net/b.vtt"))
         StubProtocol.set("https://private-evil.example.net/b.vtt", ok(Data("WEBVTT".utf8)))
         await expect("https://r2.example.net/a.vtt", throws: .blockedHost)
     }
 
-    @Test func publicRedirectIsFollowed() async throws {
+    @Test(.needsStubbedRedirects) func publicRedirectIsFollowed() async throws {
         StubProtocol.set("https://r3.example.net/a.vtt", .redirect("https://r3b.example.net/b.vtt"))
         StubProtocol.set("https://r3b.example.net/b.vtt", ok(Data("WEBVTT".utf8)))
         #expect(try await fetch("https://r3.example.net/a.vtt") == "WEBVTT")
     }
 
-    @Test func redirectChainLongerThanThreeFails() async throws {
+    @Test(.needsStubbedRedirects) func redirectChainLongerThanThreeFails() async throws {
         for i in 0..<4 { StubProtocol.set("https://c\(i).example.net/a.vtt", .redirect("https://c\(i + 1).example.net/a.vtt")) }
         StubProtocol.set("https://c4.example.net/a.vtt", ok(Data("WEBVTT".utf8)))
         await expect("https://c0.example.net/a.vtt", throws: .blockedHost)
@@ -119,7 +133,7 @@ struct SubtitleFetcherTests {
         #expect(try await fetch("https://d0.example.net/a.vtt") == "WEBVTT")
     }
 
-    @Test func httpsToHTTPDowngradeFails() async {
+    @Test(.needsStubbedRedirects) func httpsToHTTPDowngradeFails() async {
         StubProtocol.set("https://dg.example.net/a.vtt", .redirect("http://dg.example.net/a.vtt"))
         StubProtocol.set("http://dg.example.net/a.vtt", ok(Data("WEBVTT".utf8)))
         await expect("https://dg.example.net/a.vtt", throws: .blockedHost)
@@ -170,7 +184,7 @@ struct SubtitleFetcherTests {
         await expectFinishes(task)
     }
 
-    @Test func redirectWithNeverReturningResolverIsBlocked() async {
+    @Test(.needsStubbedRedirects) func redirectWithNeverReturningResolverIsBlocked() async {
         StubProtocol.set("https://hr.example.net/a.vtt", .redirect("https://hr-hang.example.net/b.vtt"))
         StubProtocol.set("https://hr-hang.example.net/b.vtt", ok(Data("WEBVTT".utf8)))
         let resolver: SubtitleHostResolver = { host in
