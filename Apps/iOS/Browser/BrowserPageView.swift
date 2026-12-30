@@ -63,17 +63,23 @@ struct BrowserPageView: View {
             #endif
         }
         // FocusState did not report focus for a field in the navigation bar on iOS 26.5, so follow the
-        // system's editing notifications. The address is the only native text field in the app.
-        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in
-            tab.isEditingAddress = true
+        // system's editing notifications. Panel searches and the system find bar have text fields too.
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+            if Self.isAddressField(note.object) { tab.isEditingAddress = true }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in
-            tab.endAddressEditing()
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { note in
+            if Self.isAddressField(note.object) { tab.endAddressEditing() }
         }
         .onChange(of: tab) { old, new in
             old.endAddressEditing()
+            old.dismissFind()
             new.endAddressEditing()
         }
+    }
+
+    /// The address is the only native text field in the app with a URL keyboard.
+    static func isAddressField(_ object: Any?) -> Bool {
+        (object as? UITextField)?.keyboardType == .URL
     }
 
     private var siteMenu: some View {
@@ -89,6 +95,14 @@ struct BrowserPageView: View {
                 action: tab.toggleDesktop
             )
             Button("Allow pop-ups for this site", systemImage: "rectangle.stack.badge.plus", action: tab.allowPopups)
+            // The start page has nothing to find or share.
+            if let url = tab.shareableURL {
+                Section {
+                    Button("Find on Page", systemImage: "text.magnifyingglass", action: tab.findOnPage)
+                    ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                    Button("Copy Link", systemImage: "doc.on.doc") { tab.copyAddress() }
+                }
+            }
         } label: {
             Label(
                 isProtected ? "Protection on" : "Protection off",
