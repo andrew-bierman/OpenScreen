@@ -25,38 +25,54 @@
       background: rgba(255, 255, 255, 0.05);
       border-bottom: 1px solid rgba(255, 255, 255, 0.1);
     }
+    [hidden] {
+      display: none !important;
+    }
+    #status-message {
+      margin: 0;
+      padding: 8px 20px;
+      background: #5a3a00;
+    }
+    #status-message:empty {
+      display: none;
+    }
     main {
       flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      display: grid;
+      align-content: center;
+      gap: 12px;
       padding: 16px;
     }
-    video {
-      width: 100%;
-      max-height: 85vh;
-      background: #000;
-      border-radius: 10px;
-    }
-    #multiview-grid {
-      display: grid;
+    main.grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
-      width: 100%;
     }
-    .tile {
-      position: relative;
+    .card {
+      margin: 0;
       background: #111620;
       border-radius: 10px;
       overflow: hidden;
     }
-    .tile.expanded {
-      grid-column: span 2;
+    main.grid .has-audio {
+      outline: 2px solid #6ea8fe;
     }
-    .tile-title {
+    figcaption {
       padding: 8px 12px;
       font-size: 14px;
-      background: rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    figcaption:empty {
+      display: none;
+    }
+    video {
+      display: block;
+      width: 100%;
+      max-height: 85vh;
+      background: #000;
+    }
+    main.grid video {
+      max-height: 40vh;
     }
   </style>
 </head>
@@ -65,11 +81,15 @@
     <strong id="status-title">Ready for OpenScreen</strong>
     <span id="status-phase">Idle</span>
   </header>
-  <main>
-    <video id="primary-video" controls playsinline></video>
-    <div id="multiview-grid" hidden></div>
+  <p id="status-message" role="status"></p>
+  <main id="stage">
+    <figure class="card" id="primary-card">
+      <video id="primary-video" controls playsinline></video>
+      <figcaption></figcaption>
+    </figure>
   </main>
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"
+    integrity="sha384-R2JqybiEexSXz60H6Zz28MdsqWWnMQlP+NDb7nIhDHWxx6sM7Otw7OWCq9EBCPsz" crossorigin="anonymous"></script>
   <script type="module" src="./receiver-app.mjs"></script>
 </body>
 </html>
