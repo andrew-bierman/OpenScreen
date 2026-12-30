@@ -77,8 +77,24 @@ public actor HLSManifestCache {
         entries[url] = Entry(variants: variants, expiresAt: now.advanced(by: ttl), lastAccess: now)
         guard entries.count > maxEntries else { return }
 
-        // Prune expired entries first, then evict least-recently-used.
-        entries = entries.filter { $0.value.expiresAt > now }
+        // Prune expired entries in place and track the oldest valid entry in one pass.
+        var expiredKeys: [URL] = []
+        var oldestKey: URL?
+        var oldestAccess: ContinuousClock.Instant?
+        for (key, entry) in entries {
+            if entry.expiresAt <= now {
+                expiredKeys.append(key)
+            } else if oldestAccess == nil || entry.lastAccess < oldestAccess! {
+                oldestAccess = entry.lastAccess
+                oldestKey = key
+            }
+        }
+        for key in expiredKeys {
+            entries.removeValue(forKey: key)
+        }
+        if entries.count > maxEntries, let oldestKey {
+            entries.removeValue(forKey: oldestKey)
+        }
         while entries.count > maxEntries {
             if let lruKey = entries.min(by: { $0.value.lastAccess < $1.value.lastAccess })?.key {
                 entries.removeValue(forKey: lruKey)

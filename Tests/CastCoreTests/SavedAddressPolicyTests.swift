@@ -71,4 +71,7 @@ private func saved(_ raw: String) throws -> String? {
     let once = try #require(try saved("https://www.youtube.com/watch?v=abcdefghijk&si=x"))
     #expect(try saved(once) == once)
     #expect(try saved("https://www.youtube.com/watch") == "https://www.youtube.com/watch")
+    #expect(try saved("https://example.com/clean/path") == "https://example.com/clean/path")
+    #expect(try saved("https://example.com/clean/path#section") == "https://example.com/clean/path")
+    #expect(try saved("https://example.com/clean/path?") == "https://example.com/clean/path")
 }

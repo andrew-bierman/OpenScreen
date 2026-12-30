@@ -47,15 +47,21 @@ public enum MediaSortOrder: String, CaseIterable, Identifiable, Sendable {
 public enum MediaCandidateFilter {
     /// Returns `.all` followed by only the stream kinds present in `candidates`.
     public static func availableFilters(for candidates: [MediaCandidate]) -> [MediaKindFilter] {
-        var present: Set<MediaKind> = []
-        present.reserveCapacity(4)
+        var mask: UInt8 = 0
         for candidate in candidates {
-            present.insert(candidate.kind)
+            switch candidate.kind {
+            case .hls: mask |= 1
+            case .progressive: mask |= 2
+            case .dash: mask |= 4
+            case .unknown: break
+            }
+            if mask == 0b111 { break }
         }
         var filters: [MediaKindFilter] = [.all]
-        if present.contains(.hls) { filters.append(.hls) }
-        if present.contains(.progressive) { filters.append(.progressive) }
-        if present.contains(.dash) { filters.append(.dash) }
+        filters.reserveCapacity(4)
+        if (mask & 1) != 0 { filters.append(.hls) }
+        if (mask & 2) != 0 { filters.append(.progressive) }
+        if (mask & 4) != 0 { filters.append(.dash) }
         return filters
     }
 
@@ -67,25 +73,30 @@ public enum MediaCandidateFilter {
         sort: MediaSortOrder = .detected
     ) -> [MediaCandidate] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty && kind == .all && sort == .detected {
+            return candidates
+        }
+
+        if sort == .detected {
+            var filtered: [MediaCandidate] = []
+            filtered.reserveCapacity(candidates.count)
+            for candidate in candidates {
+                guard kind.matches(candidate.kind) else { continue }
+                if !trimmed.isEmpty, !matchesQuery(candidate, trimmed) { continue }
+                filtered.append(candidate)
+            }
+            return filtered
+        }
+
         var indexed: [(offset: Int, candidate: MediaCandidate)] = []
         indexed.reserveCapacity(candidates.count)
-
         for (offset, candidate) in candidates.enumerated() {
             guard kind.matches(candidate.kind) else { continue }
-            if !trimmed.isEmpty {
-                let matches = candidate.title.localizedCaseInsensitiveContains(trimmed)
-                    || candidate.source.localizedCaseInsensitiveContains(trimmed)
-                    || candidate.qualityLabel.localizedCaseInsensitiveContains(trimmed)
-                    || candidate.safeDescription.localizedCaseInsensitiveContains(trimmed)
-                guard matches else { continue }
-            }
+            if !trimmed.isEmpty, !matchesQuery(candidate, trimmed) { continue }
             indexed.append((offset, candidate))
         }
 
-        switch sort {
-        case .detected:
-            return indexed.map(\.candidate)
-        case .highestQuality:
+        if indexed.count > 1 {
             indexed.sort { lhs, rhs in
                 let lhsRank = qualityRank(for: lhs.candidate)
                 let rhsRank = qualityRank(for: rhs.candidate)
@@ -94,8 +105,15 @@ public enum MediaCandidateFilter {
                 }
                 return lhs.offset < rhs.offset
             }
-            return indexed.map(\.candidate)
         }
+        return indexed.map(\.candidate)
+    }
+
+    private static func matchesQuery(_ candidate: MediaCandidate, _ trimmed: String) -> Bool {
+        candidate.title.localizedCaseInsensitiveContains(trimmed)
+            || candidate.source.localizedCaseInsensitiveContains(trimmed)
+            || candidate.qualityLabel.localizedCaseInsensitiveContains(trimmed)
+            || candidate.safeDescription.localizedCaseInsensitiveContains(trimmed)
     }
 
     private static func qualityRank(for candidate: MediaCandidate) -> (Int, Int) {
