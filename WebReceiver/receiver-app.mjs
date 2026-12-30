@@ -1,171 +1,103 @@
-import {
-  RECEIVER_PHASES,
-  ReceiverStateMachine,
-  WEB_RECEIVER_CAPABILITIES,
-  validateCommand,
-} from './protocol.mjs';
+import { ReceiverBridge, isBridgeUrl } from './bridge.mjs';
+import { ReceiverPlayer } from './player.mjs';
+import { WEB_RECEIVER_CAPABILITIES } from './protocol.mjs';
 
-const videoEl = document.getElementById('primary-video');
+const stageEl = document.getElementById('stage');
+const primaryCardEl = document.getElementById('primary-card');
+const primaryVideoEl = document.getElementById('primary-video');
 const statusPhaseEl = document.getElementById('status-phase');
 const statusTitleEl = document.getElementById('status-title');
-const multiviewGridEl = document.getElementById('multiview-grid');
-const tilePlayers = new Map();
-let primaryHls = null;
+const statusMessageEl = document.getElementById('status-message');
+const tileCards = new Map();
 
-function attachMedia(video, url) {
-  if (globalThis.Hls && globalThis.Hls.isSupported() && url.includes('.m3u8')) {
-    const hls = new globalThis.Hls({ enableWorker: true });
-    hls.loadSource(url);
-    hls.attachMedia(video);
-    return hls;
-  }
-  video.src = url;
-  return null;
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
 }
 
-function clearPrimaryHls() {
-  if (primaryHls) {
-    primaryHls.destroy();
-    primaryHls = null;
-  }
-}
+/**
+ * Cards are updated in place and never moved. Rebuilding or reparenting a `<video>` restarts or pauses it,
+ * so the primary video keeps its own card and joins the grid through CSS.
+ */
+const view = {
+  primaryVideo: primaryVideoEl,
 
-function syncSubtitles(item) {
-  for (const track of [...videoEl.querySelectorAll('track')]) {
-    track.remove();
-  }
-  for (const [index, sub] of (item?.subtitles ?? []).entries()) {
-    const track = document.createElement('track');
-    track.kind = 'subtitles';
-    track.label = sub.label;
-    track.srclang = sub.language;
-    track.src = sub.url;
-    if (index === stateMachine.selectedSubtitle) track.default = true;
-    videoEl.appendChild(track);
-  }
-}
+  createTile(tile) {
+    const card = document.createElement('figure');
+    card.className = 'card';
+    const video = document.createElement('video');
+    video.playsInline = true;
+    const title = document.createElement('figcaption');
+    card.append(video, title);
+    stageEl.append(card);
+    tileCards.set(tile.id, card);
+    return video;
+  },
 
-function renderMultiview(status) {
-  multiviewGridEl.innerHTML = '';
-  if (!status.tiles || status.tiles.length === 0) {
-    for (const entry of tilePlayers.values()) {
-      entry.hls?.destroy();
+  removeTile(id) {
+    tileCards.get(id)?.remove();
+    tileCards.delete(id);
+  },
+
+  showSubtitles(subtitles, selectedIndex) {
+    for (const track of primaryVideoEl.querySelectorAll('track')) track.remove();
+    for (const subtitle of subtitles) {
+      const track = document.createElement('track');
+      track.kind = 'subtitles';
+      track.label = subtitle.label;
+      track.srclang = subtitle.language;
+      track.src = subtitle.url;
+      primaryVideoEl.append(track);
     }
-    tilePlayers.clear();
-    multiviewGridEl.hidden = true;
-    videoEl.hidden = false;
-    return;
-  }
+    view.selectSubtitle(selectedIndex);
+  },
 
-  videoEl.hidden = true;
-  multiviewGridEl.hidden = false;
-  for (const tile of status.tiles) {
-    const card = document.createElement('div');
-    card.className = 'tile';
-    if (status.expandedTileID === tile.id) card.classList.add('expanded');
-    const title = document.createElement('div');
-    title.className = 'tile-title';
-    title.textContent = `${tile.title}${tile.hasAudio ? ' (Audio)' : ''}`;
-    const tileVideo = document.createElement('video');
-    tileVideo.autoplay = true;
-    tileVideo.playsInline = true;
-    tileVideo.muted = !tile.hasAudio;
-    const hls = attachMedia(tileVideo, tile.url ?? '');
-    tilePlayers.set(tile.id, { hls, video: tileVideo });
-    card.appendChild(tileVideo);
-    card.appendChild(title);
-    multiviewGridEl.appendChild(card);
-  }
-}
+  selectSubtitle(selectedIndex) {
+    // Only our own tracks: hls.js can add more to `video.textTracks`, which would shift the indices.
+    [...primaryVideoEl.querySelectorAll('track')].forEach((element, index) => {
+      element.track.mode = index === selectedIndex ? 'showing' : 'disabled';
+    });
+  },
 
-const stateMachine = new ReceiverStateMachine((event) => {
-  switch (event.type) {
-    case 'load':
-      clearPrimaryHls();
-      syncSubtitles(event.item);
-      primaryHls = attachMedia(videoEl, event.item.url);
-      videoEl.play().catch(() => {});
-      break;
-    case 'play':
-      videoEl.play().catch(() => {});
-      break;
-    case 'pause':
-      videoEl.pause();
-      break;
-    case 'seek':
-      videoEl.currentTime = event.position;
-      break;
-    case 'stop':
-      clearPrimaryHls();
-      videoEl.removeAttribute('src');
-      videoEl.load();
-      break;
-    case 'selectSubtitle':
-      for (let i = 0; i < videoEl.textTracks.length; i += 1) {
-        videoEl.textTracks[i].mode = i === event.index ? 'showing' : 'disabled';
-      }
-      break;
-    default:
-      break;
-  }
-});
-
-function renderStatus(status) {
-  statusPhaseEl.textContent = status.phase;
-  statusTitleEl.textContent = status.currentTitle ?? 'Ready for OpenScreen';
-  renderMultiview(status);
-}
-
-videoEl.addEventListener('playing', () => {
-  stateMachine.phase = RECEIVER_PHASES.PLAYING;
-  renderStatus(stateMachine.snapshot());
-});
-
-videoEl.addEventListener('pause', () => {
-  if (stateMachine.currentItem) {
-    stateMachine.phase = RECEIVER_PHASES.PAUSED;
-    renderStatus(stateMachine.snapshot());
-  }
-});
-
-videoEl.addEventListener('timeupdate', () => {
-  stateMachine.position = Number.isFinite(videoEl.currentTime) ? videoEl.currentTime : 0;
-  stateMachine.duration = Number.isFinite(videoEl.duration) && videoEl.duration > 0 ? videoEl.duration : null;
-});
-
-function dispatchCommand(command) {
-  if (!validateCommand(command)) {
-    throw new Error('Invalid ReceiverCommand');
-  }
-  const status = stateMachine.apply(command);
-  renderStatus(status);
-  return status;
-}
-
-const params = new URLSearchParams(globalThis.location?.search ?? '');
-const wsUrl = params.get('ws');
-if (wsUrl) {
-  const socket = new WebSocket(wsUrl);
-  socket.addEventListener('open', () => {
-    socket.send(JSON.stringify({ capabilities: WEB_RECEIVER_CAPABILITIES, status: stateMachine.snapshot() }));
-  });
-  socket.addEventListener('message', (msg) => {
-    try {
-      const packet = JSON.parse(String(msg.data));
-      if (packet.command) {
-        const status = dispatchCommand(packet.command);
-        socket.send(JSON.stringify({ status }));
-      }
-    } catch {
-      // Ignore malformed bridge frames
+  render(status, tiles) {
+    const multiview = tiles.length > 0;
+    setText(statusPhaseEl, status.phase);
+    setText(statusTitleEl, status.currentTitle ?? 'Ready for OpenScreen');
+    setText(statusMessageEl, status.message ?? tiles.find((tile) => tile.message)?.message ?? '');
+    stageEl.classList.toggle('grid', multiview && !status.expandedTileID);
+    primaryVideoEl.controls = !multiview;
+    primaryCardEl.hidden = multiview && !tiles.some((tile) => tile.isPrimary);
+    if (!multiview) setText(primaryCardEl.querySelector('figcaption'), '');
+    for (const tile of tiles) {
+      const card = tile.isPrimary ? primaryCardEl : tileCards.get(tile.id);
+      card.hidden = Boolean(status.expandedTileID) && status.expandedTileID !== tile.id;
+      card.classList.toggle('has-audio', tile.hasAudio);
+      setText(card.querySelector('figcaption'), `${tile.title}${tile.hasAudio ? ' (Audio)' : ''}`);
     }
+  },
+};
+
+let bridge = null;
+const player = new ReceiverPlayer(view, { onStatus: (status) => bridge?.publish(status) });
+
+const wsUrl = new URLSearchParams(location.search).get('ws');
+if (wsUrl && isBridgeUrl(wsUrl)) {
+  bridge = new ReceiverBridge(wsUrl, {
+    capabilities: WEB_RECEIVER_CAPABILITIES,
+    dispatch: (command) => player.dispatch(command),
+    getStatus: () => player.refresh(),
   });
+  addEventListener('online', () => bridge.reconnectNow());
 }
+
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => player.unblockSound());
+setInterval(() => player.tick(), 1_000);
 
 globalThis.__openscreenReceiver = {
   capabilities: WEB_RECEIVER_CAPABILITIES,
-  dispatchCommand,
-  getStatus: () => stateMachine.snapshot(),
+  dispatchCommand: (command) => player.dispatch(command),
+  getStatus: () => player.refresh(),
 };
 
-renderStatus(stateMachine.snapshot());
+player.refresh();
+// Last, because an `https:` page throws here when given a plain `ws:` address.
+bridge?.connect();

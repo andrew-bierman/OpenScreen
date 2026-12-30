@@ -2,10 +2,24 @@
 
 Platform-agnostic HTML5 + HLS.js receiver implementing the OpenScreen Receiver Wire Protocol v2 ([`docs/receiver-wire.md`](../docs/receiver-wire.md)).
 
+## Layout
+
+| File | Role |
+| --- | --- |
+| `protocol.mjs` | Wire validation, framing and status shrinking |
+| `state-machine.mjs` | Queue and Multiview rules, matching the Apple TV receiver |
+| `media-slot.mjs` | One `<video>`: stall and error recovery, blocked-sound fallback |
+| `player.mjs` | Connects the state machine to the media elements |
+| `bridge.mjs` | WebSocket link: status push and reconnect with backoff |
+| `receiver-app.mjs` | Page layout and startup |
+
+Browsers block sound until someone interacts with the page. Until then video plays muted, and the status `message` says how to turn sound on. Captions use `<track>`, so only WebVTT from the same origin as the page is shown.
+
 ## Running Unit Tests
 
 ```sh
-node --test WebReceiver/**/*.test.mjs
+node --test 'WebReceiver/**/*.test.mjs'
+node WebReceiver/tests/browser-smoke.mjs   # real playback, needs Chrome (set CHROME to its path)
 ```
 
 The test suite validates all golden JSON vectors in [`Fixtures/Protocol/`](../Fixtures/Protocol/), length-prefixed framing, status shrinking, and `ReceiverStateMachine` parity.
