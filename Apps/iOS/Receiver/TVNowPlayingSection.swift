@@ -134,12 +134,6 @@ struct TVNowPlayingSection: View {
                     .fontWeight(isSeeking ? .semibold : .regular)
                     .accessibilityLabel("Elapsed \(Self.spoken(position))")
                     .accessibilityIdentifier("tvElapsed")
-                if isSeeking {
-                    Text(model.seek.isDragging ? "Scrubbing" : "Seeking…")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tint)
-                        .accessibilityHidden(true)
-                }
                 Spacer()
                 Button {
                     showRemainingTime.toggle()
@@ -149,12 +143,21 @@ struct TVNowPlayingSection: View {
                         : Self.clock(duration))
                         .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .accessibilityLabel(showRemainingTime
                     ? "Remaining \(Self.spoken(remaining))"
                     : "Total \(Self.spoken(duration))")
                 .accessibilityHint("Toggles between remaining and total time")
                 .accessibilityIdentifier("tvDuration")
+            }
+            .overlay {
+                if isSeeking && !dynamicTypeSize.isAccessibilitySize {
+                    Text(model.seek.isDragging ? "Scrubbing" : "Seeking…")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tint)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
             .font(.caption.monospacedDigit())
         }
