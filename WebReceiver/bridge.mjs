@@ -1,5 +1,9 @@
 /** WebSocket link to a sender bridge. Reconnects by itself and pushes status as it changes. */
 import { WIRE_MAX_BYTES, encodePacket, utf8ByteLength, validateCommand } from './protocol.mjs';
+import { isValidIdentifier, parseSessionCommand } from './session.mjs';
+
+/** Stands for the one sender behind a bridge that does not name its controllers. */
+export const UNNAMED_CONTROLLER = 'bridge';
 
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
@@ -25,8 +29,9 @@ export function isBridgeUrl(value) {
 export class ReceiverBridge {
   #url;
   #capabilities;
-  #dispatch;
+  #execute;
   #getStatus;
+  #onDisconnect;
   #createSocket;
   #setTimeout;
   #clearTimeout;
@@ -41,11 +46,20 @@ export class ReceiverBridge {
   #lastSentAt = 0;
   #closed = false;
   #replying = false;
+  /** What the player reported while a reply was being prepared. */
+  #heldStatus = null;
+  /** Controllers heard from on this link. Each gets its own view of the status. */
+  #controllers = new Set();
 
+  /**
+   * `execute(command, controllerID, metadata)` returns the `sessionResponse`, and `getStatus(controllerID)` the
+   * status as that controller may see it. A null controller sees no private titles.
+   */
   constructor(url, {
     capabilities,
-    dispatch,
+    execute,
     getStatus,
+    onDisconnect = () => {},
     createSocket = (target) => new WebSocket(target),
     setTimeout = globalThis.setTimeout.bind(globalThis),
     clearTimeout = globalThis.clearTimeout.bind(globalThis),
@@ -54,8 +68,9 @@ export class ReceiverBridge {
   }) {
     this.#url = url;
     this.#capabilities = capabilities;
-    this.#dispatch = dispatch;
+    this.#execute = execute;
     this.#getStatus = getStatus;
+    this.#onDisconnect = onDisconnect;
     this.#createSocket = createSocket;
     this.#setTimeout = setTimeout;
     this.#clearTimeout = clearTimeout;
@@ -73,15 +88,21 @@ export class ReceiverBridge {
     socket.addEventListener('open', () => {
       if (this.#socket !== socket) return;
       // Playback carries on while the link is down, so a new link starts with the present state.
-      const status = this.#getStatus();
+      const status = this.#getStatus(null);
       this.#openedAt = this.#clock();
-      this.#sendStatus(status, { capabilities: this.#capabilities });
+      // What the previous link last carried says nothing about what this one has shown.
+      this.#lastState = null;
+      this.#send({ capabilities: this.#capabilities, status });
     });
     socket.addEventListener('message', (event) => {
       if (this.#socket === socket) this.#receive(event.data);
     });
     socket.addEventListener('close', () => {
-      if (this.#socket === socket) this.#scheduleReconnect();
+      if (this.#socket !== socket) return;
+      this.#scheduleReconnect();
+      const controllers = [...this.#controllers];
+      this.#controllers.clear();
+      for (const controllerID of controllers) this.#onDisconnect(controllerID);
     });
   }
 
@@ -99,12 +120,16 @@ export class ReceiverBridge {
   }
 
   /** Sends state changes at once and playhead movement at most once a second. */
-  publish(status) {
-    if (this.#openedAt === null || this.#replying) return;
+  publish(status, skipped = null) {
+    if (this.#openedAt === null) return;
+    if (this.#replying) {
+      this.#heldStatus = status;
+      return;
+    }
     const unchanged = discreteState(status) === this.#lastState;
     if (unchanged && status.position === this.#lastSent.position) return;
     if (unchanged && this.#clock() - this.#lastSentAt < POSITION_INTERVAL_MS) return;
-    this.#sendStatus(status);
+    this.#broadcast(status, skipped);
   }
 
   #receive(data) {
@@ -115,23 +140,46 @@ export class ReceiverBridge {
     } catch {
       return;
     }
-    if (!packet || typeof packet !== 'object' || !validateCommand(packet.command)) return;
-    // Every valid command gets a reply, even one that changed nothing.
+    if (!packet || typeof packet !== 'object') return;
+    const controllerID = packet.controllerID ?? UNNAMED_CONTROLLER;
+    if (!isValidIdentifier(controllerID)) return;
+    if (packet.disconnected === true) {
+      if (this.#controllers.delete(controllerID)) this.#onDisconnect(controllerID);
+      return;
+    }
+    if (!validateCommand(packet.command)) return;
+    const metadata = packet.sessionCommand == null ? null : parseSessionCommand(packet.sessionCommand);
+    if (packet.sessionCommand != null && metadata === null) return;
+
+    this.#controllers.add(controllerID);
     this.#replying = true;
-    let status;
+    let sessionResponse;
     try {
-      status = this.#dispatch(packet.command);
+      sessionResponse = this.#execute(packet.command, controllerID, metadata);
     } finally {
       this.#replying = false;
     }
-    this.#sendStatus(status);
+    // Every valid command gets a reply, even one that changed nothing.
+    this.#send({ status: this.#getStatus(controllerID), sessionResponse }, controllerID);
+    const changed = this.#heldStatus;
+    this.#heldStatus = null;
+    if (changed) this.publish(changed, controllerID);
   }
 
-  #sendStatus(status, extra = {}) {
+  /** Sends every controller on this link its own view, except `skipped`, which already has one. */
+  #broadcast(status, skipped) {
     this.#lastState = discreteState(status);
     this.#lastSent = status;
     this.#lastSentAt = this.#clock();
-    this.#socket.send(textDecoder.decode(encodePacket({ ...extra, status })));
+    if (this.#controllers.size === 0) this.#send({ status: this.#getStatus(null) });
+    for (const controllerID of this.#controllers) {
+      if (controllerID !== skipped) this.#send({ status: this.#getStatus(controllerID) }, controllerID);
+    }
+  }
+
+  #send(packet, controllerID = null) {
+    const named = controllerID !== null && controllerID !== UNNAMED_CONTROLLER;
+    this.#socket.send(textDecoder.decode(encodePacket(named ? { ...packet, controllerID } : packet)));
   }
 
   #scheduleReconnect() {

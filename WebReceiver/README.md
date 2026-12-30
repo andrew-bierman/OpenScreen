@@ -9,8 +9,9 @@ Platform-agnostic HTML5 + HLS.js receiver implementing the OpenScreen Receiver W
 | `protocol.mjs` | Wire validation, framing and status shrinking |
 | `state-machine.mjs` | Queue and Multiview rules, matching the Apple TV receiver |
 | `media-slot.mjs` | One `<video>`: stall and error recovery, blocked-sound fallback |
+| `session.mjs` | Ownership, revisions, duplicate detection and takeover |
 | `player.mjs` | Connects the state machine to the media elements |
-| `bridge.mjs` | WebSocket link: status push and reconnect with backoff |
+| `bridge.mjs` | WebSocket link: a status view per controller, and reconnect with backoff |
 | `receiver-app.mjs` | Page layout and startup |
 
 Browsers block sound until someone interacts with the page. Until then video plays muted, and the status `message` says how to turn sound on. Captions use `<track>`, so only WebVTT from the same origin as the page is shown.

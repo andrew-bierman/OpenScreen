@@ -176,8 +176,48 @@ If an encoded `ReceiverPacket` containing `status` exceeds `16384` bytes, the se
 
 For multi-controller queue ownership and idempotency (`CastCore/SessionReconciliation.swift`):
 
-- `SessionCommandMetadata`: `{ "sessionID": "<string>", "expectedRevision"?: { "value": <uint64> }, "operationID": "<string>", "takeover": <bool> }`.
-- `SessionResponseWire`: `{ "sessionID": "<string>", "revision": { "value": <uint64> }, "activeControllerID"?: "<string>", "acknowledgedOperationID"?: "<string>", "updatedAt": <number|ISO8601>, "outcome": { "applied": {} } | { "duplicate": {} } | { "rejected": { "_0": { ... } } } }`.
+Identifiers are objects, not plain strings: Swift encodes `SessionID`, `ControllerID` and `OperationID` as `{ "rawValue": "<string>" }`, holding 1 to 256 UTF-8 bytes. A revision is `{ "value": <uint64> }`.
+
+**`sessionCommand`** accompanies `command`:
+
+```json
+{
+  "sessionID": { "rawValue": "<session>" },
+  "expectedRevision": { "value": 4 },
+  "operationID": { "rawValue": "<unique per command>" },
+  "takeover": false
+}
+```
+
+`expectedRevision` is optional. `takeover` is required.
+
+**`sessionResponse`** accompanies the `status` that answers a command:
+
+```json
+{
+  "sessionID": { "rawValue": "<session>" },
+  "revision": { "value": 5 },
+  "activeControllerID": { "rawValue": "<owner>" },
+  "acknowledgedOperationID": { "rawValue": "<operationID>" },
+  "updatedAt": 820454400.0,
+  "outcome": { "applied": {} }
+}
+```
+
+- `updatedAt` is seconds since 2001-01-01 UTC, and must not go back within a session.
+- `activeControllerID` is absent while nobody owns the session.
+- `outcome` is `{ "applied": {} }`, `{ "duplicate": {} }` or `{ "rejected": { "_0": <reason> } }`. The reason is one of `{ "invalidCommand": {} }`, `{ "sessionMismatch": { "expected", "received" } }`, `{ "staleRevision": { "current", "expected" } }` or `{ "controllerConflict": { "activeController", "requestingController" } }`.
+
+[`session-reconciliation.json`](../Fixtures/Protocol/session-reconciliation.json) holds the expected answers. `CastCoreTests` and `WebReceiver` both replay it.
+
+### WebSocket bridge
+
+A browser cannot check a phone's TLS identity, so the bridge does that and names the phone:
+
+- The bridge adds `"controllerID": "<string>"` beside `command`. It MUST take this from the authenticated peer and never copy it from what the phone sent. The receiver puts the same `controllerID` on packets meant for that phone.
+- The bridge sends `{ "controllerID": "<string>", "disconnected": true }` when a phone leaves. A lost WebSocket counts as every phone on it leaving.
+- A bridge that serves one sender can leave `controllerID` out.
+- A packet without a `controllerID` is for a sender that is not named, and shows private titles only if that sender owns the session.
 
 ---
 

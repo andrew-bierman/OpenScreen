@@ -13,10 +13,11 @@ import {
 } from './protocol.mjs';
 
 export const DUPLICATE_VIEW_NOTICE = 'This exact source is already in Multiview.';
+export const REDACTED_TITLE = 'Private source';
 export const VIEW_LIMIT_NOTICE = 'Multiview supports up to four streams. Remove a stream first.';
 
 /** Queue commands wait until Multiview closes, because the grid owns playback. */
-const HELD_DURING_MULTIVIEW = new Set([
+export const HELD_DURING_MULTIVIEW = new Set([
   'next',
   'retryCurrent',
   'removeCurrent',
@@ -37,7 +38,7 @@ export function generateId(crypto = globalThis.crypto) {
 }
 
 // Swift compares UUIDs by value, so either letter case identifies the same item.
-const sameId = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toUpperCase() === b.toUpperCase();
+export const sameId = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toUpperCase() === b.toUpperCase();
 
 function makeItem(payload) {
   return {
@@ -56,6 +57,8 @@ export class ReceiverStateMachine {
     this.currentIndex = -1;
     /** True while the primary player holds the current item. A stopped player can keep its queue. */
     this.loaded = false;
+    /** The current item changed behind the grid, so it loads once the grid closes. */
+    this.loadDeferred = false;
     this.phase = RECEIVER_PHASES.IDLE;
     this.position = 0;
     this.duration = null;
@@ -206,13 +209,46 @@ export class ReceiverStateMachine {
   advanceIfEnded() {
     if (this.tiles || !this.loaded || this.phase !== RECEIVER_PHASES.ENDED) return false;
     if (this.currentIndex + 1 >= this.queue.length) return false;
+    this.onEvent({ type: 'advance' });
     this.#loadIndex(this.currentIndex + 1);
     return true;
+  }
+
+  /** Removes private queue items and tiles. Returns how many queue items went. */
+  removePrivateContent() {
+    const playing = this.currentItem;
+    const publicBefore = this.queue.slice(0, Math.max(0, this.currentIndex)).filter((item) => !item.isPrivate).length;
+    const before = this.queue.length;
+    const privateTiles = this.tiles?.filter((tile) => tile.isPrivate) ?? [];
+    if (this.tiles) this.tiles = this.tiles.filter((tile) => !tile.isPrivate);
+    for (const tile of privateTiles) {
+      if (this.expandedTileID === tile.id) this.expandedTileID = null;
+      this.onEvent({ type: 'removeView', tile });
+    }
+
+    this.queue = this.queue.filter((item) => !item.isPrivate);
+    if (playing?.isPrivate) {
+      // Continue with the item that followed the removed one, or the last one left.
+      this.currentIndex = Math.min(publicBefore, this.queue.length - 1);
+      this.#unload();
+      if (this.tiles) this.loadDeferred = this.queue.length > 0;
+      else if (this.queue.length > 0) this.#loadIndex(this.currentIndex);
+    } else if (playing) {
+      this.currentIndex = this.queue.indexOf(playing);
+    }
+
+    if (privateTiles.length > 0) {
+      this.notice = null;
+      if (this.tiles.every((tile) => tile.isPrimary)) this.#leaveMultiview();
+      else if (!this.tiles.some((tile) => tile.hasAudio)) this.#focusAudio(this.tiles[0].id);
+    }
+    return before - this.queue.length;
   }
 
   #loadIndex(index) {
     this.currentIndex = index;
     this.loaded = true;
+    this.loadDeferred = false;
     this.userPaused = false;
     this.phase = RECEIVER_PHASES.LOADING;
     this.position = 0;
@@ -224,6 +260,7 @@ export class ReceiverStateMachine {
 
   #unload() {
     this.loaded = false;
+    this.loadDeferred = false;
     this.userPaused = false;
     this.phase = RECEIVER_PHASES.IDLE;
     this.position = 0;
@@ -238,8 +275,14 @@ export class ReceiverStateMachine {
     if (this.queue.some((item) => item.url === payload._0)) return;
     if (this.queue.length >= MAX_QUEUE_ITEMS) return;
     this.queue.push(makeItem(payload));
-    if (!this.loaded && !this.tiles) this.#loadIndex(this.queue.length - 1);
-    else this.advanceIfEnded();
+    if (this.currentIndex < 0) this.currentIndex = 0;
+    if (!this.loaded && !this.tiles) {
+      const index = this.queue.length - 1;
+      if (index !== this.currentIndex) this.onEvent({ type: 'advance' });
+      this.#loadIndex(index);
+    } else {
+      this.advanceIfEnded();
+    }
   }
 
   #removeAt(index) {
@@ -333,12 +376,15 @@ export class ReceiverStateMachine {
     const wasPaused = this.userPaused;
     this.#closeMultiview();
     this.onEvent({ type: 'exitMultiview' });
-    if (!this.loaded) this.userPaused = false;
+    if (this.loadDeferred) this.#loadIndex(this.currentIndex);
+    else if (!this.loaded) this.userPaused = false;
     else if (this.phase === RECEIVER_PHASES.ENDED) this.advanceIfEnded(); // `play` would start it over.
     else if (!wasPaused) this.onEvent({ type: 'play' });
   }
 
-  snapshot() {
+  /** `redact` hides private titles and captions, for a controller that does not own the session. */
+  snapshot({ redact = false } = {}) {
+    const titleOf = (entry) => (redact && entry.isPrivate ? REDACTED_TITLE : entry.title);
     const count = this.queue.length;
     const current = Math.max(0, this.currentIndex);
     const start = Math.max(0, Math.min(current - Math.floor(QUEUE_WINDOW_LIMIT / 2), count - QUEUE_WINDOW_LIMIT));
@@ -352,7 +398,7 @@ export class ReceiverStateMachine {
       multiviewLimit: MULTIVIEW_LIMIT,
       queue: {
         firstIndex: start,
-        items: this.queue.slice(start, end).map(({ id, title }) => ({ id, title: shortenTitle(title) })),
+        items: this.queue.slice(start, end).map((entry) => ({ id: entry.id, title: shortenTitle(titleOf(entry)) })),
       },
     };
 
@@ -360,21 +406,21 @@ export class ReceiverStateMachine {
     const message = this.notice ?? (this.tiles ? null : this.message);
     if (message) status.message = message;
     if (item) {
-      status.currentTitle = item.title;
+      status.currentTitle = titleOf(item);
       status.currentID = item.id;
-      if (item.subtitles.length > 0) {
+      if (item.subtitles.length > 0 && !(redact && item.isPrivate)) {
         status.subtitles = item.subtitles.map(({ label, language }) => ({ label, language }));
         if (this.selectedSubtitle !== null) status.selectedSubtitle = this.selectedSubtitle;
       }
     }
     if (this.tiles) {
       // Tile URLs stay on the receiver. They can be signed, and controllers only need the ID.
-      status.tiles = this.tiles.map(({ id, title, phase, message: tileMessage, hasAudio }) => ({
-        id,
-        title,
-        phase,
-        message: tileMessage,
-        hasAudio,
+      status.tiles = this.tiles.map((tile) => ({
+        id: tile.id,
+        title: titleOf(tile),
+        phase: tile.phase,
+        message: tile.message,
+        hasAudio: tile.hasAudio,
       }));
       if (this.expandedTileID) status.expandedTileID = this.expandedTileID;
     }

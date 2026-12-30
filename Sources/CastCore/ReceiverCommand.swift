@@ -25,6 +25,123 @@ public struct ReceiverSubtitle: Codable, Equatable, Sendable, CustomStringConver
         return try? SubtitleTrack(url: url, language: language, label: label, format: resolvedFormat)
     }
 
+    /// Zero-allocation equivalent of `subtitleTrack != nil` used on command validation hot paths.
+    public var isValid: Bool {
+        SafeURL.isNetworkMedia(url)
+            && Self.hasSupportedFormat(format, url: url)
+            && Self.isValidLanguageTag(language)
+            && Self.isValidLabel(label)
+    }
+
+    private static func hasSupportedFormat(_ format: String?, url: URL) -> Bool {
+        if let format, format == "vtt" || format == "srt" {
+            return true
+        }
+        let ext = url.pathExtension
+        let utf8 = ext.utf8
+        guard utf8.count == 3 else { return false }
+        var iterator = utf8.makeIterator()
+        guard let b0 = iterator.next(), let b1 = iterator.next(), let b2 = iterator.next() else {
+            return false
+        }
+        let c0 = b0 | 0x20
+        let c1 = b1 | 0x20
+        let c2 = b2 | 0x20
+        return (c0 == 0x76 && c1 == 0x74 && c2 == 0x74) // vtt
+            || (c0 == 0x73 && c1 == 0x72 && c2 == 0x74) // srt
+    }
+
+    private static func trimmedScalarRange(of raw: String) -> Range<String.Index> {
+        let scalars = raw.unicodeScalars
+        var start = scalars.startIndex
+        let endLimit = scalars.endIndex
+        while start < endLimit {
+            let scalar = scalars[start]
+            if scalar.value < 0x80 {
+                let byte = UInt8(scalar.value)
+                if byte == 0x20 || (byte >= 0x09 && byte <= 0x0D) {
+                    start = scalars.index(after: start)
+                    continue
+                }
+                break
+            }
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                start = scalars.index(after: start)
+                continue
+            }
+            break
+        }
+        var end = endLimit
+        while end > start {
+            let prev = scalars.index(before: end)
+            let scalar = scalars[prev]
+            if scalar.value < 0x80 {
+                let byte = UInt8(scalar.value)
+                if byte == 0x20 || (byte >= 0x09 && byte <= 0x0D) {
+                    end = prev
+                    continue
+                }
+                break
+            }
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                end = prev
+                continue
+            }
+            break
+        }
+        return start..<end
+    }
+
+    private static func isValidLanguageTag(_ raw: String) -> Bool {
+        let range = trimmedScalarRange(of: raw)
+        let utf8 = raw.utf8[range]
+        guard !utf8.isEmpty, utf8.count <= SubtitleTrack.maxLanguageTagBytes else { return false }
+
+        var isPrimary = true
+        var subtagLength = 0
+        for byte in utf8 {
+            if byte == 0x2D { // '-'
+                if isPrimary {
+                    guard (2...3).contains(subtagLength) else { return false }
+                    isPrimary = false
+                } else {
+                    guard (1...8).contains(subtagLength) else { return false }
+                }
+                subtagLength = 0
+                continue
+            }
+            let isLetter = (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A)
+            if isPrimary {
+                guard isLetter else { return false }
+            } else {
+                let isDigit = byte >= 0x30 && byte <= 0x39
+                guard isLetter || isDigit else { return false }
+            }
+            subtagLength += 1
+        }
+        if isPrimary {
+            return (2...3).contains(subtagLength)
+        }
+        return (1...8).contains(subtagLength)
+    }
+
+    private static func isValidLabel(_ raw: String) -> Bool {
+        let range = trimmedScalarRange(of: raw)
+        let utf8 = raw.utf8[range]
+        guard !utf8.isEmpty, utf8.count <= SubtitleTrack.maxLabelBytes else { return false }
+        var hasNonASCII = false
+        for byte in utf8 {
+            if byte < 0x20 || byte == 0x7F { return false }
+            if byte >= 0x80 { hasNonASCII = true }
+        }
+        if hasNonASCII {
+            for scalar in raw.unicodeScalars[range] {
+                if scalar.properties.generalCategory == .control { return false }
+            }
+        }
+        return true
+    }
+
     public var description: String { "\(SafeURL.display(url)) [\(format ?? "auto"), \(language)]" }
     public var debugDescription: String { description }
 }
@@ -233,7 +350,7 @@ public enum ReceiverCommand: Codable, Equatable, Sendable, CustomStringConvertib
             SafeURL.isNetworkMedia(url)
                 && title.utf8.count <= 2048
                 && subtitles.count <= Self.maxSubtitles
-                && subtitles.allSatisfy { $0.subtitleTrack != nil }
+                && subtitles.allSatisfy(\.isValid)
         case .addView(let url, let title, _):
             SafeURL.isNetworkMedia(url) && title.utf8.count <= 2048
         case .seek(let value): value.isFinite && value >= 0 && value <= 31_536_000

@@ -60,6 +60,64 @@ final class ReceiverTransportTests: XCTestCase {
         XCTAssertEqual(packet.command, .seek(42))
         XCTAssertThrowsError(try ReceiverWire.encode(ReceiverPacket(status: ReceiverStatus(phase: String(repeating: "x", count: 20_000)))))
     }
+    func testSecureChannelEnablesTCPNoDelayForInteractiveControls() throws {
+        let secret = try PairingSecret()
+        let pskParams = SecureReceiverChannel.parameters(key: secret.bytes)
+        let pskTCP = try XCTUnwrap(pskParams.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options)
+        XCTAssertTrue(pskTCP.noDelay)
+        XCTAssertTrue(pskParams.includePeerToPeer)
+
+        let identity = try DeviceIdentity.load(namespace: "org.openscreen.tests.transport.nodelay")
+        let approvalParams = SecureReceiverChannel.approvalParameters(identity: identity)
+        let approvalTCP = try XCTUnwrap(approvalParams.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options)
+        XCTAssertTrue(approvalTCP.noDelay)
+        XCTAssertTrue(approvalParams.includePeerToPeer)
+    }
+
+    func testAuthenticatedLoopbackCommandBurstPreservesOrder() async throws {
+        let secret = try PairingSecret()
+        let listener = try NWListener(using: SecureReceiverChannel.parameters(key: secret.bytes), on: .any)
+        let listening = expectation(description: "Listener ready")
+        let burstDelivered = expectation(description: "All rapid seek commands delivered in order")
+        let server = ReceiverTestChannelHolder()
+        let burst = ReceiverBurstObservation()
+        let expectedPositions = (1...20).map { Double($0) * 5.0 }
+
+        listener.stateUpdateHandler = { state in if case .ready = state { listening.fulfill() } }
+        listener.newConnectionHandler = { connection in
+            Task { @MainActor in
+                let channel = SecureReceiverChannel(connection: connection)
+                server.channel = channel
+                channel.onPacket = { packet in
+                    if case .seek(let seconds) = packet.command {
+                        burst.receivedPositions.append(seconds)
+                        if burst.receivedPositions.count == expectedPositions.count {
+                            burstDelivered.fulfill()
+                            channel.cancel()
+                        }
+                    }
+                }
+                channel.start()
+            }
+        }
+        listener.start(queue: .main)
+        defer { listener.cancel(); server.channel?.cancel() }
+        await fulfillment(of: [listening], timeout: 3)
+        let port = try XCTUnwrap(listener.port)
+        let client = SecureReceiverChannel(connection: NWConnection(host: "127.0.0.1", port: port, using: SecureReceiverChannel.parameters(key: secret.bytes)))
+        client.onState = { state in
+            if state == "Connected" {
+                for position in expectedPositions {
+                    client.send(ReceiverPacket(command: .seek(position)))
+                }
+            }
+        }
+        client.start()
+        defer { client.cancel() }
+        await fulfillment(of: [burstDelivered], timeout: 5)
+        XCTAssertEqual(burst.receivedPositions, expectedPositions)
+    }
+
     func testAuthenticatedLoopbackCommandAndRevocation() async throws {
         let secret = try PairingSecret()
         let listener = try NWListener(using: SecureReceiverChannel.parameters(key: secret.bytes), on: .any)
@@ -272,4 +330,9 @@ final class ReceiverTransportTests: XCTestCase {
 private final class ReceiverRejectionObservation {
     var receivedPackets = 0
     var didAuthenticate = false
+}
+
+@MainActor
+private final class ReceiverBurstObservation {
+    var receivedPositions: [Double] = []
 }
