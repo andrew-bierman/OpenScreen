@@ -13,6 +13,8 @@ import {
 } from './protocol.mjs';
 
 export const DUPLICATE_VIEW_NOTICE = 'This exact source is already in Multiview.';
+export const CAPTIONS_FAILED_MESSAGE =
+  'The receiver could not load these captions. Choose another track or turn captions off.';
 export const REDACTED_TITLE = 'Private source';
 export const VIEW_LIMIT_NOTICE = 'Multiview supports up to four streams. Remove a stream first.';
 
@@ -64,6 +66,7 @@ export class ReceiverStateMachine {
     this.duration = null;
     this.message = null;
     this.selectedSubtitle = null;
+    this.captionMessage = null;
     this.tiles = null;
     this.expandedTileID = null;
     this.notice = null;
@@ -142,6 +145,7 @@ export class ReceiverStateMachine {
         const index = payload._0 ?? null;
         if (current && sameId(current.id, payload.itemID) && (index === null || index < current.subtitles.length)) {
           this.selectedSubtitle = index;
+          this.captionMessage = null;
           this.onEvent({ type: 'selectSubtitle', index });
         }
         break;
@@ -205,6 +209,11 @@ export class ReceiverStateMachine {
     tile.message = message;
   }
 
+  /** Reported until the viewer chooses again. Playback problems take priority in the status. */
+  captionFailed() {
+    if (this.selectedSubtitle !== null) this.captionMessage = CAPTIONS_FAILED_MESSAGE;
+  }
+
   /** Starts the next item once the current one has ended. Multiview holds the queue until it closes. */
   advanceIfEnded() {
     if (this.tiles || !this.loaded || this.phase !== RECEIVER_PHASES.ENDED) return false;
@@ -255,6 +264,7 @@ export class ReceiverStateMachine {
     this.duration = null;
     this.message = null;
     this.selectedSubtitle = this.currentItem.subtitles.length > 0 ? 0 : null;
+    this.captionMessage = null;
     this.onEvent({ type: 'load', item: this.currentItem });
   }
 
@@ -267,6 +277,7 @@ export class ReceiverStateMachine {
     this.duration = null;
     this.message = null;
     this.selectedSubtitle = null;
+    this.captionMessage = null;
     this.onEvent({ type: 'stop' });
   }
 
@@ -403,7 +414,9 @@ export class ReceiverStateMachine {
     };
 
     if (this.duration !== null && !this.tiles) status.duration = this.duration;
-    const message = this.notice ?? (this.tiles ? null : this.message);
+    // A controller that may not see private captions is not told about them either.
+    const captionMessage = redact && item?.isPrivate ? null : this.captionMessage;
+    const message = this.notice ?? (this.tiles ? null : this.message ?? captionMessage);
     if (message) status.message = message;
     if (item) {
       status.currentTitle = titleOf(item);

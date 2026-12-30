@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { SOUND_BLOCKED_MESSAGE, SOURCE_FAILED_MESSAGE, isHlsUrl } from '../media-slot.mjs';
 import { ReceiverPlayer } from '../player.mjs';
-import { DUPLICATE_VIEW_NOTICE, VIEW_LIMIT_NOTICE, generateId } from '../state-machine.mjs';
+import { CAPTIONS_FAILED_MESSAGE, DUPLICATE_VIEW_NOTICE, VIEW_LIMIT_NOTICE, generateId } from '../state-machine.mjs';
 import { isValidUuid } from '../protocol.mjs';
 import { FakeView, fakeHls, settle } from './fakes.mjs';
 
@@ -100,6 +100,22 @@ test('the first subtitle track starts selected, and item IDs match in either cas
   assert.equal(player.dispatch({ selectSubtitle: { _0: 1, itemID } }).selectedSubtitle, 1);
   assert.equal(player.dispatch({ selectSubtitle: { itemID } }).selectedSubtitle, undefined);
   assert.equal(view.selectedSubtitle, null);
+});
+
+test('a caption failure is reported until the viewer chooses again, and not to a phone that may not see it', () => {
+  const { player, video } = makePlayer();
+  const subtitles = ['en', 'es'].map((language) => ({ url: url(`${language}.srt`), language, label: language }));
+  const { currentID: itemID } = player.dispatch(load('a.mp4', { subtitles, isPrivate: true }));
+  video.ready();
+  player.reportCaptionFailure();
+  const status = player.refresh();
+  assert.deepEqual([status.phase, status.message], ['Playing', CAPTIONS_FAILED_MESSAGE]);
+  assert.equal(player.machine.snapshot({ redact: true }).message, undefined);
+  assert.equal(player.dispatch({ selectSubtitle: { _0: 1, itemID } }).message, undefined);
+  player.reportCaptionFailure();
+  assert.equal(player.dispatch({ selectSubtitle: { itemID } }).message, undefined);
+  player.reportCaptionFailure();
+  assert.equal(player.refresh().message, undefined, 'captions are off');
 });
 
 test('every Multiview tile gets its own source, and existing tiles are never reloaded', () => {

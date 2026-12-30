@@ -42,6 +42,17 @@ function serve(request, response) {
     .end(body.subarray(start, end + 1));
 }
 
+const CAPTIONS = {
+  '/en.srt': '1\r\n00:00:00,000 --> 00:20:00,000\r\n<font color="red">Fixture</font> & <i>SRT</i>\r\n',
+  '/es.vtt': 'WEBVTT\n\n00:00.000 --> 20:00.000\nSubtítulo\n',
+};
+
+/** Another origin, like the caption hosts that real pages use. */
+function serveCaptions(request, response) {
+  const body = CAPTIONS[request.url];
+  response.writeHead(body ? 200 : 404, { 'Access-Control-Allow-Origin': '*' }).end(body);
+}
+
 function startChrome() {
   fs.rmSync(profile, { recursive: true, force: true });
   const chrome = spawn(process.env.CHROME ?? 'google-chrome', [
@@ -159,6 +170,9 @@ const server = http.createServer(serve);
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const media = (name) => `${origin}/Fixtures/media/${name}`;
+const captionServer = http.createServer(serveCaptions);
+await new Promise((resolve) => captionServer.listen(0, '127.0.0.1', resolve));
+const caption = (name) => `http://127.0.0.1:${captionServer.address().port}/${name}`;
 const { chrome, port } = startChrome();
 let page;
 
@@ -184,7 +198,31 @@ try {
   await until('the page starts idle and offers Multiview', (s) => s.phase === 'Idle' && s.multiviewLimit === 4);
   assert.equal(await evaluate('Hls.isSupported()'), true, 'hls.js must pass its integrity check');
 
-  await command({ load: { _0: media('vod.m3u8'), title: 'HLS' } });
+  // The text of the cue on screen, or null when no caption is showing.
+  const shownCaption = `(() => {
+    const track = document.querySelector('#primary-video track')?.track;
+    return track?.mode === 'showing' ? track.activeCues?.[0]?.text ?? null : null;
+  })()`;
+  const untilCaption = async (what, expected) => {
+    const deadline = Date.now() + 20_000;
+    let last;
+    while (Date.now() < deadline) {
+      last = await evaluate(shownCaption);
+      if (last === expected) {
+        console.log(`ok - ${what}`);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error(`Timed out: ${what}\nLast caption: ${JSON.stringify(last)}`);
+  };
+
+  const subtitles = [
+    { url: caption('en.srt'), language: 'en', label: 'English', format: 'srt' },
+    { url: caption('es.vtt'), language: 'es', label: 'Español', format: 'vtt' },
+    { url: caption('missing.vtt'), language: 'fr', label: 'Français', format: 'vtt' },
+  ];
+  await command({ load: { _0: media('vod.m3u8'), title: 'HLS', subtitles } });
   await until('HLS plays muted while the browser blocks sound', (s) =>
     s.phase === 'Playing' && s.position > 0.5 && /blocked sound/.test(s.message));
   const click = { x: 5, y: 5, button: 'left', clickCount: 1 };
@@ -192,6 +230,21 @@ try {
   await send('Input.dispatchMouseEvent', { ...click, type: 'mouseReleased' });
   await until('a click turns sound on', (s) => s.phase === 'Playing' && !s.message);
   assert.equal(await evaluate("document.getElementById('primary-video').muted"), false);
+
+  const srtText = 'Fixture &amp; <i>SRT</i>';
+  await untilCaption('SRT captions from another origin show over HLS', srtText);
+  const { currentID: itemID } = await status();
+  await command({ selectSubtitle: { _0: 1, itemID } });
+  await untilCaption('another caption track replaces the first', 'Subtítulo');
+  await command({ selectSubtitle: { _0: 2, itemID } });
+  await until('a caption track that cannot load is reported while the video plays', (s) =>
+    s.phase === 'Playing' && /could not load these captions/.test(s.message));
+  await command({ selectSubtitle: { itemID } });
+  await until('turning captions off clears the report', (s) => !s.message && s.selectedSubtitle === undefined);
+  assert.equal(await evaluate("document.querySelectorAll('#primary-video track').length"), 0);
+  await command({ retryCurrent: {} });
+  await untilCaption('captions return when HLS is loaded again', srtText);
+  await until('HLS plays again', (s) => s.phase === 'Playing' && s.duration > 1);
 
   const { duration } = await status();
   await command({ enqueue: { _0: media('sample.mp4'), title: 'MP4' } });
@@ -217,5 +270,6 @@ try {
   await stopChrome(chrome, page?.send);
   page?.close();
   server.close();
+  captionServer.close();
   await removeProfile(profile);
 }

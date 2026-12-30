@@ -123,6 +123,8 @@ Unlabeled associated values use `"_0"`. Parameterless commands encode as `{}`.
 }
 ```
 
+`format` is `"vtt"` or `"srt"`. Without it, the file extension decides. Every receiver converts SRT the same way: [`srt-conversion.json`](../Fixtures/Protocol/srt-conversion.json) holds the expected WebVTT and errors, and `CastCoreTests` and `WebReceiver` both replay it.
+
 ### Playback & Subtitle Commands
 
 | Command | Payload Schema | Validation |
