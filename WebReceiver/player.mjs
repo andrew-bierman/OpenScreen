@@ -39,12 +39,14 @@ export class ReceiverPlayer {
 
   /** Drives stall recovery. Call about once a second. */
   tick() {
-    for (const slot of this.#slots()) slot.tick();
+    this.#primary.tick();
+    for (const slot of this.#tileSlots.values()) slot.tick();
     this.refresh();
   }
 
   unblockSound() {
-    for (const slot of this.#slots()) slot.unblockSound();
+    this.#primary.unblockSound();
+    for (const slot of this.#tileSlots.values()) slot.unblockSound();
   }
 
   refresh() {
@@ -70,10 +72,6 @@ export class ReceiverPlayer {
   #observe() {
     this.machine.observePrimary(this.#primary.observe());
     for (const [id, slot] of this.#tileSlots) this.machine.observeTile(id, slot.observe());
-  }
-
-  #slots() {
-    return [this.#primary, ...this.#tileSlots.values()];
   }
 
   #makeSlot(video) {

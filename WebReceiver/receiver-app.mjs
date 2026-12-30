@@ -1,4 +1,5 @@
 import { ReceiverBridge, isBridgeUrl } from './bridge.mjs';
+import { commandForKey, commandForTileInteraction, shouldIgnoreKeyEvent } from './controls.mjs';
 import { ReceiverPlayer } from './player.mjs';
 import { WEB_RECEIVER_CAPABILITIES } from './protocol.mjs';
 import { ReceiverSession } from './session.mjs';
@@ -6,13 +7,16 @@ import { ReceiverSession } from './session.mjs';
 const stageEl = document.getElementById('stage');
 const primaryCardEl = document.getElementById('primary-card');
 const primaryVideoEl = document.getElementById('primary-video');
+const primaryCaptionEl = primaryCardEl.querySelector('figcaption');
 const statusPhaseEl = document.getElementById('status-phase');
 const statusTitleEl = document.getElementById('status-title');
 const statusMessageEl = document.getElementById('status-message');
+const multiviewHintEl = document.getElementById('multiview-hint');
 const tileCards = new Map();
+let lastStatus = null;
 
 function setText(element, text) {
-  if (element.textContent !== text) element.textContent = text;
+  if (element && element.textContent !== text) element.textContent = text;
 }
 
 /**
@@ -25,17 +29,18 @@ const view = {
   createTile(tile) {
     const card = document.createElement('figure');
     card.className = 'card';
+    card.dataset.tileId = tile.id;
     const video = document.createElement('video');
     video.playsInline = true;
-    const title = document.createElement('figcaption');
-    card.append(video, title);
+    const caption = document.createElement('figcaption');
+    card.append(video, caption);
     stageEl.append(card);
-    tileCards.set(tile.id, card);
+    tileCards.set(tile.id, { card, caption });
     return video;
   },
 
   removeTile(id) {
-    tileCards.get(id)?.remove();
+    tileCards.get(id)?.card.remove();
     tileCards.delete(id);
   },
 
@@ -60,19 +65,28 @@ const view = {
   },
 
   render(status, tiles) {
+    lastStatus = status;
     const multiview = tiles.length > 0;
     setText(statusPhaseEl, status.phase);
+    const phaseAttr = status.phase.toLowerCase();
+    if (statusPhaseEl.dataset.phase !== phaseAttr) statusPhaseEl.dataset.phase = phaseAttr;
     setText(statusTitleEl, status.currentTitle ?? 'Ready for OpenScreen');
     setText(statusMessageEl, status.message ?? tiles.find((tile) => tile.message)?.message ?? '');
     stageEl.classList.toggle('grid', multiview && !status.expandedTileID);
+    if (multiviewHintEl) multiviewHintEl.hidden = !multiview;
     primaryVideoEl.controls = !multiview;
     primaryCardEl.hidden = multiview && !tiles.some((tile) => tile.isPrimary);
-    if (!multiview) setText(primaryCardEl.querySelector('figcaption'), '');
+    if (!multiview) {
+      delete primaryCardEl.dataset.tileId;
+      setText(primaryCaptionEl, '');
+    }
     for (const tile of tiles) {
-      const card = tile.isPrimary ? primaryCardEl : tileCards.get(tile.id);
-      card.hidden = Boolean(status.expandedTileID) && status.expandedTileID !== tile.id;
-      card.classList.toggle('has-audio', tile.hasAudio);
-      setText(card.querySelector('figcaption'), `${tile.title}${tile.hasAudio ? ' (Audio)' : ''}`);
+      const entry = tile.isPrimary ? { card: primaryCardEl, caption: primaryCaptionEl } : tileCards.get(tile.id);
+      if (!entry) continue;
+      if (tile.isPrimary && primaryCardEl.dataset.tileId !== tile.id) primaryCardEl.dataset.tileId = tile.id;
+      entry.card.hidden = Boolean(status.expandedTileID) && status.expandedTileID !== tile.id;
+      entry.card.classList.toggle('has-audio', tile.hasAudio);
+      setText(entry.caption, `${tile.title}${tile.hasAudio ? ' (Audio)' : ''}`);
     }
   },
 };
@@ -97,6 +111,24 @@ if (wsUrl && isBridgeUrl(wsUrl)) {
 }
 
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => player.unblockSound());
+
+for (const action of ['click', 'dblclick']) {
+  stageEl.addEventListener(action, (event) => {
+    const card = event.target?.closest?.('.card');
+    const tileID = card?.dataset?.tileId;
+    const command = commandForTileInteraction(tileID, lastStatus, action);
+    if (command) session.executeLocal(command);
+  });
+}
+
+addEventListener('keydown', (event) => {
+  if (shouldIgnoreKeyEvent(event, lastStatus)) return;
+  const command = commandForKey(event.key, lastStatus);
+  if (!command) return;
+  event.preventDefault();
+  session.executeLocal(command);
+});
+
 setInterval(() => player.tick(), 1_000);
 
 globalThis.__openscreenReceiver = {

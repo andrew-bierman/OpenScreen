@@ -278,3 +278,23 @@ test('recognizes HLS addresses by path', () => {
   assert.ok(isHlsUrl('https://a.example/x/master.M3U8?token=1'));
   assert.equal(isHlsUrl('https://a.example/x.m3u8x/video.mp4'), false);
 });
+
+test('re-focusing the active audio tile does not replay its video element', () => {
+  const { player, video } = makePlayer();
+  player.dispatch(load('main.mp4'));
+  video.ready();
+  const status = player.dispatch(addView('one.mp4'));
+  let playCalls = 0;
+  const originalPlay = video.play.bind(video);
+  video.play = (...args) => {
+    playCalls += 1;
+    return originalPlay(...args);
+  };
+  player.dispatch({ focusAudio: { _0: status.tiles[0].id } });
+  assert.equal(playCalls, 0);
+  player.dispatch({ focusAudio: { _0: status.tiles[1].id } });
+  assert.equal(video.muted, true);
+  player.dispatch({ focusAudio: { _0: status.tiles[0].id } });
+  assert.equal(video.muted, false);
+  assert.equal(playCalls, 1);
+});
