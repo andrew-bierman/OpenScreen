@@ -1,7 +1,15 @@
 import XCTest
 import AVFoundation
 import CastCore
+import Observation
 @testable import OpenScreenTV
+
+private final class ObservationFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var triggered = false
+    func mark() { lock.withLock { triggered = true } }
+    var isTriggered: Bool { lock.withLock { triggered } }
+}
 
 @MainActor
 final class MultiviewTests: XCTestCase {
@@ -598,5 +606,34 @@ final class MultiviewTests: XCTestCase {
         XCTAssertFalse(playback.hasPendingResumeChecks)
         playback.restoreGrid()
         XCTAssertFalse(playback.hasPendingResumeChecks)
+    }
+
+    func testInactiveExitEmitsNoObservationInvalidationsAndPrivateTileIDsTracksPrivateStreams() throws {
+        let playback = MultiviewPlayback()
+        defer { playback.exit(preservingQueuePlayer: false) }
+
+        let flag = ObservationFlag()
+        withObservationTracking {
+            _ = playback.tiles.count
+            _ = playback.audioFocusID
+            _ = playback.expandedTileID
+            _ = playback.notice
+            _ = playback.isUserPaused
+        } onChange: {
+            flag.mark()
+        }
+
+        playback.exit(preservingQueuePlayer: false)
+        XCTAssertFalse(flag.isTriggered, "Inactive multiview exit must not trigger redundant @Observable invalidations")
+        XCTAssertTrue(playback.privateTileIDs.isEmpty)
+
+        playback.add(url: try source("pub-1"), title: "Public 1", isPrivate: false, primary: nil)
+        XCTAssertTrue(playback.privateTileIDs.isEmpty)
+        playback.add(url: try source("priv-1"), title: "Private 1", isPrivate: true, primary: nil)
+        XCTAssertEqual(playback.privateTileIDs, Set([playback.tiles[1].id]))
+
+        playback.exit(preservingQueuePlayer: false)
+        XCTAssertTrue(playback.tiles.isEmpty)
+        XCTAssertTrue(playback.privateTileIDs.isEmpty)
     }
 }
