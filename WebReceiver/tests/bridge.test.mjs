@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { ReceiverBridge, isBridgeUrl } from '../bridge.mjs';
+import { WIRE_MAX_BYTES, utf8ByteLength } from '../protocol.mjs';
+import { FakeSocket } from './fakes.mjs';
+
+function makeBridge() {
+  const sockets = [];
+  const timers = [];
+  const time = { now: 0 };
+  const commands = [];
+  const state = { status: { phase: 'Idle', position: 0, queueCount: 0 } };
+  const bridge = new ReceiverBridge('ws://127.0.0.1:9000', {
+    capabilities: { family: 'webReceiver' },
+    dispatch: (command) => {
+      commands.push(command);
+      bridge.publish(state.status); // The player reports every refresh, including this one.
+      return state.status;
+    },
+    getStatus: () => state.status,
+    createSocket: () => sockets[sockets.push(new FakeSocket()) - 1],
+    setTimeout: (callback, delay) => timers.push({ callback, delay }),
+    clearTimeout: () => {},
+    clock: () => time.now,
+    random: () => 1,
+  });
+  bridge.connect();
+  return { bridge, sockets, timers, time, commands, state };
+}
+
+test('announces itself, then answers each valid command exactly once', () => {
+  const { sockets, commands } = makeBridge();
+  sockets[0].open();
+  assert.deepEqual(sockets[0].sent, [
+    { capabilities: { family: 'webReceiver' }, status: { phase: 'Idle', position: 0, queueCount: 0 } },
+  ]);
+  sockets[0].receive({ command: { status: {} } });
+  assert.equal(sockets[0].sent.length, 2);
+  assert.deepEqual(commands, [{ status: {} }]);
+});
+
+test('ignores malformed, invalid and oversized messages', () => {
+  const { sockets, commands } = makeBridge();
+  sockets[0].open();
+  for (const message of ['{', 'null', '[]', '{}', '{"command":{"seek":{"_0":-1}}}', ' '.repeat(WIRE_MAX_BYTES + 1)]) {
+    sockets[0].receive(message);
+  }
+  assert.deepEqual(commands, []);
+  assert.equal(sockets[0].sent.length, 1);
+});
+
+test('pushes phase changes at once and the playhead once a second', () => {
+  const { bridge, sockets, time } = makeBridge();
+  bridge.publish({ phase: 'Loading', position: 0 });
+  assert.equal(sockets[0].sent.length, 0, 'nothing is sent before the link opens');
+  sockets[0].open();
+  bridge.publish({ phase: 'Playing', position: 1 });
+  bridge.publish({ phase: 'Playing', position: 1.25 });
+  time.now = 1_000;
+  bridge.publish({ phase: 'Playing', position: 2 });
+  time.now = 5_000;
+  bridge.publish({ phase: 'Playing', position: 2 });
+  bridge.publish({ phase: 'Paused', position: 2 });
+  assert.deepEqual(
+    sockets[0].sent.slice(1).map(({ status }) => [status.phase, status.position]),
+    [['Playing', 1], ['Playing', 2], ['Paused', 2]],
+  );
+});
+
+test('shrinks a status that is too large to send', () => {
+  const { bridge, sockets } = makeBridge();
+  sockets[0].open();
+  bridge.publish({ phase: 'Playing', position: 0, currentTitle: '🎬'.repeat(WIRE_MAX_BYTES) });
+  assert.ok(utf8ByteLength(JSON.stringify(sockets[0].sent[1])) <= WIRE_MAX_BYTES);
+});
+
+test('backs off while the link fails and starts over after a stable one', () => {
+  const { bridge, sockets, timers, time, state } = makeBridge();
+  for (const expected of [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]) {
+    sockets.at(-1).drop();
+    assert.equal(timers.at(-1).delay, expected);
+    timers.at(-1).callback();
+  }
+  // Opening is not enough to count as stable.
+  sockets.at(-1).open();
+  sockets.at(-1).drop();
+  assert.equal(timers.at(-1).delay, 30_000);
+
+  bridge.reconnectNow();
+  state.status = { phase: 'Playing', position: 40, queueCount: 1 };
+  sockets.at(-1).open();
+  assert.equal(sockets.at(-1).sent[0].status.position, 40, 'a new link starts with the present state');
+  time.now += 10_000;
+  sockets.at(-1).drop();
+  assert.equal(timers.at(-1).delay, 1_000);
+});
+
+test('stays closed once closed, and accepts only WebSocket addresses', () => {
+  const { bridge, sockets } = makeBridge();
+  bridge.close();
+  sockets[0].drop();
+  bridge.connect();
+  assert.equal(sockets.length, 1);
+  assert.ok(isBridgeUrl('wss://bridge.example/tv'));
+  assert.equal(isBridgeUrl('https://bridge.example'), false);
+  assert.equal(isBridgeUrl('nonsense'), false);
+});

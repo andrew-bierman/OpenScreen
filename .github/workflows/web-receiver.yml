@@ -6,11 +6,13 @@ on:
     paths:
       - 'WebReceiver/**'
       - 'Fixtures/Protocol/**'
+      - 'Fixtures/media/**'
       - '.github/workflows/web-receiver.yml'
   pull_request:
     paths:
       - 'WebReceiver/**'
       - 'Fixtures/Protocol/**'
+      - 'Fixtures/media/**'
       - '.github/workflows/web-receiver.yml'
   workflow_dispatch:
 
@@ -32,3 +34,5 @@ jobs:
           node-version: '22'
       - name: Run WebReceiver protocol unit tests
         run: node --test 'WebReceiver/**/*.test.mjs'
+      - name: Play real media in Chrome
+        run: node WebReceiver/tests/browser-smoke.mjs
