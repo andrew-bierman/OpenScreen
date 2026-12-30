@@ -36,23 +36,39 @@ public struct HLSQualitySelection: Equatable, Sendable {
 
 public enum PlaybackQualityPolicy: Sendable {
     public static func orderedVariants(_ variants: [HLSVariant]) -> [HLSVariant] {
+        guard !variants.isEmpty else { return [] }
+        if variants.count == 1 {
+            return SafeURL.isNetworkMedia(variants[0].url) ? variants : []
+        }
         var seen: Set<String> = []
-        let filtered = variants.filter { variant in
-            SafeURL.isNetworkMedia(variant.url) && seen.insert(variant.id).inserted
-        }
-        return filtered.sorted { lhs, rhs in
-            let lhsHeight = normalizedMetric(lhs.height)
-            let rhsHeight = normalizedMetric(rhs.height)
-            if lhsHeight != rhsHeight {
-                return lhsHeight > rhsHeight
+        seen.reserveCapacity(variants.count)
+        var filtered: [HLSVariant] = []
+        filtered.reserveCapacity(variants.count)
+        var isAlreadySorted = true
+        var previous: HLSVariant?
+        for variant in variants {
+            guard SafeURL.isNetworkMedia(variant.url), seen.insert(variant.id).inserted else { continue }
+            if let previous, !isStrictlyBefore(previous, variant) {
+                isAlreadySorted = false
             }
-            let lhsBandwidth = normalizedMetric(lhs.bandwidth)
-            let rhsBandwidth = normalizedMetric(rhs.bandwidth)
-            if lhsBandwidth != rhsBandwidth {
-                return lhsBandwidth > rhsBandwidth
-            }
-            return lhs.id < rhs.id
+            filtered.append(variant)
+            previous = variant
         }
+        return isAlreadySorted ? filtered : filtered.sorted(by: isStrictlyBefore)
+    }
+
+    private static func isStrictlyBefore(_ lhs: HLSVariant, _ rhs: HLSVariant) -> Bool {
+        let lhsHeight = normalizedMetric(lhs.height)
+        let rhsHeight = normalizedMetric(rhs.height)
+        if lhsHeight != rhsHeight {
+            return lhsHeight > rhsHeight
+        }
+        let lhsBandwidth = normalizedMetric(lhs.bandwidth)
+        let rhsBandwidth = normalizedMetric(rhs.bandwidth)
+        if lhsBandwidth != rhsBandwidth {
+            return lhsBandwidth > rhsBandwidth
+        }
+        return lhs.id < rhs.id
     }
 
     public static func selectVariant(from variants: [HLSVariant], preference: HLSQualityPreference) -> HLSQualitySelection? {
@@ -84,10 +100,15 @@ public enum PlaybackQualityPolicy: Sendable {
             }) {
                 return HLSQualitySelection(variant: match, preference: preference, isFallback: false)
             }
-            let fallback = ordered
-                .filter { ($0.bandwidth ?? 0) > 0 }
-                .min { ($0.bandwidth ?? 0) < ($1.bandwidth ?? 0) } ?? lowest
-            return HLSQualitySelection(variant: fallback, preference: preference, isFallback: true)
+            var fallback: HLSVariant?
+            for variant in ordered {
+                guard let bandwidth = variant.bandwidth, bandwidth > 0 else { continue }
+                if let current = fallback, let currentBandwidth = current.bandwidth, bandwidth >= currentBandwidth {
+                    continue
+                }
+                fallback = variant
+            }
+            return HLSQualitySelection(variant: fallback ?? lowest, preference: preference, isFallback: true)
 
         case .exact(let variantID):
             if let match = ordered.first(where: { $0.id == variantID }) {

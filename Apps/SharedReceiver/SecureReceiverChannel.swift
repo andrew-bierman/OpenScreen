@@ -1,7 +1,6 @@
 import Foundation
 import Network
 import Security
-import CryptoKit
 
 @MainActor
 final class SecureReceiverChannel {
@@ -24,6 +23,8 @@ final class SecureReceiverChannel {
         parameters.includePeerToPeer = true
         return parameters
     }
+    nonisolated private static let verificationQueue = DispatchQueue(label: "OpenScreen.certificate-verification")
+
     /// Unknown certificates establish encrypted first-use transport only. Application approval
     /// must authorize commands; a saved pin is checked before a remembered connection opens.
     static func approvalParameters(identity: DeviceIdentity, expectedPeerFingerprint: String? = nil) -> NWParameters {
@@ -37,7 +38,7 @@ final class SecureReceiverChannel {
         sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { @Sendable metadata, _, complete in
             guard let actual = certificateFingerprint(metadata) else { complete(false); return }
             complete(expectedPeerFingerprint == nil || expectedPeerFingerprint == actual)
-        }, DispatchQueue(label: "OpenScreen.certificate-verification"))
+        }, verificationQueue)
         let parameters = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
         parameters.includePeerToPeer = true
         return parameters
@@ -49,7 +50,7 @@ final class SecureReceiverChannel {
             guard fingerprint == nil else { return }
             let reference = sec_certificate_copy_ref(certificate).takeRetainedValue()
             let bytes = SecCertificateCopyData(reference) as Data
-            fingerprint = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+            fingerprint = DeviceIdentity.sha256Hex(bytes)
         }
         return fingerprint
     }
