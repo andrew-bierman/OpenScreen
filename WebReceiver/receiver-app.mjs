@@ -1,6 +1,7 @@
 import { ReceiverBridge, isBridgeUrl } from './bridge.mjs';
 import { ReceiverPlayer } from './player.mjs';
 import { WEB_RECEIVER_CAPABILITIES } from './protocol.mjs';
+import { ReceiverSession } from './session.mjs';
 
 const stageEl = document.getElementById('stage');
 const primaryCardEl = document.getElementById('primary-card');
@@ -77,14 +78,20 @@ const view = {
 };
 
 let bridge = null;
-const player = new ReceiverPlayer(view, { onStatus: (status) => bridge?.publish(status) });
+const player = new ReceiverPlayer(view, {
+  onStatus: (status) => bridge?.publish(status),
+  onAdvance: () => session.advanceRevision(),
+});
+const session = new ReceiverSession(player);
 
 const wsUrl = new URLSearchParams(location.search).get('ws');
 if (wsUrl && isBridgeUrl(wsUrl)) {
   bridge = new ReceiverBridge(wsUrl, {
     capabilities: WEB_RECEIVER_CAPABILITIES,
-    dispatch: (command) => player.dispatch(command),
-    getStatus: () => player.refresh(),
+    execute: (command, controllerID, metadata) => session.execute(command, controllerID, metadata),
+    getStatus: (controllerID) =>
+      player.machine.snapshot({ redact: controllerID === null || controllerID !== session.ownerID }),
+    onDisconnect: (controllerID) => session.controllerDisconnected(controllerID),
   });
   addEventListener('online', () => bridge.reconnectNow());
 }
@@ -94,7 +101,7 @@ setInterval(() => player.tick(), 1_000);
 
 globalThis.__openscreenReceiver = {
   capabilities: WEB_RECEIVER_CAPABILITIES,
-  dispatchCommand: (command) => player.dispatch(command),
+  dispatchCommand: (command) => session.executeLocal(command),
   getStatus: () => player.refresh(),
 };
 

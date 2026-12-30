@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ReceiverBridge, isBridgeUrl } from '../bridge.mjs';
+import { ReceiverBridge, UNNAMED_CONTROLLER, isBridgeUrl } from '../bridge.mjs';
 import { WIRE_MAX_BYTES, utf8ByteLength } from '../protocol.mjs';
 import { FakeSocket } from './fakes.mjs';
 
@@ -10,15 +10,17 @@ function makeBridge() {
   const timers = [];
   const time = { now: 0 };
   const commands = [];
+  const disconnected = [];
   const state = { status: { phase: 'Idle', position: 0, queueCount: 0 } };
   const bridge = new ReceiverBridge('ws://127.0.0.1:9000', {
     capabilities: { family: 'webReceiver' },
-    dispatch: (command) => {
-      commands.push(command);
+    execute: (command, controllerID, metadata) => {
+      commands.push({ command, controllerID, metadata });
       bridge.publish(state.status); // The player reports every refresh, including this one.
-      return state.status;
+      return { outcome: { applied: {} } };
     },
-    getStatus: () => state.status,
+    getStatus: (controllerID) => ({ ...state.status, viewer: controllerID }),
+    onDisconnect: (controllerID) => disconnected.push(controllerID),
     createSocket: () => sockets[sockets.push(new FakeSocket()) - 1],
     setTimeout: (callback, delay) => timers.push({ callback, delay }),
     clearTimeout: () => {},
@@ -26,24 +28,28 @@ function makeBridge() {
     random: () => 1,
   });
   bridge.connect();
-  return { bridge, sockets, timers, time, commands, state };
+  return { bridge, sockets, timers, time, commands, disconnected, state };
 }
 
 test('announces itself, then answers each valid command exactly once', () => {
   const { sockets, commands } = makeBridge();
   sockets[0].open();
   assert.deepEqual(sockets[0].sent, [
-    { capabilities: { family: 'webReceiver' }, status: { phase: 'Idle', position: 0, queueCount: 0 } },
+    { capabilities: { family: 'webReceiver' }, status: { phase: 'Idle', position: 0, queueCount: 0, viewer: null } },
   ]);
   sockets[0].receive({ command: { status: {} } });
   assert.equal(sockets[0].sent.length, 2);
-  assert.deepEqual(commands, [{ status: {} }]);
+  assert.deepEqual(sockets[0].sent[1].sessionResponse, { outcome: { applied: {} } });
+  assert.equal('controllerID' in sockets[0].sent[1], false);
+  assert.deepEqual(commands, [{ command: { status: {} }, controllerID: UNNAMED_CONTROLLER, metadata: null }]);
 });
 
 test('ignores malformed, invalid and oversized messages', () => {
   const { sockets, commands } = makeBridge();
   sockets[0].open();
-  for (const message of ['{', 'null', '[]', '{}', '{"command":{"seek":{"_0":-1}}}', ' '.repeat(WIRE_MAX_BYTES + 1)]) {
+  for (const message of ['{', 'null', '[]', '{}', '{"command":{"seek":{"_0":-1}}}',
+    '{"command":{"play":{}},"sessionCommand":{"sessionID":"text","takeover":false}}',
+    '{"command":{"play":{}},"controllerID":""}', ' '.repeat(WIRE_MAX_BYTES + 1)]) {
     sockets[0].receive(message);
   }
   assert.deepEqual(commands, []);
@@ -51,10 +57,15 @@ test('ignores malformed, invalid and oversized messages', () => {
 });
 
 test('pushes phase changes at once and the playhead once a second', () => {
-  const { bridge, sockets, time } = makeBridge();
+  const { bridge, sockets, time, state } = makeBridge();
   bridge.publish({ phase: 'Loading', position: 0 });
   assert.equal(sockets[0].sent.length, 0, 'nothing is sent before the link opens');
   sockets[0].open();
+  const publish = bridge.publish.bind(bridge);
+  bridge.publish = (status) => {
+    state.status = status;
+    publish(status);
+  };
   bridge.publish({ phase: 'Playing', position: 1 });
   bridge.publish({ phase: 'Playing', position: 1.25 });
   time.now = 1_000;
@@ -69,9 +80,10 @@ test('pushes phase changes at once and the playhead once a second', () => {
 });
 
 test('shrinks a status that is too large to send', () => {
-  const { bridge, sockets } = makeBridge();
+  const { bridge, sockets, state } = makeBridge();
   sockets[0].open();
-  bridge.publish({ phase: 'Playing', position: 0, currentTitle: '🎬'.repeat(WIRE_MAX_BYTES) });
+  state.status = { phase: 'Playing', position: 0, currentTitle: '🎬'.repeat(WIRE_MAX_BYTES) };
+  bridge.publish(state.status);
   assert.ok(utf8ByteLength(JSON.stringify(sockets[0].sent[1])) <= WIRE_MAX_BYTES);
 });
 
@@ -105,4 +117,29 @@ test('stays closed once closed, and accepts only WebSocket addresses', () => {
   assert.ok(isBridgeUrl('wss://bridge.example/tv'));
   assert.equal(isBridgeUrl('https://bridge.example'), false);
   assert.equal(isBridgeUrl('nonsense'), false);
+});
+
+test('gives each named controller its own view and reports when one leaves', () => {
+  const { bridge, sockets, commands, disconnected, state } = makeBridge();
+  const [socket] = sockets;
+  socket.open();
+  socket.receive({ controllerID: 'a', command: { status: {} } });
+  socket.sent.length = 0;
+  state.status = { phase: 'Playing', position: 3 };
+  socket.receive({ controllerID: 'b', command: { play: {} } });
+  assert.deepEqual(commands.map(({ controllerID }) => controllerID), ['a', 'b']);
+  assert.deepEqual(
+    socket.sent.map(({ controllerID, status, sessionResponse }) => [controllerID, status.viewer, Boolean(sessionResponse)]),
+    [['b', 'b', true], ['a', 'a', false]],
+    'the sender gets the reply and the other controller gets the change',
+  );
+
+  socket.receive({ controllerID: 'a', disconnected: true });
+  socket.receive({ controllerID: 'a', disconnected: true });
+  assert.deepEqual(disconnected, ['a']);
+  socket.sent.length = 0;
+  bridge.publish({ phase: 'Paused', position: 3 });
+  assert.deepEqual(socket.sent.map(({ controllerID }) => controllerID), ['b']);
+  socket.drop();
+  assert.deepEqual(disconnected, ['a', 'b'], 'a lost link disconnects everyone on it');
 });
