@@ -35,8 +35,9 @@ jobs:
   core:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.apple != 'false' && (toJSON(github.event.repository.private) == 'false' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch')) }}
-    runs-on: macos-latest
-    timeout-minutes: 20
+    # Same-repository runs use the Mac mini; fork pull requests stay on GitHub's Macs.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macmini"]') || 'macos-latest' }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: swift test --scratch-path .build

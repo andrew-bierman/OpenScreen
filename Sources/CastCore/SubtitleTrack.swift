@@ -154,8 +154,6 @@ public enum SubtitleConverter {
             }
         }
 
-        // Fast path: if `seconds` is before the first cue (and cues are chronological), check
-        // only when unsorted; otherwise return nil immediately.
         var match: String?
         if lo > 0 {
             var idx = lo - 1
@@ -163,22 +161,19 @@ public enum SubtitleConverter {
                 let cue = cues[idx]
                 if seconds >= cue.startSeconds && seconds <= cue.endSeconds {
                     match = cue.text
-                } else if match != nil && idx > 0 && cues[idx - 1].endSeconds < cue.startSeconds {
-                    break
-                }
-                if match == nil && cue.endSeconds < seconds && idx == lo - 1 {
-                    // Common case: we landed in a gap between non-overlapping cues.
-                    // Keep scanning only if an earlier cue could still span past `cue.endSeconds`.
-                    var hasOverlap = false
+                } else if cue.endSeconds < seconds {
+                    // Common case: contiguous or non-overlapping earlier cues end before `seconds`.
+                    // Keep scanning only if an earlier cue within the overlap probe window still spans `seconds`.
+                    var hasSpanningEarlier = false
                     var probe = idx - 1
                     while probe >= 0 && idx - probe <= 8 {
                         if cues[probe].endSeconds >= seconds {
-                            hasOverlap = true
+                            hasSpanningEarlier = true
                             break
                         }
                         probe -= 1
                     }
-                    if !hasOverlap { return nil }
+                    if !hasSpanningEarlier { break }
                 }
                 idx -= 1
             }
@@ -186,9 +181,60 @@ public enum SubtitleConverter {
         return match
     }
 
+    private static let nonCueKeywords = ["WEBVTT", "NOTE", "STYLE", "REGION"]
+
+    private static func forEachLine(in source: Substring, _ body: (Substring) throws -> Void) rethrows {
+        let utf8 = source.utf8
+        var lineStart = utf8.startIndex
+        var cursor = lineStart
+        let end = utf8.endIndex
+        while cursor < end {
+            let byte = utf8[cursor]
+            if byte == 0x0A || byte == 0x0D { // '\n' or '\r'
+                try body(source[lineStart..<cursor])
+                utf8.formIndex(after: &cursor)
+                if byte == 0x0D, cursor < end, utf8[cursor] == 0x0A {
+                    utf8.formIndex(after: &cursor)
+                }
+                lineStart = cursor
+            } else {
+                utf8.formIndex(after: &cursor)
+            }
+        }
+        try body(source[lineStart..<end])
+    }
+
+    private static func isBlankASCIILine(_ line: Substring) -> Bool {
+        for byte in line.utf8 where byte != 0x20 && byte != 0x09 {
+            return false
+        }
+        return true
+    }
+
+    private static func isASCIIDigitsOnly(_ line: Substring) -> Bool {
+        guard !line.isEmpty else { return false }
+        for byte in line.utf8 where byte < 48 || byte > 57 {
+            return false
+        }
+        return true
+    }
+
+    private static func hasDisallowedSRTControl(_ line: Substring) -> Bool {
+        for byte in line.utf8 {
+            if (byte < 0x20 && byte != 0x09) || byte == 0x7F {
+                return true
+            }
+            if byte >= 0x80 {
+                return line.unicodeScalars.contains { $0 != "\t" && $0.properties.generalCategory == .control }
+            }
+        }
+        return false
+    }
+
     public static func parseWebVTTCues(_ vtt: String) -> [SubtitleCue] {
         let source = vtt.hasPrefix("\u{FEFF}") ? vtt.dropFirst() : Substring(vtt)
         var current: [Substring] = []
+        current.reserveCapacity(4)
         var cues: [SubtitleCue] = []
 
         func flushBlock() {
@@ -204,13 +250,21 @@ public enum SubtitleConverter {
             else {
                 return
             }
-            let payloadLines = current[(cursor + 1)...].map { stripWebVTTTags($0) }.filter { !$0.isEmpty }
-            guard !payloadLines.isEmpty else { return }
-            cues.append(SubtitleCue(startSeconds: startSeconds, endSeconds: endSeconds, text: payloadLines.joined(separator: "\n")))
+            var text = ""
+            var hasPayload = false
+            for offset in (cursor + 1)..<current.count {
+                let stripped = stripWebVTTTags(current[offset])
+                guard !stripped.isEmpty else { continue }
+                if hasPayload { text.append("\n") }
+                text.append(stripped)
+                hasPayload = true
+            }
+            guard hasPayload else { return }
+            cues.append(SubtitleCue(startSeconds: startSeconds, endSeconds: endSeconds, text: text))
         }
 
-        for line in source.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }) {
-            if line.allSatisfy(\.isASCIIWhitespace) {
+        forEachLine(in: source) { line in
+            if isBlankASCIILine(line) {
                 if !current.isEmpty { flushBlock() }
             } else {
                 current.append(line)
@@ -223,9 +277,10 @@ public enum SubtitleConverter {
     /// The header, comment, style and region blocks. The keyword must stand alone or be followed by
     /// a space or tab, so a cue whose identifier merely starts with one ("NOTE1") is still a cue.
     private static func isNonCueBlockStart(_ line: Substring) -> Bool {
-        for keyword in ["WEBVTT", "NOTE", "STYLE", "REGION"] where line.hasPrefix(keyword) {
-            guard let next = line.dropFirst(keyword.count).first else { return true }
-            return next.isASCIIWhitespace
+        for keyword in nonCueKeywords where line.hasPrefix(keyword) {
+            let tail = line.utf8.dropFirst(keyword.utf8.count)
+            guard let nextByte = tail.first else { return true }
+            return nextByte == 0x20 || nextByte == 0x09
         }
         return false
     }
@@ -234,7 +289,12 @@ public enum SubtitleConverter {
         guard let arrowRange = line.range(of: "-->") else { return nil }
         let startRaw = line[..<arrowRange.lowerBound].trimmingASCIIWhitespace()
         let endAndSettings = line[arrowRange.upperBound...].trimmingASCIIWhitespace()
-        let endRaw = endAndSettings.split(maxSplits: 1, whereSeparator: \.isASCIIWhitespace).first ?? endAndSettings
+        let endRaw: Substring
+        if let spaceIdx = endAndSettings.utf8.firstIndex(where: { $0 == 0x20 || $0 == 0x09 }) {
+            endRaw = endAndSettings[..<spaceIdx]
+        } else {
+            endRaw = endAndSettings
+        }
         guard let start = parseWebVTTTimestamp(startRaw),
               let end = parseWebVTTTimestamp(endRaw),
               start <= end
@@ -242,50 +302,170 @@ public enum SubtitleConverter {
         return (start, end)
     }
 
+    private static func parseASCIIInt(
+        _ utf8: Substring.UTF8View,
+        from start: String.Index,
+        to end: String.Index,
+        minDigits: Int,
+        maxDigits: Int
+    ) -> Int? {
+        var value = 0
+        var count = 0
+        var cursor = start
+        while cursor < end {
+            let byte = utf8[cursor]
+            guard byte >= 48 && byte <= 57 else { return nil }
+            count += 1
+            if count > maxDigits { return nil }
+            value = value * 10 + Int(byte &- 48)
+            utf8.formIndex(after: &cursor)
+        }
+        guard count >= minDigits else { return nil }
+        return value
+    }
+
     private static func parseWebVTTTimestamp(_ raw: Substring) -> Double? {
-        guard let dotIndex = raw.firstIndex(where: { $0 == "." || $0 == "," }) else { return nil }
-        let hmsPart = raw[..<dotIndex]
-        let msPart = raw[raw.index(after: dotIndex)...]
-        guard msPart.count == 3, msPart.allSatisfy(\.isASCIINumber), let millis = Int(msPart) else { return nil }
-        let parts = hmsPart.split(separator: ":", omittingEmptySubsequences: false)
+        let utf8 = raw.utf8
+        guard let dotIndex = utf8.firstIndex(where: { $0 == 0x2E || $0 == 0x2C }) else { return nil }
+        let msStart = utf8.index(after: dotIndex)
+        guard let millis = parseASCIIInt(utf8, from: msStart, to: utf8.endIndex, minDigits: 3, maxDigits: 3) else {
+            return nil
+        }
+
+        var firstColon: String.Index?
+        var secondColon: String.Index?
+        var cursor = utf8.startIndex
+        while cursor < dotIndex {
+            if utf8[cursor] == 0x3A { // ':'
+                if firstColon == nil {
+                    firstColon = cursor
+                } else if secondColon == nil {
+                    secondColon = cursor
+                } else {
+                    return nil
+                }
+            }
+            utf8.formIndex(after: &cursor)
+        }
+
         let hours: Int
-        let minutesPart: Substring
-        let secondsPart: Substring
-        if parts.count == 3 {
-            guard (1...3).contains(parts[0].count), parts[0].allSatisfy(\.isASCIINumber),
-                  let h = Int(parts[0]) else { return nil }
-            hours = h; minutesPart = parts[1]; secondsPart = parts[2]
-        } else if parts.count == 2 {
-            hours = 0; minutesPart = parts[0]; secondsPart = parts[1]
+        let minutes: Int
+        let seconds: Int
+        if let c1 = firstColon, let c2 = secondColon {
+            guard let h = parseASCIIInt(utf8, from: utf8.startIndex, to: c1, minDigits: 1, maxDigits: 3),
+                  let m = parseASCIIInt(utf8, from: utf8.index(after: c1), to: c2, minDigits: 2, maxDigits: 2),
+                  let s = parseASCIIInt(utf8, from: utf8.index(after: c2), to: dotIndex, minDigits: 2, maxDigits: 2)
+            else { return nil }
+            hours = h; minutes = m; seconds = s
+        } else if let c1 = firstColon {
+            guard let m = parseASCIIInt(utf8, from: utf8.startIndex, to: c1, minDigits: 2, maxDigits: 2),
+                  let s = parseASCIIInt(utf8, from: utf8.index(after: c1), to: dotIndex, minDigits: 2, maxDigits: 2)
+            else { return nil }
+            hours = 0; minutes = m; seconds = s
         } else {
             return nil
         }
-        guard minutesPart.count == 2, minutesPart.allSatisfy(\.isASCIINumber),
-              secondsPart.count == 2, secondsPart.allSatisfy(\.isASCIINumber),
-              let minutes = Int(minutesPart), (0..<60).contains(minutes),
-              let seconds = Int(secondsPart), (0..<60).contains(seconds)
-        else { return nil }
+
+        guard minutes < 60, seconds < 60 else { return nil }
         return Double(hours * 3600 + minutes * 60 + seconds) + Double(millis) / 1000.0
     }
 
     private static func stripWebVTTTags(_ line: Substring) -> String {
-        var result = ""
-        var index = line.startIndex
-        while index < line.endIndex {
-            let ch = line[index]
-            if ch == "<", let close = line[index...].dropFirst().prefix(maxTagLength).firstIndex(of: ">") {
-                index = line.index(after: close)
-                continue
-            }
-            result.append(ch)
-            index = line.index(after: index)
+        var hasAngle = false
+        var hasAmp = false
+        for byte in line.utf8 {
+            if byte == 0x3C { hasAngle = true }
+            else if byte == 0x26 { hasAmp = true }
+            if hasAngle && hasAmp { break }
         }
-        return result
-            .replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">")
-            .replacingOccurrences(of: "&nbsp;", with: " ")
-            // Last, so an escaped "&amp;lt;" becomes the literal text "&lt;" and is not decoded twice.
-            .replacingOccurrences(of: "&amp;", with: "&")
+        if !hasAngle && !hasAmp {
+            return String(line)
+        }
+
+        let withoutTags: Substring
+        var strippedStorage = ""
+        if hasAngle {
+            strippedStorage.reserveCapacity(line.utf8.count)
+            var index = line.startIndex
+            while index < line.endIndex {
+                let ch = line[index]
+                if ch == "<", let close = line[index...].dropFirst().prefix(maxTagLength).firstIndex(of: ">") {
+                    index = line.index(after: close)
+                    continue
+                }
+                strippedStorage.append(ch)
+                index = line.index(after: index)
+            }
+            if !hasAmp {
+                return strippedStorage
+            }
+            withoutTags = strippedStorage[...]
+        } else {
+            withoutTags = line
+        }
+
+        return decodeWebVTTEntities(withoutTags)
+    }
+
+    private static func decodeWebVTTEntities(_ slice: Substring) -> String {
+        let utf8 = slice.utf8
+        var output = ""
+        output.reserveCapacity(utf8.count)
+        var chunkStart = utf8.startIndex
+        var cursor = chunkStart
+        let end = utf8.endIndex
+
+        func matches(_ target: StaticString, at pos: String.Index) -> String.Index? {
+            let len = target.utf8CodeUnitCount
+            guard let targetEnd = utf8.index(pos, offsetBy: len, limitedBy: end) else { return nil }
+            let matched = target.withUTF8Buffer { expected -> Bool in
+                var p = pos
+                for idx in 0..<len {
+                    if utf8[p] != expected[idx] { return false }
+                    utf8.formIndex(after: &p)
+                }
+                return true
+            }
+            return matched ? targetEnd : nil
+        }
+
+        while cursor < end {
+            if utf8[cursor] == 0x26 { // '&'
+                if let next = matches("&lt;", at: cursor) {
+                    output.append(contentsOf: slice[chunkStart..<cursor])
+                    output.append("<")
+                    cursor = next
+                    chunkStart = next
+                    continue
+                }
+                if let next = matches("&gt;", at: cursor) {
+                    output.append(contentsOf: slice[chunkStart..<cursor])
+                    output.append(">")
+                    cursor = next
+                    chunkStart = next
+                    continue
+                }
+                if let next = matches("&nbsp;", at: cursor) {
+                    output.append(contentsOf: slice[chunkStart..<cursor])
+                    output.append(" ")
+                    cursor = next
+                    chunkStart = next
+                    continue
+                }
+                if let next = matches("&amp;", at: cursor) {
+                    output.append(contentsOf: slice[chunkStart..<cursor])
+                    output.append("&")
+                    cursor = next
+                    chunkStart = next
+                    continue
+                }
+            }
+            utf8.formIndex(after: &cursor)
+        }
+        if chunkStart < end {
+            output.append(contentsOf: slice[chunkStart..<end])
+        }
+        return output
     }
 
     public static func srtToWebVTT(_ srt: String, maxBytes: Int = maxInputBytes) throws -> String {
@@ -295,13 +475,16 @@ public enum SubtitleConverter {
 
         let source = srt.hasPrefix("\u{FEFF}") ? srt.dropFirst() : Substring(srt)
         var currentLines: [Substring] = []
+        currentLines.reserveCapacity(4)
         var currentStartLine = 1
-        var renderedCues: [String] = []
+        var output = "WEBVTT"
+        output.reserveCapacity(srt.utf8.count + 16)
+        var cueCount = 0
 
         func flushSRTBlock() throws {
             defer { currentLines.removeAll(keepingCapacity: true) }
             var cursor = 0
-            if currentLines[cursor].allSatisfy(\.isASCIINumber), !currentLines[cursor].isEmpty {
+            if isASCIIDigitsOnly(currentLines[cursor]) {
                 cursor += 1
             }
             guard cursor < currentLines.count else {
@@ -323,7 +506,7 @@ public enum SubtitleConverter {
             payloadLines.reserveCapacity(currentLines.count - cursor)
             for offset in cursor..<currentLines.count {
                 let rawLine = currentLines[offset]
-                if rawLine.contains("-->") || rawLine.unicodeScalars.contains(where: { $0 != "\t" && $0.properties.generalCategory == .control }) {
+                if rawLine.contains("-->") || hasDisallowedSRTControl(rawLine) {
                     throw SubtitleValidationError.malformedSRT(line: currentStartLine + offset)
                 }
                 let cueText = webVTTCueText(rawLine)
@@ -331,14 +514,22 @@ public enum SubtitleConverter {
                 if !cueText.isEmpty { payloadLines.append(cueText) }
             }
 
-            let cue = "\(startTimestamp) --> \(endTimestamp)\n" + payloadLines.joined(separator: "\n")
-            renderedCues.append(cue)
+            output.append("\n\n")
+            output.append(startTimestamp)
+            output.append(" --> ")
+            output.append(endTimestamp)
+            output.append("\n")
+            for idx in payloadLines.indices {
+                if idx > 0 { output.append("\n") }
+                output.append(payloadLines[idx])
+            }
+            cueCount += 1
         }
 
         var lineNumber = 0
-        for line in source.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }) {
+        try forEachLine(in: source) { line in
             lineNumber += 1
-            if line.allSatisfy(\.isASCIIWhitespace) {
+            if isBlankASCIILine(line) {
                 if !currentLines.isEmpty {
                     try flushSRTBlock()
                 }
@@ -353,11 +544,12 @@ public enum SubtitleConverter {
             try flushSRTBlock()
         }
 
-        guard !renderedCues.isEmpty else {
+        guard cueCount > 0 else {
             throw SubtitleValidationError.emptyInput
         }
 
-        return "WEBVTT\n\n" + renderedCues.joined(separator: "\n\n") + "\n"
+        output.append("\n")
+        return output
     }
 
     private static let maxTagLength = 256
@@ -365,7 +557,19 @@ public enum SubtitleConverter {
 
     /// Keeps the SRT styling WebVTT understands, drops `<font>`, and escapes everything else as literal text.
     private static func webVTTCueText(_ line: Substring) -> String {
+        var needsEscape = false
+        for byte in line.utf8 {
+            if byte == 0x3C || byte == 0x3E || byte == 0x26 { // '<', '>', '&'
+                needsEscape = true
+                break
+            }
+        }
+        if !needsEscape {
+            return String(line)
+        }
+
         var output = ""
+        output.reserveCapacity(line.utf8.count)
         var index = line.startIndex
         while index < line.endIndex {
             let character = line[index]
@@ -412,38 +616,48 @@ public enum SubtitleConverter {
     }
 
     private static func parseTimestamp(_ raw: Substring) -> (milliseconds: Int, formatted: String)? {
-        let separatorIndex = raw.firstIndex(where: { $0 == "," || $0 == "." })
-        guard let separatorIndex else {
+        let utf8 = raw.utf8
+        guard let separatorIndex = utf8.firstIndex(where: { $0 == 0x2C || $0 == 0x2E }) else {
             return nil
         }
 
-        let hmsPart = raw[..<separatorIndex]
-        let msPart = raw[raw.index(after: separatorIndex)...]
-        guard msPart.count == 3, msPart.allSatisfy(\.isASCIINumber), let millis = Int(msPart) else {
+        let msStart = utf8.index(after: separatorIndex)
+        guard let millis = parseASCIIInt(utf8, from: msStart, to: utf8.endIndex, minDigits: 3, maxDigits: 3) else {
             return nil
         }
 
-        let components = hmsPart.split(separator: ":", omittingEmptySubsequences: false)
-        guard components.count == 3 else {
+        var firstColon: String.Index?
+        var secondColon: String.Index?
+        var cursor = utf8.startIndex
+        while cursor < separatorIndex {
+            if utf8[cursor] == 0x3A { // ':'
+                if firstColon == nil {
+                    firstColon = cursor
+                } else if secondColon == nil {
+                    secondColon = cursor
+                } else {
+                    return nil
+                }
+            }
+            utf8.formIndex(after: &cursor)
+        }
+
+        guard let c1 = firstColon, let c2 = secondColon else {
             return nil
         }
 
-        let hoursPart = components[0]
-        let minutesPart = components[1]
-        let secondsPart = components[2]
-
-        guard (2...3).contains(hoursPart.count), hoursPart.allSatisfy(\.isASCIINumber),
-              minutesPart.count == 2, minutesPart.allSatisfy(\.isASCIINumber),
-              secondsPart.count == 2, secondsPart.allSatisfy(\.isASCIINumber),
-              let hours = Int(hoursPart),
-              let minutes = Int(minutesPart), (0..<60).contains(minutes),
-              let seconds = Int(secondsPart), (0..<60).contains(seconds)
+        let mStart = utf8.index(after: c1)
+        let sStart = utf8.index(after: c2)
+        guard let hours = parseASCIIInt(utf8, from: utf8.startIndex, to: c1, minDigits: 2, maxDigits: 3),
+              let minutes = parseASCIIInt(utf8, from: mStart, to: c2, minDigits: 2, maxDigits: 2),
+              let seconds = parseASCIIInt(utf8, from: sStart, to: separatorIndex, minDigits: 2, maxDigits: 2),
+              minutes < 60, seconds < 60
         else {
             return nil
         }
 
         let totalMs = ((hours * 3600) + (minutes * 60) + seconds) * 1000 + millis
-        let formatted = "\(hoursPart):\(minutesPart):\(secondsPart).\(msPart)"
+        let formatted = "\(raw[..<separatorIndex]).\(raw[msStart...])"
         return (totalMs, formatted)
     }
 }

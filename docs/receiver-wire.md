@@ -130,7 +130,7 @@ Unlabeled associated values use `"_0"`. Parameterless commands encode as `{}`.
 | `play` | `{}` | Resume playback |
 | `pause` | `{}` | Pause playback |
 | `seek` | `{"_0": <number>}` | Finite number in `0 ... 31536000` (seconds) |
-| `stop` | `{}` | Stop playback and clear private items |
+| `stop` | `{}` | Stop playback and clear the queue |
 | `status` | `{}` | Request immediate `ReceiverStatus` snapshot |
 | `selectSubtitle` | `{"_0"?: <int\|null>, "itemID": "<UUID>"}` | When `_0` is non-null, integer in `0 ..< 16`; ignored if `itemID` is not current |
 
@@ -157,7 +157,8 @@ Receivers emit `ReceiverStatus` snapshots containing:
 - `message` (`string?`): user-facing error/status message.
 - `queueCount` (`int`, default `0`): total items in the receiver queue.
 - `currentTitle` (`string?`), `currentID` (`UUID?`).
-- `multiviewLimit` (`int?`), `tiles` (`[ReceiverTileStatus]?`), `expandedTileID` (`UUID?`).
+- `multiviewLimit` (`int?`): send it in every status, even when idle, because the phone offers Multiview only when it is present.
+- `tiles` (`[ReceiverTileStatus]?`), `expandedTileID` (`UUID?`).
 - `queue` (`ReceiverQueueWindow?`): `{ "firstIndex": <int>, "items": [{ "id": "<UUID>", "title": "<string>" }] }` (window capped at `25` items). Presence indicates `supportsItemCommands`.
 - `subtitles` (`[ReceiverSubtitleLabel]?`): `[{ "label": "<string>", "language": "<string>" }]`.
 - `selectedSubtitle` (`int?`): active subtitle index.
@@ -195,5 +196,5 @@ For multi-controller queue ownership and idempotency (`CastCore/SessionReconcili
 
 ## 9. Non-Apple Target Parity
 
-- **Web Receiver (`WebReceiver/`)**: HTML5 `<video>` + HLS.js receiver implementing `ReceiverCommand` validation, `ReceiverStatus` state machine, length-prefixed framing helpers, and `Fixtures/Protocol/` golden vector verification via `node --test`.
+- **Web Receiver (`WebReceiver/`)**: HTML5 `<video>` + HLS.js receiver with queue auto-advance, Multiview, bounded stall and error recovery, and a self-reconnecting WebSocket bridge, implementing `ReceiverCommand` validation, `ReceiverStatus` state machine, length-prefixed framing helpers, and `Fixtures/Protocol/` golden vector verification via `node --test`.
 - **Android TV / Google TV (`Media3`)**: Targets `.androidTV` capabilities with NSD discovery (`_openscreen._tcp`, `_openscreen2._tcp`) and the same `Fixtures/Protocol/` golden vectors.

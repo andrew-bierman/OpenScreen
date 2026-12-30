@@ -176,4 +176,34 @@ struct SubtitleFetchPolicyTests {
         #expect(SubtitleFetchPolicy.trimmed(subs(3)) { _ in true }.count == 3)
         #expect(SubtitleFetchPolicy.trimmed([]) { _ in true }.isEmpty)
     }
+
+    @Test func trimmedBinarySearchMatchesAllThresholdsInLogarithmicCalls() {
+        let all = subs(16)
+        for maxAllowed in 0...16 {
+            var calls = 0
+            let kept = SubtitleFetchPolicy.trimmed(all) { candidate in
+                calls += 1
+                return candidate.count <= maxAllowed
+            }
+            #expect(kept == Array(all.prefix(maxAllowed)))
+            // Full-list fast path takes 1 call; otherwise binary search over 0...15 takes at most 5 calls.
+            #expect(calls <= 6)
+        }
+        #expect(SubtitleFetchPolicy.trimmed(all, maxCount: 0) { _ in true }.isEmpty)
+        #expect(SubtitleFetchPolicy.trimmed(all, maxCount: -1) { _ in true }.isEmpty)
+    }
+
+    @Test func mixedCaseSchemesAndReservedDotSuffixesEnforcePolicy() {
+        #expect(SubtitleFetchPolicy.isFetchable(u("HTTPS://cdn.example.net/sub.vtt")))
+        #expect(!SubtitleFetchPolicy.isFetchable(u("HTTP://cdn.example.net/sub.vtt")))
+        #expect(!SubtitleFetchPolicy.isFetchable(u("https://sub.home.arpa/sub.vtt")))
+        #expect(!SubtitleFetchPolicy.isFetchable(u("https://fritz.box/sub.vtt")))
+        #expect(!SubtitleFetchPolicy.isFetchable(u("https://printer.local/sub.vtt")))
+        #expect(SubtitleFetchPolicy.isFetchable(u("https://notlocal.example.net/sub.vtt")))
+        #expect(SubtitleFetchPolicy.isPublicHost("2606:4700:4700::1111"))
+        #expect(!SubtitleFetchPolicy.isPublicHost("fe80::1%en0"))
+        #expect(!SubtitleFetchPolicy.isPublicHost("2001:db8::1"))
+        #expect(!SubtitleFetchPolicy.isPublicHost("::ffff:127.0.0.1"))
+        #expect(SubtitleFetchPolicy.isPublicHost("::ffff:1.1.1.1"))
+    }
 }

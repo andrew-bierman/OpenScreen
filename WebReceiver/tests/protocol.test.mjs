@@ -9,7 +9,6 @@ import {
   WIRE_MAX_BYTES,
   RECEIVER_PHASES,
   WEB_RECEIVER_CAPABILITIES,
-  ReceiverStateMachine,
   framePacket,
   parseLengthPrefixedFrame,
   shrinkStatus,
@@ -17,6 +16,7 @@ import {
   validatePairingHello,
   validatePairingResponse,
 } from '../protocol.mjs';
+import { ReceiverStateMachine } from '../state-machine.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fixturesDir = path.resolve(__dirname, '..', '..', 'Fixtures', 'Protocol');

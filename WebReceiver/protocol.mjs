@@ -12,6 +12,8 @@ export const MAX_SUBTITLES = 16;
 export const MAX_SEEK_SECONDS = 31_536_000;
 export const QUEUE_WINDOW_LIMIT = 25;
 export const MULTIVIEW_LIMIT = 4;
+/** Matches the Apple TV receiver's `ReceiverSessionAuthority(maxQueueItems: 100)`. */
+export const MAX_QUEUE_ITEMS = 100;
 
 export const RECEIVER_PHASES = Object.freeze({
   IDLE: 'Idle',
@@ -235,21 +237,26 @@ export function shrinkStatus(status) {
   return { status: copy, shrunk: false };
 }
 
-export function framePacket(packet) {
-  let working = structuredClone(packet);
+/** Encodes a packet as UTF-8 JSON, sending less of an oversized status rather than failing. */
+export function encodePacket(packet) {
+  let working = packet;
   let body = textEncoder.encode(JSON.stringify(working));
 
   while (body.byteLength > WIRE_MAX_BYTES && working.status) {
     const { status, shrunk } = shrinkStatus(working.status);
     if (!shrunk) break;
-    working.status = status;
+    working = { ...working, status };
     body = textEncoder.encode(JSON.stringify(working));
   }
 
   if (body.byteLength > WIRE_MAX_BYTES) {
     throw new RangeError(`Packet size ${body.byteLength} exceeds wire maximum ${WIRE_MAX_BYTES}`);
   }
+  return body;
+}
 
+export function framePacket(packet) {
+  const body = encodePacket(packet);
   const frame = new Uint8Array(4 + body.byteLength);
   const view = new DataView(frame.buffer);
   view.setUint32(0, body.byteLength, false);
@@ -270,321 +277,5 @@ export function parseLengthPrefixedFrame(frameBytes) {
     return JSON.parse(jsonText);
   } catch {
     return null;
-  }
-}
-
-function generateId() {
-  if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
-    return globalThis.crypto.randomUUID().toUpperCase();
-  }
-  return '550E8400-E29B-41D4-A716-446655440000';
-}
-
-export class ReceiverStateMachine {
-  constructor(onEvent = () => {}) {
-    this.onEvent = onEvent;
-    this.queue = [];
-    this.currentIndex = -1;
-    this.phase = RECEIVER_PHASES.IDLE;
-    this.position = 0;
-    this.duration = null;
-    this.message = null;
-    this.selectedSubtitle = null;
-    this.tiles = null;
-    this.expandedTileID = null;
-  }
-
-  get currentItem() {
-    if (this.currentIndex < 0 || this.currentIndex >= this.queue.length) return null;
-    return this.queue[this.currentIndex];
-  }
-
-  apply(command) {
-    if (!validateCommand(command)) {
-      throw new Error('Invalid ReceiverCommand');
-    }
-    const [name, payload] = Object.entries(command)[0];
-
-    switch (name) {
-      case 'load': {
-        this.tiles = null;
-        this.expandedTileID = null;
-        const item = {
-          id: generateId(),
-          url: payload._0,
-          title: payload.title,
-          isPrivate: Boolean(payload.isPrivate),
-          subtitles: payload.subtitles ?? [],
-        };
-        this.queue = [item];
-        this.currentIndex = 0;
-        this.phase = RECEIVER_PHASES.LOADING;
-        this.position = 0;
-        this.duration = null;
-        this.message = null;
-        this.selectedSubtitle = null;
-        this.onEvent({ type: 'load', item });
-        break;
-      }
-      case 'enqueue': {
-        const item = {
-          id: generateId(),
-          url: payload._0,
-          title: payload.title,
-          isPrivate: Boolean(payload.isPrivate),
-          subtitles: payload.subtitles ?? [],
-        };
-        this.queue.push(item);
-        if (this.currentIndex === -1 && !this.tiles) {
-          this.currentIndex = 0;
-          this.phase = RECEIVER_PHASES.LOADING;
-          this.position = 0;
-          this.selectedSubtitle = null;
-          this.onEvent({ type: 'load', item });
-        }
-        break;
-      }
-      case 'play': {
-        if (this.currentItem) {
-          this.phase = RECEIVER_PHASES.PLAYING;
-          this.onEvent({ type: 'play' });
-        }
-        break;
-      }
-      case 'pause': {
-        if (this.currentItem) {
-          this.phase = RECEIVER_PHASES.PAUSED;
-          this.onEvent({ type: 'pause' });
-        }
-        break;
-      }
-      case 'seek': {
-        if (this.currentItem) {
-          this.position = payload._0;
-          this.onEvent({ type: 'seek', position: this.position });
-        }
-        break;
-      }
-      case 'stop': {
-        this.queue = this.queue.filter((item) => !item.isPrivate);
-        this.currentIndex = -1;
-        this.tiles = null;
-        this.expandedTileID = null;
-        this.phase = RECEIVER_PHASES.IDLE;
-        this.position = 0;
-        this.duration = null;
-        this.selectedSubtitle = null;
-        this.onEvent({ type: 'stop' });
-        break;
-      }
-      case 'next': {
-        if (this.currentIndex + 1 < this.queue.length) {
-          this.currentIndex += 1;
-          this.phase = RECEIVER_PHASES.LOADING;
-          this.position = 0;
-          this.selectedSubtitle = null;
-          this.onEvent({ type: 'load', item: this.currentItem });
-        } else {
-          this.phase = RECEIVER_PHASES.ENDED;
-        }
-        break;
-      }
-      case 'retryCurrent': {
-        if (this.currentItem) {
-          this.phase = RECEIVER_PHASES.LOADING;
-          this.position = 0;
-          this.onEvent({ type: 'load', item: this.currentItem });
-        }
-        break;
-      }
-      case 'removeCurrent': {
-        if (this.currentItem) {
-          this.queue.splice(this.currentIndex, 1);
-          if (this.queue.length === 0) {
-            this.currentIndex = -1;
-            this.phase = RECEIVER_PHASES.IDLE;
-            this.position = 0;
-            this.selectedSubtitle = null;
-            this.onEvent({ type: 'stop' });
-          } else {
-            this.currentIndex = Math.min(this.currentIndex, this.queue.length - 1);
-            this.phase = RECEIVER_PHASES.LOADING;
-            this.position = 0;
-            this.selectedSubtitle = null;
-            this.onEvent({ type: 'load', item: this.currentItem });
-          }
-        }
-        break;
-      }
-      case 'playItem': {
-        const idx = this.queue.findIndex((item) => item.id === payload._0);
-        if (idx >= 0) {
-          this.currentIndex = idx;
-          this.phase = RECEIVER_PHASES.LOADING;
-          this.position = 0;
-          this.selectedSubtitle = null;
-          this.onEvent({ type: 'load', item: this.currentItem });
-        }
-        break;
-      }
-      case 'removeItem': {
-        const idx = this.queue.findIndex((item) => item.id === payload._0);
-        if (idx >= 0) {
-          const removingCurrent = idx === this.currentIndex;
-          this.queue.splice(idx, 1);
-          if (this.queue.length === 0) {
-            this.currentIndex = -1;
-            this.phase = RECEIVER_PHASES.IDLE;
-            this.selectedSubtitle = null;
-            this.onEvent({ type: 'stop' });
-          } else if (removingCurrent) {
-            this.currentIndex = Math.min(idx, this.queue.length - 1);
-            this.phase = RECEIVER_PHASES.LOADING;
-            this.selectedSubtitle = null;
-            this.onEvent({ type: 'load', item: this.currentItem });
-          } else if (idx < this.currentIndex) {
-            this.currentIndex -= 1;
-          }
-        }
-        break;
-      }
-      case 'selectSubtitle': {
-        const current = this.currentItem;
-        if (current && current.id === payload.itemID) {
-          const index = payload._0 ?? null;
-          if (index === null || index < current.subtitles.length) {
-            this.selectedSubtitle = index;
-            this.onEvent({ type: 'selectSubtitle', index });
-          }
-        }
-        break;
-      }
-      case 'addView': {
-        this.queue = [];
-        this.currentIndex = -1;
-        this.tiles = this.tiles ?? [];
-        if (this.tiles.length < MULTIVIEW_LIMIT) {
-          const tile = {
-            id: generateId(),
-            url: payload._0,
-            title: payload.title,
-            isPrivate: Boolean(payload.isPrivate),
-            phase: RECEIVER_PHASES.LOADING,
-            message: null,
-            hasAudio: this.tiles.length === 0,
-          };
-          this.tiles.push(tile);
-          this.phase = RECEIVER_PHASES.MULTIVIEW;
-          this.onEvent({ type: 'addView', tile });
-        }
-        break;
-      }
-      case 'removeView': {
-        if (this.tiles) {
-          this.tiles = this.tiles.filter((tile) => tile.id !== payload._0);
-          if (this.expandedTileID === payload._0) this.expandedTileID = null;
-          if (this.tiles.length === 0) {
-            this.tiles = null;
-            this.phase = RECEIVER_PHASES.IDLE;
-          } else if (!this.tiles.some((tile) => tile.hasAudio)) {
-            this.tiles[0].hasAudio = true;
-          }
-          this.onEvent({ type: 'removeView', id: payload._0 });
-        }
-        break;
-      }
-      case 'focusAudio': {
-        if (this.tiles) {
-          for (const tile of this.tiles) {
-            tile.hasAudio = tile.id === payload._0;
-          }
-          this.onEvent({ type: 'focusAudio', id: payload._0 });
-        }
-        break;
-      }
-      case 'expandView': {
-        if (this.tiles && this.tiles.some((tile) => tile.id === payload._0)) {
-          this.expandedTileID = payload._0;
-          this.onEvent({ type: 'expandView', id: payload._0 });
-        }
-        break;
-      }
-      case 'retryView': {
-        const tile = this.tiles?.find((entry) => entry.id === payload._0);
-        if (tile) {
-          tile.phase = RECEIVER_PHASES.LOADING;
-          tile.message = null;
-          this.onEvent({ type: 'retryView', id: tile.id });
-        }
-        break;
-      }
-      case 'restoreGrid': {
-        this.expandedTileID = null;
-        this.onEvent({ type: 'restoreGrid' });
-        break;
-      }
-      case 'exitMultiview': {
-        this.tiles = null;
-        this.expandedTileID = null;
-        this.phase = RECEIVER_PHASES.IDLE;
-        this.onEvent({ type: 'exitMultiview' });
-        break;
-      }
-      case 'status':
-        break;
-    }
-
-    return this.snapshot();
-  }
-
-  snapshot() {
-    const count = this.queue.length;
-    const current = Math.max(0, this.currentIndex);
-    const start = Math.max(0, Math.min(current - Math.floor(QUEUE_WINDOW_LIMIT / 2), count - QUEUE_WINDOW_LIMIT));
-    const end = Math.min(count, start + QUEUE_WINDOW_LIMIT);
-    const windowItems = this.queue.slice(start, end).map((item) => ({
-      id: item.id,
-      title: item.title,
-    }));
-
-    const item = this.currentItem;
-    const status = {
-      phase: this.phase,
-      position: this.position,
-      queueCount: count,
-      queue: {
-        firstIndex: start,
-        items: windowItems,
-      },
-    };
-
-    if (this.duration !== null && this.duration > 0) status.duration = this.duration;
-    if (this.message) status.message = this.message;
-    if (item) {
-      status.currentTitle = item.title;
-      status.currentID = item.id;
-      if (item.subtitles.length > 0) {
-        status.subtitles = item.subtitles.map((sub) => ({
-          label: sub.label,
-          language: sub.language,
-        }));
-      }
-      if (this.selectedSubtitle !== null) {
-        status.selectedSubtitle = this.selectedSubtitle;
-      }
-    }
-    if (this.tiles) {
-      status.multiviewLimit = MULTIVIEW_LIMIT;
-      status.tiles = this.tiles.map((tile) => ({
-        id: tile.id,
-        title: tile.title,
-        phase: tile.phase,
-        message: tile.message,
-        hasAudio: tile.hasAudio,
-      }));
-      if (this.expandedTileID) status.expandedTileID = this.expandedTileID;
-    }
-
-    return status;
   }
 }
