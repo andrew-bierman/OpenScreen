@@ -222,11 +222,13 @@ import XCTest
         XCTAssertTrue(cover.waitForNonExistence(timeout: 10))
     }
 
-    /// Notification Center makes the app inactive without leaving it, as the app switcher does.
+    /// The app switcher makes the app inactive without leaving it. Notification Center would not do: since
+    /// iOS 27.3 it sends the app to the background a moment later, which closes private playback.
     private func makeInactive() {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0))
-            .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.8)))
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999))
+            .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 1)
     }
 
     func testLeavingTheAppKeepsNormalPlayback() {
