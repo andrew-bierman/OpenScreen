@@ -68,12 +68,63 @@
   };
   const isBudgetSaturated = () =>
     reports >= 160 && sentSubtitles.size >= 32 && limitations.has(localMediaLimitation);
+  // Neither selectors nor media events cross a shadow boundary, so each root is searched and observed itself.
+  const maxShadowRoots = 2000;
+  const maxWalkedElements = 20000;
+  const shadowRoots = new Set();
+  const shadowRefs = new WeakMap();
+  let observer;
+  const shadowEvent = event => {
+    // Loading media makes a root the most recent, and brings it back if the limit dropped it.
+    trackShadowRoot(event.currentTarget);
+    if (event.type === 'encrypted') reportEncrypted(); else schedule();
+  };
+  const trackShadowRoot = root => {
+    let ref = shadowRefs.get(root);
+    if (ref) {
+      shadowRoots.delete(ref);
+    } else {
+      ref = new WeakRef(root);
+      shadowRefs.set(root, ref);
+      observer.observe(root, observedChanges);
+      mediaEvents.concat('encrypted').forEach(name => root.addEventListener(name, shadowEvent, true));
+    }
+    shadowRoots.add(ref);
+    if (shadowRoots.size > maxShadowRoots) shadowRoots.delete(shadowRoots.values().next().value);
+  };
+  // Roots written in the HTML never go through attachShadow.
+  const trackParsedShadowRoots = () => {
+    const pending = [document];
+    let budget = maxWalkedElements;
+    while (pending.length && budget > 0) {
+      const elements = pending.pop().querySelectorAll('*');
+      for (let i = 0; i < elements.length && budget > 0; i++, budget--) {
+        const root = elements[i].shadowRoot;
+        if (!root) continue;
+        // A known root keeps its place, or a rescan would undo the order that protects active players.
+        if (!shadowRefs.has(root)) trackShadowRoot(root);
+        pending.push(root);
+      }
+    }
+  };
+  const queryAll = (selector, limit) => {
+    const found = [];
+    const collect = tree => {
+      const nodes = tree.querySelectorAll(selector);
+      for (let i = 0; i < nodes.length && found.length < limit; i++) found.push(nodes[i]);
+    };
+    collect(document);
+    for (const ref of shadowRoots) {
+      if (found.length >= limit) break;
+      const root = ref.deref();
+      if (!root) shadowRoots.delete(ref);
+      else if (root.host.isConnected) collect(root);
+    }
+    return found;
+  };
   const scan = () => {
     if (reports < 160 || !limitations.has(localMediaLimitation)) {
-      const nodes = document.querySelectorAll('video, audio, video source, audio source');
-      const nodeLimit = Math.min(nodes.length, 500);
-      for (let i = 0; i < nodeLimit; i++) {
-        const node = nodes[i];
+      for (const node of queryAll('video, audio, video source, audio source', 500)) {
         if (node.srcObject) { reportLimitation(localMediaLimitation); continue; }
         if (reports >= 160 && limitations.has(localMediaLimitation)) break;
         const attrSrc = node.getAttribute('src');
@@ -82,11 +133,8 @@
       }
     }
     if (sentSubtitles.size < 32) {
-      const tracks = document.querySelectorAll('video track, audio track');
-      const trackLimit = Math.min(tracks.length, 100);
-      for (let i = 0; i < trackLimit; i++) {
+      for (const track of queryAll('video track, audio track', 100)) {
         if (sentSubtitles.size >= 32) break;
-        const track = tracks[i];
         const kind = (track.kind || '').toLowerCase();
         if (kind && kind !== 'subtitles' && kind !== 'captions') continue;
         const trackSrc = track.getAttribute('src') || track.src || '';
@@ -155,15 +203,28 @@
       flushMutation();
     }
   };
-  new MutationObserver(scheduleMutation).observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'type']});
-  ['loadedmetadata', 'play', 'durationchange'].forEach(event => document.addEventListener(event, schedule, true));
+  const observedChanges = {subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'type']};
+  const mediaEvents = ['loadedmetadata', 'play', 'durationchange'];
+  const reportEncrypted = () => reportLimitation('Encrypted media cannot be exported. Use the licensed player.');
+  observer = new MutationObserver(scheduleMutation);
+  observer.observe(document, observedChanges);
+  mediaEvents.forEach(event => document.addEventListener(event, schedule, true));
+  const originalAttachShadow = window.Element?.prototype.attachShadow;
+  if (originalAttachShadow) {
+    window.Element.prototype.attachShadow = function attachShadow(init) {
+      const root = originalAttachShadow.apply(this, arguments);
+      // As with fetch, the page gets its own result whatever happens here.
+      try { trackShadowRoot(root); } catch {}
+      return root;
+    };
+  }
   try { new PerformanceObserver(list => list.getEntries().slice(-100).forEach(entry => hint(entry.name, '', 'Resource timing hint'))).observe({type: 'resource', buffered: true}); } catch {}
-  document.addEventListener('encrypted', () => reportLimitation('Encrypted media cannot be exported. Use the licensed player.'), true);
+  document.addEventListener('encrypted', reportEncrypted, true);
   const rescan = () => {
     // Native navigation reconciliation may have cleared UI messages. Replay the
     // bounded known limitations once, without reopening the event-flood path.
     limitations.forEach(limitation => window.webkit.messageHandlers.discovery.postMessage({scope, limitation}));
-    sent.clear(); sentSubtitles.clear(); reports = 0; scan();
+    sent.clear(); sentSubtitles.clear(); reports = 0; trackParsedShadowRoots(); scan();
     performance.getEntriesByType('resource').slice(-100).forEach(entry => hint(entry.name, '', 'Resource timing hint'));
     for (let i = 0; i < Math.min(window.frames.length, 100); i++) {
       try { window.frames[i].postMessage('openscreen-rescan', '*'); } catch {}
@@ -172,5 +233,5 @@
   window.__openScreenDiscovery = {scope, rescan};
   window.addEventListener('message', event => { if (event.data === 'openscreen-rescan' && event.source === window.parent) rescan(); });
   window.addEventListener('pageshow', event => { if (event.persisted) rescan(); });
-  document.addEventListener('DOMContentLoaded', scan, {once: true}); scan();
+  document.addEventListener('DOMContentLoaded', () => { trackParsedShadowRoots(); scan(); }, {once: true}); scan();
 })();

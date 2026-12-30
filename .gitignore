@@ -8,3 +8,4 @@ artifacts/
 Tools/filters/target/
 __pycache__/
 WebReceiver/.chrome-smoke/
+Tests/Discovery/.chrome-*/
