@@ -32,6 +32,11 @@ final class BrowserLibrary {
         return bookmarkURLs.contains(sanitized)
     }
 
+    /// O(1) lookup for a `BrowserRecord.url` that was already sanitized by `SavedAddressPolicy`.
+    func isBookmarked(sanitizedURL: URL) -> Bool {
+        bookmarkURLs.contains(sanitizedURL)
+    }
+
     func bookmark(_ tab: BrowserTab) {
         guard !tab.isPrivate, let url = tab.webView.url else { return }
         let fallbackTitle = tab.title == "New Tab" ? nil : tab.title

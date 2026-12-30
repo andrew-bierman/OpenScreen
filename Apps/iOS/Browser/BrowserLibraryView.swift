@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct BrowserLibraryView: View {
     let library: BrowserLibrary
@@ -14,11 +17,12 @@ struct BrowserLibraryView: View {
     @State private var confirmClearHistory = false
     @State private var searchText = ""
 
-    private var trimmedQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var filteredBookmarks: [BrowserRecord] { BrowserLibrary.filter(library.bookmarks, matching: trimmedQuery) }
-    private var filteredHistory: [BrowserRecord] { BrowserLibrary.filter(library.history, matching: trimmedQuery) }
-
     var body: some View {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bookmarks = BrowserLibrary.filter(library.bookmarks, matching: query)
+        let history = BrowserLibrary.filter(library.history, matching: query)
+        let isAccessibilitySize = dynamicTypeSize.isAccessibilitySize
+
         NavigationStack {
             List {
                 Section {
@@ -33,52 +37,88 @@ struct BrowserLibraryView: View {
                     Text("Saved addresses omit fragments and query strings to protect session tokens, except video and playlist IDs on YouTube. Private pages are never saved.")
                 }
 
-                if !trimmedQuery.isEmpty && filteredBookmarks.isEmpty && filteredHistory.isEmpty {
-                    ContentUnavailableView.search(text: trimmedQuery)
+                if !query.isEmpty && bookmarks.isEmpty && history.isEmpty {
+                    ContentUnavailableView.search(text: query)
                 } else {
-                    Section("Bookmarks") {
-                        if filteredBookmarks.isEmpty {
-                            Text(trimmedQuery.isEmpty ? "No bookmarks yet" : "No matching bookmarks")
+                    Section(bookmarks.isEmpty ? "Bookmarks" : "Bookmarks (\(bookmarks.count))") {
+                        if bookmarks.isEmpty {
+                            Text(query.isEmpty ? "No bookmarks yet" : "No matching bookmarks")
                                 .foregroundStyle(.secondary)
                         } else {
-                            ForEach(filteredBookmarks) { record in
-                                recordRow(record, icon: "bookmark.fill", tint: .blue)
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                        Button("Delete", systemImage: "trash", role: .destructive) {
-                                            library.removeBookmark(id: record.id)
-                                        }
-                                        .accessibilityLabel("Delete bookmark \(record.displayTitle)")
+                            ForEach(bookmarks) { record in
+                                BrowserLibraryRecordRow(
+                                    record: record,
+                                    icon: "bookmark.fill",
+                                    tint: .blue,
+                                    iconWidth: iconWidth,
+                                    isAccessibilitySize: isAccessibilitySize,
+                                    onOpen: onOpen
+                                )
+                                .equatable()
+                                .contextMenu {
+                                    Button("Open", systemImage: "safari") { onOpen(record.url) }
+                                    Button("Copy Address", systemImage: "doc.on.doc") { copyAddress(record.url) }
+                                    Button("Delete Bookmark", systemImage: "trash", role: .destructive) {
+                                        library.removeBookmark(id: record.id)
                                     }
+                                }
+                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                    Button("Delete", systemImage: "trash", role: .destructive) {
+                                        library.removeBookmark(id: record.id)
+                                    }
+                                    .accessibilityLabel("Delete bookmark \(record.displayTitle)")
+                                }
                             }
                         }
                     }
 
-                    Section("History") {
-                        if !filteredHistory.isEmpty {
-                            if trimmedQuery.isEmpty {
+                    Section(history.isEmpty ? "History" : "History (\(history.count))") {
+                        if !history.isEmpty {
+                            if query.isEmpty {
                                 Button("Clear History", systemImage: "trash", role: .destructive) { confirmClearHistory = true }
                                     .accessibilityHint("Asks before deleting all browsing history")
                             }
-                            ForEach(filteredHistory) { record in
-                                recordRow(record, icon: "clock", tint: .secondary)
-                                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                        if !library.isBookmarked(url: record.url) {
-                                            Button("Bookmark", systemImage: "bookmark.fill") {
-                                                library.bookmark(url: record.url, title: record.displayTitle)
-                                            }
-                                            .tint(.blue)
-                                            .accessibilityLabel("Bookmark \(record.displayTitle)")
+                            ForEach(history) { record in
+                                let bookmarked = library.isBookmarked(sanitizedURL: record.url)
+                                BrowserLibraryRecordRow(
+                                    record: record,
+                                    icon: "clock",
+                                    tint: .secondary,
+                                    iconWidth: iconWidth,
+                                    isAccessibilitySize: isAccessibilitySize,
+                                    onOpen: onOpen
+                                )
+                                .equatable()
+                                .contextMenu {
+                                    Button("Open", systemImage: "safari") { onOpen(record.url) }
+                                    Button("Copy Address", systemImage: "doc.on.doc") { copyAddress(record.url) }
+                                    if !bookmarked {
+                                        Button("Bookmark", systemImage: "bookmark.fill") {
+                                            library.bookmark(url: record.url, title: record.displayTitle)
                                         }
                                     }
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                        Button("Delete", systemImage: "trash", role: .destructive) {
-                                            library.removeHistoryItem(id: record.id)
-                                        }
-                                        .accessibilityLabel("Delete history item \(record.displayTitle)")
+                                    Button("Delete History Item", systemImage: "trash", role: .destructive) {
+                                        library.removeHistoryItem(id: record.id)
                                     }
+                                }
+                                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                    if !bookmarked {
+                                        Button("Bookmark", systemImage: "bookmark.fill") {
+                                            library.bookmark(url: record.url, title: record.displayTitle)
+                                        }
+                                        .tint(.blue)
+                                        .accessibilityLabel("Bookmark \(record.displayTitle)")
+                                    }
+                                }
+                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                    Button("Delete", systemImage: "trash", role: .destructive) {
+                                        library.removeHistoryItem(id: record.id)
+                                    }
+                                    .accessibilityLabel("Delete history item \(record.displayTitle)")
+                                }
                             }
                         } else {
-                            Text(trimmedQuery.isEmpty ? "No recent history" : "No matching history")
+                            Text(query.isEmpty ? "No recent history" : "No matching history")
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -111,7 +151,32 @@ struct BrowserLibraryView: View {
         .presentationDetents([.medium, .large], selection: $detent)
     }
 
-    private func recordRow(_ record: BrowserRecord, icon: String, tint: Color) -> some View {
+    private func copyAddress(_ url: URL) {
+        #if canImport(UIKit)
+        UIPasteboard.general.string = url.absoluteString
+        #endif
+    }
+}
+
+private struct BrowserLibraryRecordRow: View, Equatable {
+    let record: BrowserRecord
+    let icon: String
+    let tint: Color
+    let iconWidth: CGFloat
+    let isAccessibilitySize: Bool
+    let onOpen: (URL) -> Void
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.record.id == rhs.record.id
+            && lhs.record.url == rhs.record.url
+            && lhs.record.displayTitle == rhs.record.displayTitle
+            && lhs.record.displayHost == rhs.record.displayHost
+            && lhs.icon == rhs.icon
+            && lhs.iconWidth == rhs.iconWidth
+            && lhs.isAccessibilitySize == rhs.isAccessibilitySize
+    }
+
+    var body: some View {
         Button {
             onOpen(record.url)
         } label: {
@@ -124,13 +189,13 @@ struct BrowserLibraryView: View {
                     Text(record.displayTitle)
                         .font(.body)
                         .foregroundStyle(.primary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .lineLimit(isAccessibilitySize ? nil : 1)
                         .fixedSize(horizontal: false, vertical: true)
                     if let host = record.displayHost {
                         Text(host)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                            .lineLimit(isAccessibilitySize ? nil : 1)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
