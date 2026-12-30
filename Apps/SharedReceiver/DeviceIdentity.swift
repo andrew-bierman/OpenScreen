@@ -92,10 +92,24 @@ struct DeviceIdentity: @unchecked Sendable {
         return Data(serializer.serializedBytes)
     }
 
+    nonisolated static func sha256Hex(_ data: Data) -> String {
+        let digest = SHA256.hash(data: data)
+        let hexDigits: [UInt8] = [
+            48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
+            97, 98, 99, 100, 101, 102
+        ]
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(64)
+        for byte in digest {
+            bytes.append(hexDigits[Int(byte >> 4)])
+            bytes.append(hexDigits[Int(byte & 0x0F)])
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
     private static func makeIdentity(key: SecKey, certificateData: Data) throws -> Self {
         guard let certificate = SecCertificateCreateWithData(nil, certificateData as CFData),
               let identity = SecIdentityCreate(nil, certificate, key) else { throw DeviceTrustError.invalidIdentity }
-        let fingerprint = SHA256.hash(data: certificateData).map { String(format: "%02x", $0) }.joined()
-        return Self(identity: identity, fingerprint: fingerprint)
+        return Self(identity: identity, fingerprint: sha256Hex(certificateData))
     }
 }

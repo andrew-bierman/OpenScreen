@@ -205,4 +205,34 @@ struct PlaybackQueueTests {
         #expect(queue.current == failed)
         #expect(queue.phase == .failed("Source expired"))
     }
+
+    @Test func containsIndexStaysSynchronizedAcrossAllMutations() throws {
+        let a = try makeCandidate("a.mp4")
+        let b = try makeCandidate("b.mp4", isPrivate: true)
+        let c = try makeCandidate("c.mp4")
+        var queue = PlaybackQueue()
+        #expect(!queue.contains(id: a.id))
+
+        queue.enqueue(a)
+        queue.enqueue(b)
+        #expect(queue.contains(id: a.id))
+        #expect(queue.contains(id: b.id))
+        #expect(!queue.contains(id: c.id))
+
+        queue.replaceCurrent(with: c)
+        #expect(!queue.contains(id: a.id))
+        #expect(queue.contains(id: c.id))
+        #expect(queue.contains(id: b.id))
+
+        queue.removePrivateItems()
+        #expect(!queue.contains(id: b.id))
+        #expect(queue.contains(id: c.id))
+
+        queue.finishCurrent()
+        #expect(!queue.contains(id: c.id))
+
+        queue.enqueue(a)
+        queue.clear()
+        #expect(!queue.contains(id: a.id))
+    }
 }

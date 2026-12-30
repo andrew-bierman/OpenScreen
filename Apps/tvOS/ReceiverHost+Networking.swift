@@ -53,6 +53,7 @@ extension ReceiverHost {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(1))
                     guard !Task.isCancelled, let self else { return }
+                    guard !self.channels.isEmpty else { continue }
                     let packet = ReceiverPacket(status: self.status())
                     self.channels.forEach { $0.send(packet) }
                 }
@@ -61,7 +62,8 @@ extension ReceiverHost {
     }
 
     /// Identity generation signs a certificate and touches the Keychain, so it must not run on the
-    /// main actor at launch; the listener starts once the identity and persisted trust are ready.
+    /// main actor at launch; identity and persisted trust load concurrently off-main so startup
+    /// minimizes Keychain latency before starting the listener.
     private func startApproval() {
         let token = generation
         let identityLoader = identityLoader
@@ -69,14 +71,16 @@ extension ReceiverHost {
         message = "Starting receiver"
         Task { [weak self] in
             do {
-                let loaded = try await Task.detached(priority: .userInitiated) {
-                    let identity = try identityLoader("org.openscreen.tv.identity.v2")
-                    let records = try trustRecordsLoader("org.openscreen.tv.trust.v2")
-                    return (identity, records)
+                async let identity = Task.detached(priority: .userInitiated) {
+                    try identityLoader("org.openscreen.tv.identity.v2")
                 }.value
+                async let records = Task.detached(priority: .userInitiated) {
+                    try trustRecordsLoader("org.openscreen.tv.trust.v2")
+                }.value
+                let (loadedIdentity, loadedRecords) = try await (identity, records)
                 guard let self, self.generation == token else { return }
-                let trust = try DeviceTrustStore(namespace: "org.openscreen.tv.trust.v2", preloadedRecords: loaded.1)
-                self.installApprovalServer(identity: loaded.0, trust: trust)
+                let trust = try DeviceTrustStore(namespace: "org.openscreen.tv.trust.v2", preloadedRecords: loadedRecords)
+                self.installApprovalServer(identity: loadedIdentity, trust: trust)
             } catch {
                 guard let self, self.generation == token else { return }
                 self.message = "Could not prepare secure pairing. Try again."

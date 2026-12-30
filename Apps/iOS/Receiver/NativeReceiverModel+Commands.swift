@@ -95,7 +95,10 @@ extension NativeReceiverModel {
     /// A drag sends one seek, when it ends. VoiceOver may change the value without a drag, and that is sent at once.
     /// The TV can move on under the finger. The rest of that drag must not seek the next video.
     func changeSeek(to position: Double) {
-        if isDraggingSeek, draggedItemID != status?.currentID { return }
+        if isDraggingSeek, draggedItemID != status?.currentID {
+            seek.cancelDrag()
+            return
+        }
         seek.drag(to: position)
         if !isDraggingSeek { releaseSeek() }
     }
@@ -139,7 +142,13 @@ extension NativeReceiverModel {
             return
         }
         // Held (no session yet) or versioned: both serialise through the queue; held commands flush after the first session reply.
-        commandQueue.append((command, isPrivate, takeover))
+        // Coalesce consecutive queued seeks so rapid skips or scrubbing only transmit the latest target position.
+        SeekCommandCoalescer.append(
+            (command, isPrivate, takeover),
+            to: &commandQueue,
+            command: { $0.command },
+            canCoalesce: { $0.isPrivate == $1.isPrivate && $0.takeover == $1.takeover }
+        )
         dispatchNextCommand()
     }
 
