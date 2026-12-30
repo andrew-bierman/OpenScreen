@@ -135,27 +135,38 @@ struct BrowserMediaView: View {
 
     private var filterChipsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(availableFilters) { filter in
-                    let isSelected = kindFilter == filter
-                    Button {
-                        kindFilter = filter
-                    } label: {
-                        Text(filter.displayName)
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(
-                                Color.accentColor.opacity(isSelected ? 1 : 0.14),
-                                in: Capsule()
-                            )
-                            .foregroundStyle(isSelected ? .white : Color.accentColor)
+            OpenScreenGlassContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(availableFilters) { filter in
+                        let isSelected = kindFilter == filter
+                        Button {
+                            kindFilter = filter
+                        } label: {
+                            filterChipLabel(filter, isSelected: isSelected)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        .accessibilityHint("Shows \(filter == .all ? "all detected" : filter.displayName) streams")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .accessibilityHint("Shows \(filter == .all ? "all detected" : filter.displayName) streams")
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func filterChipLabel(_ filter: MediaKindFilter, isSelected: Bool) -> some View {
+        let base = Text(filter.displayName)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+        if #available(iOS 26.0, *) {
+            base
+                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .glassEffect(isSelected ? .regular.tint(.accentColor) : .regular, in: Capsule())
+        } else {
+            base
+                .background(Color.accentColor.opacity(isSelected ? 1 : 0.14), in: Capsule())
+                .foregroundStyle(isSelected ? .white : Color.accentColor)
         }
     }
 
@@ -178,12 +189,20 @@ struct BrowserMediaView: View {
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 6) {
                                 qualityBadge(for: candidate)
+                                if !candidate.subtitles.isEmpty {
+                                    captionsBadge(count: candidate.subtitles.count)
+                                }
                                 Text(candidate.source)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                             VStack(alignment: .leading, spacing: 4) {
-                                qualityBadge(for: candidate)
+                                HStack(spacing: 6) {
+                                    qualityBadge(for: candidate)
+                                    if !candidate.subtitles.isEmpty {
+                                        captionsBadge(count: candidate.subtitles.count)
+                                    }
+                                }
                                 Text(candidate.source)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -232,6 +251,15 @@ struct BrowserMediaView: View {
             .foregroundStyle(.tint)
     }
 
+    private func captionsBadge(count: Int) -> some View {
+        Label("\(count)", systemImage: "captions.bubble.fill")
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Color.secondary.opacity(0.14), in: Capsule())
+            .foregroundStyle(.secondary)
+    }
+
     private func playButton(for candidate: MediaCandidate, title: String) -> some View {
         Button("Play", systemImage: "play.fill") { onPlay(candidate) }
             .buttonStyle(.borderedProminent)
@@ -256,7 +284,12 @@ struct BrowserMediaView: View {
     }
 
     private func candidateSummaryLabel(for candidate: MediaCandidate, title: String) -> String {
-        var parts = [title, candidate.qualityLabel, candidate.source, candidate.safeDescription]
+        var parts = [title, candidate.qualityLabel]
+        if !candidate.subtitles.isEmpty {
+            parts.append(candidate.subtitles.count == 1 ? "1 subtitle track" : "\(candidate.subtitles.count) subtitle tracks")
+        }
+        parts.append(candidate.source)
+        parts.append(candidate.safeDescription)
         if candidate.kind == .dash {
             parts.append("DASH requires a compatible receiver; Apple playback does not support this source.")
         }

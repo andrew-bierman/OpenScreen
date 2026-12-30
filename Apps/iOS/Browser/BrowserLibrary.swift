@@ -1,3 +1,4 @@
+import CastCore
 import Foundation
 import Observation
 
@@ -5,6 +6,8 @@ import Observation
 final class BrowserLibrary {
     private(set) var bookmarks: [BrowserRecord] = []
     private(set) var history: [BrowserRecord] = []
+    @ObservationIgnored private var bookmarkURLs: Set<URL> = []
+    @ObservationIgnored private var historyURLs: Set<URL> = []
     private let defaults: UserDefaults
     /// Bookmarks have no limit: the person chose to keep each one.
     private static let historyLimit = 200
@@ -20,6 +23,13 @@ final class BrowserLibrary {
         self.defaults = defaults
         bookmarks = Self.read("browser.bookmarks", defaults: defaults)
         history = Array(Self.read("browser.history", defaults: defaults).prefix(Self.historyLimit))
+        bookmarkURLs = Set(bookmarks.map(\.url))
+        historyURLs = Set(history.map(\.url))
+    }
+
+    func isBookmarked(url: URL) -> Bool {
+        guard let sanitized = SavedAddressPolicy.sanitize(url) else { return false }
+        return bookmarkURLs.contains(sanitized)
     }
 
     func bookmark(_ tab: BrowserTab) {
@@ -31,7 +41,9 @@ final class BrowserLibrary {
 
     func bookmark(url: URL, title: String) {
         guard let record = BrowserRecord(url: url, title: title) else { return }
-        bookmarks.removeAll { $0.url == record.url }
+        if !bookmarkURLs.insert(record.url).inserted {
+            bookmarks.removeAll { $0.url == record.url }
+        }
         bookmarks.insert(record, at: 0)
         saveBookmarks()
     }
@@ -51,6 +63,7 @@ final class BrowserLibrary {
     /// so a page that animates its title cannot cause repeated saves.
     func fillMissingTitle(_ title: String, for url: URL) {
         guard let record = BrowserRecord(url: url, title: title), !record.title.isEmpty,
+              historyURLs.contains(record.url),
               let index = history.firstIndex(where: { $0.url == record.url && $0.title.isEmpty }) else { return }
         history[index] = record
         saveHistory()
@@ -58,25 +71,43 @@ final class BrowserLibrary {
 
     func visited(url: URL, title: String) {
         guard let record = BrowserRecord(url: url, title: title) else { return }
-        history.removeAll { $0.url == record.url }
+        if !historyURLs.insert(record.url).inserted {
+            history.removeAll { $0.url == record.url }
+        }
         history.insert(record, at: 0)
-        history = Array(history.prefix(Self.historyLimit))
+        while history.count > Self.historyLimit {
+            let evicted = history.removeLast()
+            if !history.contains(where: { $0.url == evicted.url }) {
+                historyURLs.remove(evicted.url)
+            }
+        }
         saveHistory()
     }
 
     func removeBookmark(id: UUID) {
-        let count = bookmarks.count
-        bookmarks.removeAll { $0.id == id }
-        if bookmarks.count != count { saveBookmarks() }
+        guard let index = bookmarks.firstIndex(where: { $0.id == id }) else { return }
+        let removed = bookmarks.remove(at: index)
+        if !bookmarks.contains(where: { $0.url == removed.url }) {
+            bookmarkURLs.remove(removed.url)
+        }
+        saveBookmarks()
     }
 
     func removeHistoryItem(id: UUID) {
-        let count = history.count
-        history.removeAll { $0.id == id }
-        if history.count != count { saveHistory() }
+        guard let index = history.firstIndex(where: { $0.id == id }) else { return }
+        let removed = history.remove(at: index)
+        if !history.contains(where: { $0.url == removed.url }) {
+            historyURLs.remove(removed.url)
+        }
+        saveHistory()
     }
 
-    func clearHistory() { history = []; saveHistory() }
+    func clearHistory() {
+        guard !history.isEmpty else { return }
+        history = []
+        historyURLs.removeAll(keepingCapacity: true)
+        saveHistory()
+    }
 
     private func saveBookmarks() {
         defaults.set(try? Self.encoder.encode(bookmarks), forKey: "browser.bookmarks")
