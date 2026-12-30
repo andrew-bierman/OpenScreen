@@ -228,3 +228,30 @@ import Testing
     #expect(!expired.isUsable)
     #expect(expired.needsRediscovery)
 }
+
+@Test func orderedVariantsFastPathAndMaxBandwidthFallbackMatchUnsortedInput() throws {
+    let v1080 = HLSVariant(url: try #require(URL(string: "https://cdn.example.org/1080.m3u8")), height: 1080, bandwidth: 5_000_000)
+    let v720 = HLSVariant(url: try #require(URL(string: "https://cdn.example.org/720.m3u8")), height: 720, bandwidth: 2_500_000)
+    let v480 = HLSVariant(url: try #require(URL(string: "https://cdn.example.org/480.m3u8")), height: 480, bandwidth: 1_000_000)
+    let unknownBW = HLSVariant(url: try #require(URL(string: "https://cdn.example.org/nobw.m3u8")), height: 360, bandwidth: nil)
+
+    let preSorted = [v1080, v720, v480, unknownBW]
+    #expect(PlaybackQualityPolicy.orderedVariants(preSorted) == preSorted)
+    #expect(PlaybackQualityPolicy.orderedVariants([v480, v1080, unknownBW, v720]) == preSorted)
+
+    let fallback = PlaybackQualityPolicy.selectVariant(from: preSorted, preference: .maxBandwidth(500_000))
+    #expect(fallback?.variant == v480)
+    #expect(fallback?.isFallback == true)
+}
+
+@Test func orderedVariantsFastPathMatchesUnsortedAndPreservesFirstDuplicate() throws {
+    let high = HLSVariant(url: URL(string: "https://cdn.example.org/a.m3u8")!, height: 1080, bandwidth: 5_000_000)
+    let dupDifferentHeight = HLSVariant(url: URL(string: "https://cdn.example.org/a.m3u8")!, height: 360, bandwidth: 500_000)
+    let low = HLSVariant(url: URL(string: "https://cdn.example.org/b.m3u8")!, height: 480, bandwidth: 1_200_000)
+
+    let preSorted = [high, low]
+    #expect(PlaybackQualityPolicy.orderedVariants(preSorted) == [high, low])
+    #expect(PlaybackQualityPolicy.orderedVariants([high, dupDifferentHeight, low]) == [high, low])
+    #expect(PlaybackQualityPolicy.orderedVariants([low, high]) == [high, low])
+    #expect(PlaybackQualityPolicy.selectVariant(from: preSorted, preference: .maxBandwidth(100_000))?.variant == low)
+}
