@@ -57,21 +57,11 @@ import XCTest
 
     private func openAddress(_ address: String, in app: XCUIApplication) {
         let field = app.textFields["Website address"]
-        for attempt in 0..<2 {
-            let hittable = NSPredicate(format: "exists == true AND isHittable == true")
-            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hittable, object: field)], timeout: 10)
-            tap(field)
-            if attempt > 0, app.buttons["Clear address"].exists {
-                tap(app.buttons["Clear address"])
-                tap(field)
-            }
-            _ = app.keyboards.firstMatch.waitForExistence(timeout: 2)
-            field.typeText(address + "\n")
-            let value = (field.value as? String) ?? ""
-            if value.hasPrefix(address) || app.buttons["Stop"].exists {
-                return
-            }
-        }
+        tap(field)
+        // A tap places the cursor inside the current address, so clear it first.
+        let clear = app.buttons["Clear address"]
+        if clear.waitForExistence(timeout: 2) { clear.tap() }
+        field.typeText(address + "\n")
     }
 
     private func playbackPosition(_ app: XCUIApplication) -> Double? {
@@ -128,19 +118,28 @@ import XCTest
         let app = launchWithVideo(page: "embeds")
         openMedia(app)
 
-        XCTAssertTrue(app.staticTexts["Available Streams (2)"].waitForExistence(timeout: 10))
+        // The total varies: discovery also lists playlists the player happens to request.
+        func streamCount(_ pattern: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Available Streams \\(\(pattern)\\)")).firstMatch
+        }
+        XCTAssertTrue(streamCount("[0-9]+").waitForExistence(timeout: 10))
 
         // Sort streams by Highest Quality.
         let sortButton = app.buttons["Sort streams"]
         tap(sortButton)
         tap(app.buttons["Highest Quality"])
-        XCTAssertEqual(sortButton.value as? String, "Highest Quality")
+        // A toolbar menu does not expose its accessibility value on every iOS version, so read the menu.
+        tap(sortButton)
+        let highest = app.buttons["Highest Quality"]
+        XCTAssertTrue(highest.waitForExistence(timeout: 5))
+        XCTAssertTrue(highest.isSelected)
+        highest.tap()
 
-        // Search filters the list and updates the section count.
+        // Search filters the list and updates the section count. URL paths are not searched.
         let searchField = app.searchFields["Search streams"]
         tap(searchField)
-        searchField.typeText("master.m3u8")
-        XCTAssertTrue(app.staticTexts["Available Streams (1 of 2)"].waitForExistence(timeout: 5))
+        searchField.typeText("Progressive")
+        XCTAssertTrue(streamCount("1 of [0-9]+").waitForExistence(timeout: 5))
 
         // Unmatched query displays the empty search state.
         if app.buttons["Clear text"].exists {

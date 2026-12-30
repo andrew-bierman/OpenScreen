@@ -330,4 +330,29 @@ func literalCueTextSurvivesConversionAndParsing(text: String) throws {
     ]
     #expect(SubtitleConverter.activeCueText(at: 3.0, in: overlapping) == "Earlier")
     #expect(SubtitleConverter.activeCueText(at: 4.5, in: overlapping) == "Earlier")
+
+    // Contiguous back-to-back cues (end == next.start) stay O(log N) and preserve earliest tie-break.
+    let contiguous = (0..<2000).map { idx in
+        SubtitleCue(startSeconds: Double(idx * 2), endSeconds: Double((idx + 1) * 2), text: "Contiguous \(idx)")
+    }
+    #expect(SubtitleConverter.activeCueText(at: 3999.0, in: contiguous) == "Contiguous 1999")
+    #expect(SubtitleConverter.activeCueText(at: 4.0, in: contiguous) == "Contiguous 1")
+    #expect(SubtitleConverter.activeCueText(at: 4001.0, in: contiguous) == nil)
+}
+
+@Test func webVTTEntitiesAndTagsDecodeWithoutDoubleUnescaping() {
+    let vtt = """
+    WEBVTT
+
+    00:00:01.000 --> 00:00:02.000
+    &amp;lt;b&amp;gt; &lt;i&gt;Hello&nbsp;World&lt;/i&gt; &unknown;
+
+    00:00:03.000 --> 00:00:04.000
+    <c.yellow>Plain <b>styled</b> text</c> &amp; emoji 🎬
+    """
+    let cues = SubtitleConverter.parseWebVTTCues(vtt)
+    #expect(cues == [
+        SubtitleCue(startSeconds: 1.0, endSeconds: 2.0, text: "&lt;b&gt; <i>Hello World</i> &unknown;"),
+        SubtitleCue(startSeconds: 3.0, endSeconds: 4.0, text: "Plain styled text & emoji 🎬")
+    ])
 }

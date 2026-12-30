@@ -72,11 +72,27 @@ enum DeviceKeychain {
     }
 }
 
+private enum DeviceTrustJSON {
+    private static let encoderLock = NSLock()
+    private static let encoder = JSONEncoder()
+    private static let decoderLock = NSLock()
+    private static let decoder = JSONDecoder()
+
+    static func encode(_ records: [TrustedDevice]) throws -> Data {
+        try encoderLock.withLock { try encoder.encode(records) }
+    }
+
+    static func decode(_ data: Data) throws -> [TrustedDevice] {
+        try decoderLock.withLock { try decoder.decode([TrustedDevice].self, from: data) }
+    }
+}
+
 typealias DeviceTrustKeychainWriter = @Sendable (Data, String) throws -> Void
 
 @MainActor @Observable
 final class DeviceTrustStore {
     private(set) var records: [TrustedDevice]
+    @ObservationIgnored private var fingerprintIndex: Set<String>
     private let service: String
     private let query: [String: Any]
     private let inMemory: Bool
@@ -94,7 +110,9 @@ final class DeviceTrustStore {
         query = DeviceKeychain.trustedPeersQuery(service: service)
         self.inMemory = inMemory
         self.keychainWriter = keychainWriter
-        records = inMemory ? [] : try Self.decodeRecords(DeviceKeychain.read(query))
+        let loaded = inMemory ? [] : try Self.decodeRecords(DeviceKeychain.read(query))
+        records = loaded
+        fingerprintIndex = Set(loaded.map(\.fingerprint))
     }
 
     /// Builds a store from records already read and validated off the main actor via `loadRecords`.
@@ -108,6 +126,7 @@ final class DeviceTrustStore {
         self.inMemory = inMemory
         self.keychainWriter = keychainWriter
         records = preloadedRecords
+        fingerprintIndex = Set(preloadedRecords.map(\.fingerprint))
     }
 
     /// Reads and validates persisted trust off the main actor so app launch never blocks on Keychain I/O.
@@ -120,7 +139,7 @@ final class DeviceTrustStore {
     nonisolated private static func decodeRecords(_ data: Data?) throws -> [TrustedDevice] {
         guard let data else { return [] }
         let decoded: [TrustedDevice]
-        do { decoded = try JSONDecoder().decode([TrustedDevice].self, from: data) }
+        do { decoded = try DeviceTrustJSON.decode(data) }
         catch { throw DeviceTrustError.invalidRecord }
         guard decoded.count <= 8, Set(decoded.map(\.fingerprint)).count == decoded.count,
               decoded.allSatisfy({ TrustedDevice.isValidFingerprint($0.fingerprint) &&
@@ -137,7 +156,12 @@ final class DeviceTrustStore {
     }
 
     func contains(fingerprint: String) -> Bool {
-        records.contains { $0.fingerprint == fingerprint }
+        fingerprintIndex.contains(fingerprint)
+    }
+
+    private func setRecords(_ updated: [TrustedDevice]) {
+        records = updated
+        fingerprintIndex = Set(updated.map(\.fingerprint))
     }
 
     private func recordsAfterRemembering(fingerprint: String, name: String) throws -> [TrustedDevice] {
@@ -163,12 +187,12 @@ final class DeviceTrustStore {
     /// in-flight approval write.
     func rememberAsync(fingerprint: String, name: String) async throws {
         let updated = try recordsAfterRemembering(fingerprint: fingerprint, name: name)
-        let data = try JSONEncoder().encode(updated)
+        let data = try DeviceTrustJSON.encode(updated)
         revision += 1
         let token = revision
         if let persistenceWriter {
             try persistenceWriter(data)
-            records = updated
+            setRecords(updated)
             return
         }
         if !inMemory {
@@ -189,7 +213,7 @@ final class DeviceTrustStore {
             // records that were forgotten or changed in the meantime.
             guard revision == token else { return }
         }
-        records = updated
+        setRecords(updated)
     }
 
     func forget(fingerprint: String) throws {
@@ -200,7 +224,7 @@ final class DeviceTrustStore {
     func forgetAll() throws { try persist([]) }
 
     private func persist(_ updated: [TrustedDevice]) throws {
-        let data = try JSONEncoder().encode(updated)
+        let data = try DeviceTrustJSON.encode(updated)
         revision += 1
         if let persistenceWriter {
             try persistenceWriter(data)
@@ -209,6 +233,6 @@ final class DeviceTrustStore {
             let service = service
             try writeQueue.sync { try writer(data, service) }
         }
-        records = updated
+        setRecords(updated)
     }
 }
