@@ -32,6 +32,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     /// Which frames each source was seen in, and the subtitles found in each frame.
     @ObservationIgnored private var sourceFrames: [MediaCandidate.ID: [DiscoveryFrame]] = [:]
     @ObservationIgnored private var frameSubtitles: [DiscoveryFrame: [SubtitleTrack]] = [:]
+    @ObservationIgnored private var candidateIndexByID: [MediaCandidate.ID: Int] = [:]
     private var kvoObservations: [NSKeyValueObservation] = []
     private var disabledHosts: Set<String> = []
     private var popupHosts: Set<String> = []
@@ -43,6 +44,10 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     private var rules: WKContentRuleList?
     private var ready = false
     private var pendingURL: URL?
+    private static let discoveryScriptTemplate: String? = {
+        guard let url = Bundle.main.url(forResource: "Discovery", withExtension: "js") else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }()
     var protectionEnabled: Bool { !disabledHosts.contains(webView.url?.host ?? "") }
 
     init(isPrivate: Bool = false) {
@@ -176,7 +181,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         } else {
             protectionError = "Page cleanup could not load. Network filtering remains available."
         }
-        guard let url = Bundle.main.url(forResource: "Discovery", withExtension: "js"), let template = try? String(contentsOf: url, encoding: .utf8) else {
+        guard let template = Self.discoveryScriptTemplate else {
             errorMessage = "Media discovery could not load."; return
         }
         controller.addUserScript(WKUserScript(source: template.replacingOccurrences(of: "__NAVIGATION_SCOPE__", with: scriptScope ?? scope), injectionTime: .atDocumentStart, forMainFrameOnly: false))
@@ -323,8 +328,9 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         let type = payload["type"] as? String ?? ""
         let kind: MediaKind? = type.localizedCaseInsensitiveContains("mpegurl") ? .hls : type.localizedCaseInsensitiveContains("dash") ? .dash : nil
         guard let candidate = try? MediaCandidate(url: url, pageURL: pageURL, title: String((payload["title"] as? String ?? "Video").prefix(512)), kind: kind, source: String((payload["source"] as? String ?? "Page hint").prefix(128)), height: payload["height"] as? Int, isPrivate: isPrivate) else { return }
-        if !candidates.contains(where: { $0.id == candidate.id }) {
+        if candidateIndexByID[candidate.id] == nil {
             guard candidates.count < 160 else { return }
+            candidateIndexByID[candidate.id] = candidates.count
             candidates.append(candidate)
         }
         let frames = sourceFrames[candidate.id] ?? []
@@ -335,11 +341,13 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
 
     /// Gives a source the subtitles of every frame it was seen in, whichever was reported first.
     private func updateSubtitles(of id: MediaCandidate.ID) {
-        guard let index = candidates.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = candidateIndexByID[id], candidates.indices.contains(index) else { return }
         var tracks: [SubtitleTrack] = []
-        for track in (sourceFrames[id] ?? []).flatMap({ frameSubtitles[$0] ?? [] })
-        where !tracks.contains(where: { $0.id == track.id }) {
-            tracks.append(track)
+        var seenTrackIDs: Set<SubtitleTrack.ID> = []
+        for frame in sourceFrames[id] ?? [] {
+            for track in frameSubtitles[frame] ?? [] where seenTrackIDs.insert(track.id).inserted {
+                tracks.append(track)
+            }
         }
         let existing = candidates[index]
         guard existing.subtitles != tracks, let updated = try? MediaCandidate(
@@ -351,6 +359,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
 
     private func clearDiscoveredMedia() {
         candidates = []
+        candidateIndexByID = [:]
         sourceFrames = [:]
         frameSubtitles = [:]
     }
