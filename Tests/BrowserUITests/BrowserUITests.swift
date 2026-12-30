@@ -43,7 +43,8 @@ import XCTest
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
         // iOS 26 bottom-bar toolbar items can report an invalid XCTest activation point even when visible.
         tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let newPrivateTab = app.buttons["New Private Tab"]
+        // The keyboard shortcuts add an unseen button of the same name, so look in the list.
+        let newPrivateTab = app.collectionViews.buttons["New Private Tab"]
         if !newPrivateTab.waitForExistence(timeout: 10) {
             tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertTrue(newPrivateTab.waitForExistence(timeout: 10))
