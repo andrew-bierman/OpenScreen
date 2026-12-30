@@ -11,7 +11,11 @@ struct MultiviewVideoSurface: UIViewRepresentable {
         view.accessibilityLabel = "Video"
         return view
     }
-    func updateUIView(_ view: PlayerSurfaceView, context: Context) { view.playerLayer.player = player }
+    func updateUIView(_ view: PlayerSurfaceView, context: Context) {
+        if view.playerLayer.player !== player {
+            view.playerLayer.player = player
+        }
+    }
     static func dismantleUIView(_ view: PlayerSurfaceView, coordinator: ()) { view.playerLayer.player = nil }
 }
 

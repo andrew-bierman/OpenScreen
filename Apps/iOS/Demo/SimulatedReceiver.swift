@@ -10,11 +10,18 @@ import Observation
 final class SimulatedReceiver {
     enum Phase: Equatable { case searching, found, awaitingApproval, connected }
 
+    private struct QueuedClip {
+        let url: URL
+        let title: String
+    }
+
     static let name = "Simulated TV"
     let player = AVPlayer()
     private(set) var phase = Phase.searching
     private(set) var message = ""
     private(set) var currentTitle: String?
+    @ObservationIgnored private var queue: [QueuedClip] = []
+    @ObservationIgnored private var audioSessionConfigured = false
     @ObservationIgnored private let discoveryDelay: Duration
     @ObservationIgnored private var discovery: Task<Void, Never>?
 
@@ -23,7 +30,7 @@ final class SimulatedReceiver {
     var status: ReceiverStatus {
         var status = ReceiverPlaybackStatus.observe(player)
         status.currentTitle = currentTitle
-        status.queueCount = currentTitle == nil ? 0 : 1
+        status.queueCount = queue.count
         return status
     }
 
@@ -64,24 +71,44 @@ final class SimulatedReceiver {
         message = "Disconnected."
     }
 
-    /// Applies the commands a single stream needs. Like the real receiver, it ignores them before approval.
+    /// Applies the playback and queue commands supported by the in-app demo receiver.
+    /// Like the real receiver, it ignores commands before approval.
     func send(_ command: ReceiverCommand) {
         guard phase == .connected, command.isValid else { return }
         switch command {
         case .load(let url, let title, _, _):
-            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-            try? AVAudioSession.sharedInstance().setActive(true)
-            player.replaceCurrentItem(with: AVPlayerItem(url: DemoMedia.playbackURL(for: url)))
-            currentTitle = title
-            player.play()
+            queue = [QueuedClip(url: url, title: title)]
+            playCurrent()
+        case .enqueue(let url, let title, _, _):
+            guard !queue.contains(where: { $0.url == url }) else { return }
+            let wasEmpty = queue.isEmpty
+            queue.append(QueuedClip(url: url, title: title))
+            if wasEmpty { playCurrent() }
+        case .next:
+            guard queue.count > 1 else { return }
+            queue.removeFirst()
+            playCurrent()
+        case .removeCurrent:
+            guard !queue.isEmpty else { return }
+            queue.removeFirst()
+            if queue.isEmpty { clearPlayer() } else { playCurrent() }
+        case .retryCurrent:
+            guard !queue.isEmpty else { return }
+            playCurrent()
         case .play:
-            if status.phase == "Ended" { player.seek(to: .zero) }
+            if status.phase == "Ended" {
+                player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+            }
             player.play()
         case .pause:
             player.pause()
         case .seek(let position):
             guard let duration = status.duration, position <= duration else { return }
-            player.seek(to: CMTime(seconds: position, preferredTimescale: 600))
+            player.seek(
+                to: CMTime(seconds: position, preferredTimescale: 600),
+                toleranceBefore: .zero,
+                toleranceAfter: .zero
+            )
         case .stop:
             clearPlayer()
         default:
@@ -94,13 +121,30 @@ final class SimulatedReceiver {
         discovery?.cancel()
         discovery = nil
         clearPlayer()
+        audioSessionConfigured = false
         phase = .searching
         message = ""
+    }
+
+    private func playCurrent() {
+        guard let current = queue.first else {
+            clearPlayer()
+            return
+        }
+        if !audioSessionConfigured {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            try? AVAudioSession.sharedInstance().setActive(true)
+            audioSessionConfigured = true
+        }
+        player.replaceCurrentItem(with: AVPlayerItem(url: DemoMedia.playbackURL(for: current.url)))
+        currentTitle = current.title
+        player.play()
     }
 
     private func clearPlayer() {
         player.pause()
         player.replaceCurrentItem(with: nil)
+        queue.removeAll(keepingCapacity: true)
         currentTitle = nil
     }
 }
