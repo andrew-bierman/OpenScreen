@@ -46,6 +46,7 @@ import XCTest
         tv.connect()
         tv.approve()
         XCTAssertEqual(tv.phase, .connected)
+        XCTAssertNotEqual(tv.idleScreenMessage, "Ready to connect", "A connected TV must not ask to be connected")
         tv.send(.load(clip.url, title: clip.title))
         try await waitUntil { tv.status.phase == "Playing" && tv.status.position > 0.2 }
         XCTAssertEqual(tv.status.currentTitle, clip.title)

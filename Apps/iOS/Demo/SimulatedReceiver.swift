@@ -27,6 +27,15 @@ final class SimulatedReceiver {
 
     init(discoveryDelay: Duration = .seconds(1)) { self.discoveryDelay = discoveryDelay }
 
+    /// What the TV's screen says while nothing is on it.
+    var idleScreenMessage: String {
+        switch phase {
+        case .searching, .found: "Ready to connect"
+        case .awaitingApproval: "Allow this phone to control playback?"
+        case .connected: "Connected. Choose a video on your phone."
+        }
+    }
+
     var status: ReceiverStatus {
         var status = ReceiverPlaybackStatus.observe(player)
         status.currentTitle = currentTitle

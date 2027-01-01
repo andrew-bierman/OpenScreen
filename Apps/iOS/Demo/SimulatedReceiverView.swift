@@ -67,7 +67,7 @@ struct SimulatedReceiverView: View {
                     Image(systemName: "play.tv.fill")
                         .font(.largeTitle)
                         .accessibilityHidden(true)
-                    Text(receiver.phase == .awaitingApproval ? "Allow this phone to control playback?" : "Ready to connect")
+                    Text(receiver.idleScreenMessage)
                         .font(.headline)
                         .multilineTextAlignment(.center)
                 }
